@@ -1,14 +1,231 @@
 <!DOCTYPE html>
 <html lang="[[en]]"><head><meta charset="utf-8"><title>Tinydroid</title><meta name="viewport" content="width=device-width">
 <style>
-*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;gap:12px;background:#0b2a6f;color:#fff;font:16px/1.5 system-ui,sans-serif}
-#p{background:#0a0f1c;border-radius:42px;padding:14px 14px 8px;box-shadow:0 0 0 2px #27375f,0 30px 60px -20px #040d26}
-canvas{display:block;height:min(calc(100vh - 150px),960px);object-fit:contain;border-radius:28px;touch-action:none;outline:0;background:#0b2a6f}
-canvas.lie{height:auto;width:min(calc(100vw - 48px),calc((100vh - 150px) * var(--a)),1280px)}canvas:fullscreen{width:100vw;height:100vh;border-radius:0;background:#000}
-#k{display:grid;grid-template-columns:repeat(5,1fr)}#k button{height:46px;border:0;border-radius:12px;background:none;color:#dbe7ff;font:inherit;cursor:pointer}#k button:hover{background:#182443}
-#s select{margin-left:12px;padding:4px 8px;border:1px solid #3a5aa8;border-radius:8px;background:#12337d;color:#fff;font:inherit}#t{position:fixed;width:240px;padding:0;border:0;font-size:16px;opacity:0;pointer-events:none}#s{color:#cfe0fb}
+:root{
+  --bg-0:#090b12;
+  --bg-1:#141a2b;
+  --accent:#a8c7fa;
+  --accent-dim:rgba(168,199,250,.14);
+  --surface:rgba(28,31,42,.72);
+  --surface-line:rgba(255,255,255,.10);
+  --bezel:#0e1015;
+  --frame-ring:#3f4452;
+  --frame-hi:#6f778a;
+  --ink:#f1f3f9;
+  --ink-muted:#b3bccf;
+  --ok:#7ce3a0;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  min-height:100vh;
+  display:grid;
+  place-content:center;
+  justify-items:center;
+  gap:14px;
+  padding:16px;
+  color:var(--ink);
+  font:14px/1.4 "Roboto",system-ui,-apple-system,"Segoe UI",sans-serif;
+  background:
+    radial-gradient(60vmax 50vmax at 18% 12%, rgba(92,132,255,.26), transparent 60%),
+    radial-gradient(55vmax 48vmax at 84% 86%, rgba(164,120,255,.20), transparent 62%),
+    radial-gradient(40vmax 40vmax at 50% 50%, rgba(56,189,248,.08), transparent 65%),
+    linear-gradient(160deg, var(--bg-1), var(--bg-0) 68%);
+  overflow:hidden;
+}
+/* Android 16 / Pixel-style matte titanium hardware frame */
+#p{
+  position:relative;
+  background:var(--bezel);
+  border-radius:46px;
+  padding:11px;
+  box-shadow:
+    inset 0 0 0 1px rgba(255,255,255,.08),
+    0 0 0 2px var(--frame-ring),
+    0 0 0 3px #1b1e27,
+    0 32px 72px -18px rgba(0,0,0,.78),
+    0 10px 26px -10px rgba(0,0,0,.55);
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+}
+/* Subtle metallic side hardware buttons (power & volume) */
+#p::before{
+  content:"";
+  position:absolute;
+  right:-4px;
+  top:104px;
+  width:3px;
+  height:42px;
+  border-radius:0 3px 3px 0;
+  background:linear-gradient(180deg, var(--frame-hi), var(--frame-ring));
+  box-shadow:0 60px 0 0 var(--frame-ring), 0 92px 0 0 var(--frame-ring);
+  pointer-events:none;
+}
+/* Screen wrapper for punch-hole camera & gesture pill overlay */
+.screen{
+  position:relative;
+  border-radius:36px;
+  overflow:hidden;
+  background:#000;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);
+}
+/* Punch-hole front camera */
+.screen::before{
+  content:"";
+  position:absolute;
+  top:11px;
+  left:50%;
+  transform:translateX(-50%);
+  width:13px;
+  height:13px;
+  border-radius:50%;
+  background:radial-gradient(circle at 38% 35%, #232a3d 0%, #090b10 48%, #000 100%);
+  box-shadow:0 0 0 1px rgba(255,255,255,.10);
+  z-index:3;
+  pointer-events:none;
+}
+/* Android 16 gesture navigation indicator pill */
+.screen::after{
+  content:"";
+  position:absolute;
+  bottom:7px;
+  left:50%;
+  transform:translateX(-50%);
+  width:96px;
+  height:4px;
+  border-radius:999px;
+  background:rgba(255,255,255,.46);
+  box-shadow:0 1px 4px rgba(0,0,0,.45);
+  z-index:3;
+  pointer-events:none;
+}
+canvas{
+  display:block;
+  height:min(calc(100vh - 154px),900px);
+  object-fit:contain;
+  border-radius:36px;
+  touch-action:none;
+  outline:0;
+  background:#000;
+}
+canvas.lie{
+  height:auto;
+  width:min(calc(100vw - 64px),calc((100vh - 154px) * var(--a)),1220px);
+}
+canvas:fullscreen{
+  width:100vw;
+  height:100vh;
+  border-radius:0;
+  background:#000;
+}
+/* Material 3 Expressive compact dock */
+#k{
+  margin-top:8px;
+  width:100%;
+  display:grid;
+  grid-template-columns:repeat(5,1fr);
+  gap:4px;
+  padding:4px;
+  border-radius:28px;
+  background:rgba(255,255,255,.04);
+  border:1px solid rgba(255,255,255,.06);
+}
+#k button{
+  height:42px;
+  padding:0 6px;
+  border:0;
+  border-radius:999px;
+  background:transparent;
+  color:var(--ink-muted);
+  font:500 12px/1 "Roboto",system-ui,sans-serif;
+  letter-spacing:.01em;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:5px;
+  cursor:pointer;
+  transition:background .16s ease,color .16s ease,transform .12s ease;
+  white-space:nowrap;
+}
+#k button:hover{
+  background:var(--accent-dim);
+  color:var(--accent);
+}
+#k button:active{
+  transform:scale(.95);
+  background:rgba(168,199,250,.22);
+}
+#k button svg{
+  width:15px;
+  height:15px;
+  flex-shrink:0;
+  fill:none;
+  stroke:currentColor;
+  stroke-width:2;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+}
+/* Floating glass status pill */
+#s{
+  display:inline-flex;
+  align-items:center;
+  gap:10px;
+  padding:6px 8px 6px 14px;
+  border-radius:999px;
+  background:var(--surface);
+  border:1px solid var(--surface-line);
+  backdrop-filter:blur(16px);
+  -webkit-backdrop-filter:blur(16px);
+  color:var(--ink-muted);
+  font-size:13px;
+  box-shadow:0 12px 28px -12px rgba(0,0,0,.6);
+}
+#s::before{
+  content:"";
+  width:7px;
+  height:7px;
+  border-radius:50%;
+  background:var(--ok);
+  box-shadow:0 0 8px var(--ok);
+  flex-shrink:0;
+}
+#s select{
+  padding:5px 12px;
+  border:1px solid rgba(168,199,250,.28);
+  border-radius:999px;
+  background:rgba(168,199,250,.14);
+  color:var(--ink);
+  font:500 12px/1.2 "Roboto",system-ui,sans-serif;
+  cursor:pointer;
+  outline:0;
+  transition:background .16s ease,border-color .16s ease;
+}
+#s select:hover{
+  background:rgba(168,199,250,.24);
+  border-color:rgba(168,199,250,.48);
+}
+#s select option{
+  background:#171c28;
+  color:#fff;
+}
+#t{position:fixed;width:240px;padding:0;border:0;font-size:16px;opacity:0;pointer-events:none}
+@media (max-width:520px){
+  #k button span{display:none}
+  #k button svg{width:17px;height:17px}
+}
 </style></head><body>
-<div id="p"><canvas id="c" tabindex="0"></canvas><input id="t" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="[[Keyboard]]"><div id="k"><button data-k="4">[[Back]]</button><button data-k="3">[[Home]]</button><button id="kb">[[Keyboard]]</button><button id="r">[[Rotate]]</button><button id="w">[[Full screen]]</button></div></div>
+<div id="p">
+  <div class="screen"><canvas id="c" tabindex="0"></canvas></div>
+  <input id="t" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="[[Keyboard]]">
+  <div id="k">
+    <button data-k="4" title="[[Back]]" aria-label="[[Back]]"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg><span>[[Back]]</span></button>
+    <button data-k="3" title="[[Home]]" aria-label="[[Home]]"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/></svg><span>[[Home]]</span></button>
+    <button id="kb" title="[[Keyboard]]" aria-label="[[Keyboard]]"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg><span>[[Keyboard]]</span></button>
+    <button id="r" title="[[Rotate]]" aria-label="[[Rotate]]"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><span>[[Rotate]]</span></button>
+    <button id="w" title="[[Full screen]]" aria-label="[[Full screen]]"><svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg><span>[[Full screen]]</span></button>
+  </div>
+</div>
 <div id="s"><span id="m">[[Connecting]]</span><select id="f" aria-label="[[Frames per second]]"><option value="0">[[Dynamic FPS]]</option><option value="30">30 FPS</option><option value="60">60 FPS</option><option value="90">90 FPS</option><option value="120">120 FPS</option></select></div>
 <script>
 const $ = i => document.getElementById(i), c = $('c'), g = c.getContext('2d', { alpha: false });
