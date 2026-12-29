@@ -25,6 +25,23 @@ pub fn me() -> i32 {
 pub fn die(s: &str) -> ! { unsafe { raw(libc::SYS_write, 2, s.as_ptr() as usize, s.len(), 0); libc::abort() } }
 /// Address space that costs nothing until it is written.
 pub fn grab(n: usize) -> usize { let p = unsafe { libc::mmap(std::ptr::null_mut(), n, 3, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) }; if p == libc::MAP_FAILED { 0 } else { p as usize } }
+/// Address space for the app, where nobody may do anything yet; 0: there is none. Linux on ARM64 gives out 48 bits and begins at the top, but a phone has 39,
+/// and an app may keep something of its own in the bits that are always zero there.
+pub fn low(n: usize) -> usize {
+    let at = |a: usize| { let p = unsafe { libc::mmap(a as *mut _, n, 0, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) }; if p == libc::MAP_FAILED { 0 } else { p as usize } };
+    let good = |p: usize| p != 0 && p + n <= 1 << 47;
+    let p = at(0);
+    if p == 0 || good(p) { return p; }
+    unsafe { libc::munmap(p as *mut _, n); }
+    // (without MAP_FIXED an address is only a wish: where something is already, the answer lies elsewhere)
+    static NEXT: AtomicUsize = AtomicUsize::new(1 << 36);
+    for _ in 0..64 {
+        let p = at(NEXT.fetch_add(n.next_multiple_of(1 << 30) + (1 << 30), Ordering::Relaxed));
+        if good(p) { return p; }
+        if p != 0 { unsafe { libc::munmap(p as *mut _, n); } }
+    }
+    0
+}
 /// The same, but `commit` is called before a part of it is used.
 pub fn reserve(n: usize) -> usize { grab(n) }
 #[inline(always)]
@@ -49,9 +66,9 @@ fn kinds(a: usize, n: usize, out: *mut u8, want: u8) -> bool {
     true
 }
 /// Where the guest's mappings are, and how many pages of that place are in use
-pub fn guest() -> (usize, usize) { super::fs::arena() }
+pub fn guest() -> (usize, usize) { super::mem::arena() }
 /// The same for the heap that the guest has reserved a place for itself
-pub fn cage() -> (usize, usize) { super::fs::cage() }
+pub fn cage() -> (usize, usize) { super::mem::cage() }
 /// The contents are not needed any more. Who may use the pages does not change.
 pub fn drop(a: usize, n: usize) { unsafe { raw(libc::SYS_madvise, a, n, libc::MADV_DONTNEED as usize, 0); } }
 /// The same for open pages that are going to be used again
@@ -131,11 +148,11 @@ pub fn prepare() -> Option<usize> {
 pub fn space() {
     blocks();
     const LEN: usize = 1 << 30;
-    let p = unsafe { libc::mmap(std::ptr::null_mut(), LEN, 0, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) };
-    if p == libc::MAP_FAILED { return; }
+    let p = low(LEN);
+    if p == 0 { return; }
     catch();
-    GHOST.store(p as usize, Ordering::Relaxed);
-    tinydroid_core::ghost::provide(tinydroid_core::ghost::Space { lo: p as usize, len: LEN, open: |a, n| { protect(a, n, 3); }, close: |a, n| { crate::cold::gone(a, n); drop(a, n); protect(a, n, 0); }, own: |a, n| { TOP.fetch_max(a + n, Ordering::Relaxed); crate::cold::guest(a, n, 3, false, true); } });
+    GHOST.store(p, Ordering::Relaxed);
+    tinydroid_core::ghost::provide(tinydroid_core::ghost::Space { lo: p, len: LEN, open: |a, n| { protect(a, n, 3); }, close: |a, n| { crate::cold::gone(a, n); drop(a, n); protect(a, n, 0); }, own: |a, n| { TOP.fetch_max(a + n, Ordering::Relaxed); crate::cold::guest(a, n, 3, false, true); } });
 }
 static GHOST: AtomicUsize = AtomicUsize::new(0);
 static TOP: AtomicUsize = AtomicUsize::new(0);
@@ -145,9 +162,9 @@ pub fn ghosts() -> (usize, usize) { let l = GHOST.load(Ordering::Relaxed); (l, T
 fn blocks() {
     const LEN: usize = 1 << 30;
     const SPAN: usize = 64 << 10;
-    let p = unsafe { libc::mmap(std::ptr::null_mut(), LEN + SPAN, 0, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) };
-    if p == libc::MAP_FAILED { return; }
-    let lo = (p as usize).next_multiple_of(SPAN);
+    let p = low(LEN + SPAN);
+    if p == 0 { return; }
+    let lo = p.next_multiple_of(SPAN);
     BLOCKS.store(lo, Ordering::Relaxed);
     tinydroid_core::a64::blocks::provide(tinydroid_core::a64::blocks::Space { lo, len: LEN, open: |a, n| { if !protect(a, n, 3) { return false; } BLOCKS_END.fetch_max(a + n, Ordering::Relaxed); crate::cold::guest(a, n, 3, false, true); true }, empty: crate::cold::vacate, table: reserve, grow: commit });
 }
@@ -166,6 +183,8 @@ pub fn catch() {
         s.sa_flags = libc::SA_SIGINFO | libc::SA_NODEFER;
         #[allow(static_mut_refs)]
         libc::sigaction(libc::SIGSEGV, &s, OLD.as_mut_ptr());
+        // memory that a file does not have; where there is a translator it asks for the same
+        super::code::catch(7);
     }
 }
 /// The last words: the address nobody could help with, the place in the program, and who called whom. Without asking for memory.
@@ -176,8 +195,8 @@ unsafe fn fell(a: usize, ctx: *mut libc::c_void) {
     extern "C" { fn backtrace(b: *mut *mut c_void, n: c_int) -> c_int; fn backtrace_symbols_fd(b: *const *mut c_void, n: c_int, f: c_int); }
     #[cfg(target_arch = "x86_64")]
     let ip = (*(ctx as *const libc::ucontext_t)).uc_mcontext.gregs[libc::REG_RIP as usize] as usize;
-    #[cfg(not(target_arch = "x86_64"))]
-    let ip = { let _ = ctx; 0usize };
+    #[cfg(target_arch = "aarch64")]
+    let ip = (*(ctx as *const libc::ucontext_t)).uc_mcontext.pc as usize;
     let mut l = [0u8; 80];
     let mut n = 0;
     let mut hex = |s: &str, v: usize| { for c in s.bytes() { l[n] = c; n += 1; } for k in (0..12).rev() { l[n] = b"0123456789abcdef"[v >> (k * 4) & 15]; n += 1; } };
@@ -200,7 +219,6 @@ extern "C" fn segv(_: i32, i: *mut libc::siginfo_t, _ctx: *mut libc::c_void) {
         // ghost.rs needs the lock of the device to find out, so it is asked last
         if fault(a) || tinydroid_core::ghost::fault(a) || tinydroid_core::ghost::there(a) { return; }
         // code of an app that touched what is not there
-        #[cfg(target_arch = "x86_64")]
         if super::code::resume(_ctx, a) { return; }
         // not ours: whoever was asked before gets the next try. Whoever has to find out why wants to know where it was
         fell(a, _ctx);
@@ -245,4 +263,21 @@ unsafe fn each(v: *const iovec, n: c_int) { touch(v as usize, n.max(0) as usize 
     // the kernel takes the last page as a whole
     if k == libc::MADV_DONTNEED && r == 0 { dropped(a as usize, n.next_multiple_of(PAGE)); }
     r
+}
+
+#[cfg(test)]
+mod tests {
+    /// No phone gives an app an address with more than 39 bits, and some of them count on 47.
+    #[test]
+    fn memory_of_apps_is_low() {
+        for n in [1 << 20, 1 << 30, 1 << 30, 16 << 30] { let p = super::low(n); assert!(p != 0 && p + n <= 1 << 47, "{p:x} for {n:x}"); }
+        let (a, _) = super::guest();
+        assert!(a != 0 && a >> 47 == 0, "{a:x}");
+        use tinydroid_core::vfs::Fs;
+        let mut f = crate::os::fs::HostFs::new("/", std::env::temp_dir().to_str().unwrap());
+        // more than there is room for in the usual place
+        let a = f.mmap(0, 4 << 30, 0, 0x22, None, 0).unwrap();
+        assert!((a + (4 << 30)) >> 47 == 0, "{a:x}");
+        f.munmap(a, 4 << 30);
+    }
 }

@@ -35,11 +35,13 @@ Tinydroid is free for personal use. Business use needs a [paid license](#license
 
 **Windows** (64-bit, Windows 10 1803 or newer): download the ZIP from [Releases](https://github.com/zhinea/tinydroid/releases), unpack it, run `tinydroid-v<version>.exe` and drag an APK into the window. The program is not signed, so Windows may warn that the publisher is unknown, and Windows Defender may flag the download. [Why, and how to check](docs/usage.md#a-virus-warning).
 
-**Linux** (x86-64): unpack the `.tar.xz` from the same place or [build it](docs/building.md), then
+**Linux** (x86-64): unpack the `.tar.xz` from the same place or [build it](docs/building.md), which works on ARM64 as well, then
 
     ./tinydroid --serve 8080 --net
 
 and open http://localhost:8080.
+
+**macOS** (Apple silicon): there is no package, [build it](docs/building.md#on-macos). It runs like the one for Linux, and its screen is in the browser, too.
 
 **Browser**: the same runtime as WebAssembly, slower, without a JIT. See [building.md](docs/building.md).
 

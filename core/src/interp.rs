@@ -31,9 +31,9 @@ pub fn run(vm: &mut Vm, t: &mut Thread, budget: i32) {
             FK_BASE => { t.dead = true; return; }
             FK_DEX => {
                 let b0 = budget;
-                #[cfg(target_arch = "x86_64")]
+                #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
                 let s = crate::dj::go(vm, t, &mut budget);
-                #[cfg(not(target_arch = "x86_64"))]
+                #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
                 let s = unsafe { exec(vm, t, &mut budget) };
                 let n = (b0 - budget).max(0) as u64;
                 t.insns += n;
@@ -409,7 +409,7 @@ fn is_named(vm: &Vm, mut c: ClassId, desc: &[u8]) -> bool {
 impl Vm {
     /// Class c is initialised now.
     #[inline(always)]
-    fn ready(&mut self, _c: ClassId) { #[cfg(target_arch = "x86_64")] crate::dj::kept::ready(self, _c); }
+    fn ready(&mut self, _c: ClassId) { #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))] crate::dj::kept::ready(self, _c); }
     /// Ok once `c` may be used by thread `t`.
     #[inline]
     pub fn ensure_init(&mut self, t: &Thread, c: ClassId) -> Result<(), Trap> {
@@ -605,9 +605,9 @@ pub(crate) unsafe fn exec(vm: &mut Vm, t: &mut Thread, budget: &mut i32) -> Stop
     }} }
     // the method on top, which is all in its frame, has code
     macro_rules! code { () => {{
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         match crate::dj::over(vm, t, &mut b) { None => load!(), Some(s) => { *budget = b; return s } }
-        #[cfg(not(target_arch = "x86_64"))]
+        #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
         { *budget = b; return Stop::Switch }
     }} }
     load!();

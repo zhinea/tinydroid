@@ -1,13 +1,15 @@
-//! Sockets on Linux. Nothing blocks; errors are Linux error numbers.
+//! Sockets on Linux and macOS. Nothing blocks; errors are Linux error numbers.
+pub use super::bell::{belled, rang, watch};
+use super::bell::{bell, hang, ring, Alarm, QUIET};
 use std::os::fd::RawFd;
 pub type Sock = RawFd;
 type Addr = ([u8; 4], u16);
-fn last() -> i32 { std::io::Error::last_os_error().raw_os_error().unwrap_or(5) }
+fn last() -> i32 { super::sys::linux(std::io::Error::last_os_error().raw_os_error().unwrap_or(5)) }
 fn sys(r: isize) -> Result<usize, i32> { if r < 0 { Err(last()) } else { Ok(r as usize) } }
-fn addr(a: Addr) -> libc::sockaddr_in { let mut s: libc::sockaddr_in = unsafe { std::mem::zeroed() }; s.sin_family = libc::AF_INET as u16; s.sin_port = a.1.to_be(); s.sin_addr.s_addr = u32::from_ne_bytes(a.0); s }
+fn addr(a: Addr) -> libc::sockaddr_in { let mut s: libc::sockaddr_in = unsafe { std::mem::zeroed() }; s.sin_family = libc::AF_INET as _; s.sin_port = a.1.to_be(); s.sin_addr.s_addr = u32::from_ne_bytes(a.0); s }
 fn back(a: &libc::sockaddr_in) -> Addr { (a.sin_addr.s_addr.to_ne_bytes(), u16::from_be(a.sin_port)) }
 pub fn open(udp: bool) -> Result<Sock, i32> {
-    let s = sys(unsafe { libc::socket(libc::AF_INET, if udp { libc::SOCK_DGRAM } else { libc::SOCK_STREAM } | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC, 0) } as isize)? as Sock;
+    let s = sys(super::bell::socket(if udp { libc::SOCK_DGRAM } else { libc::SOCK_STREAM }) as isize)? as Sock;
     // whoever asks something in two pieces would wait for the answer to the first one before the second goes out
     if !udp { let on = 1i32; unsafe { libc::setsockopt(s, libc::IPPROTO_TCP, libc::TCP_NODELAY, &on as *const _ as *const _, 4); } }
     // Java's datagrams may always go to everybody in the network: that is how apps look for a server
@@ -15,40 +17,17 @@ pub fn open(udp: bool) -> Result<Sock, i32> {
     watch(s);
     Ok(s)
 }
-// ---- the bell: one descriptor that tells when something has happened to any socket of the apps ----
-static BELL: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
-static DOOR: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
-fn bell() -> i32 { BELL.load(std::sync::atomic::Ordering::Relaxed) }
-fn hang() {
-    BELL.store(unsafe { libc::epoll_create1(libc::EPOLL_CLOEXEC) }, std::sync::atomic::Ordering::Relaxed); let d = unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) }; DOOR.store(d, std::sync::atomic::Ordering::Relaxed); if d >= 0 { watch(d); }
-}
-pub fn watch(s: Sock) {
-    door();
-    let mut e = libc::epoll_event { events: (libc::EPOLLIN | libc::EPOLLOUT | libc::EPOLLRDHUP | libc::EPOLLET) as u32, u64: 0 };
-    unsafe { libc::epoll_ctl(bell(), libc::EPOLL_CTL_ADD, s, &mut e); }
-}
-/// Is there anything that could ring?
-pub fn belled() -> bool { bell() >= 0 }
-/// Has it rung since somebody asked last?
-pub fn rang() -> bool {
-    if bell() < 0 { return false; }
-    let mut e = [libc::epoll_event { events: 0, u64: 0 }; 64];
-    let mut any = false;
-    loop { let n = unsafe { libc::epoll_wait(bell(), e.as_mut_ptr(), 64, 0) }; any |= n > 0; if n < 64 { return any; } }
-}
 /// Now there is a bell, whether there are sockets or not.
 pub fn door() { if bell() < 0 { hang(); } }
 /// Ring it: something is there that nobody would notice otherwise. From any thread, once there is a door
 pub fn stir() { ring(); }
-/// From another thread
-fn ring() { let v = 1u64; unsafe { libc::write(DOOR.load(std::sync::atomic::Ordering::Relaxed), &v as *const _ as *const _, 8); } }
 /// Sleep so long, or until the bell rings.
 pub fn rest(ns: u64) { if bell() < 0 && HANDS.load(std::sync::atomic::Ordering::Relaxed) < 0 { std::thread::sleep(std::time::Duration::from_nanos(ns)); } else { wait(&[], ns); } }
 pub fn connect(s: Sock, to: Addr) -> Result<(), i32> { let a = addr(to); sys(unsafe { libc::connect(s, &a as *const _ as *const _, std::mem::size_of_val(&a) as u32) } as isize).map(|_| ()) }
 /// Datagrams may come from anybody again.
 pub fn part(s: Sock) -> Result<(), i32> { let mut a = addr(([0; 4], 0)); a.sin_family = libc::AF_UNSPEC as _; sys(unsafe { libc::connect(s, &a as *const _ as *const _, std::mem::size_of_val(&a) as u32) } as isize).map(|_| ()) }
-pub fn send(s: Sock, b: &[u8]) -> Result<usize, i32> { sys(unsafe { libc::send(s, b.as_ptr() as *const _, b.len(), libc::MSG_NOSIGNAL) }) }
-pub fn send_to(s: Sock, b: &[u8], to: Addr) -> Result<usize, i32> { let a = addr(to); sys(unsafe { libc::sendto(s, b.as_ptr() as *const _, b.len(), libc::MSG_NOSIGNAL, &a as *const _ as *const _, std::mem::size_of_val(&a) as u32) }) }
+pub fn send(s: Sock, b: &[u8]) -> Result<usize, i32> { sys(unsafe { libc::send(s, b.as_ptr() as *const _, b.len(), QUIET) }) }
+pub fn send_to(s: Sock, b: &[u8], to: Addr) -> Result<usize, i32> { let a = addr(to); sys(unsafe { libc::sendto(s, b.as_ptr() as *const _, b.len(), QUIET, &a as *const _ as *const _, std::mem::size_of_val(&a) as u32) }) }
 pub fn recv(s: Sock, b: &mut [u8], peek: bool) -> Result<(usize, Addr), i32> {
     let mut a = addr(([0; 4], 0));
     let mut l = std::mem::size_of_val(&a) as u32;
@@ -68,7 +47,7 @@ pub fn connected(s: Sock) -> Option<i32> {
     if unsafe { libc::poll(&mut p, 1, 0) } <= 0 { return None; }
     let (mut e, mut l) = (0i32, 4u32);
     unsafe { libc::getsockopt(s, libc::SOL_SOCKET, libc::SO_ERROR, &mut e as *mut _ as *mut _, &mut l); }
-    Some(e)
+    Some(super::sys::linux(e))
 }
 pub fn name(s: Sock) -> Addr { let mut a = addr(([0; 4], 0)); let mut l = std::mem::size_of_val(&a) as u32; unsafe { libc::getsockname(s, &mut a as *mut _ as *mut _, &mut l); } back(&a) }
 pub fn shut(s: Sock, how: i32) { unsafe { libc::shutdown(s, how); } }
@@ -98,8 +77,8 @@ pub fn resolve(h: &str) -> Vec<Vec<u8>> {
 static HANDS: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
 pub fn crowd() {
     if HANDS.load(std::sync::atomic::Ordering::Relaxed) >= 0 { return; }
-    HANDS.store(unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) }, std::sync::atomic::Ordering::Relaxed);
-    tinydroid_core::hands::bell(|| { let v = 1u64; unsafe { libc::write(HANDS.load(std::sync::atomic::Ordering::Relaxed), &v as *const _ as *const _, 8); } });
+    HANDS.store(Alarm::new().0, std::sync::atomic::Ordering::Relaxed);
+    tinydroid_core::hands::bell(|| Alarm(HANDS.load(std::sync::atomic::Ordering::Relaxed)).ring());
 }
 /// Sleep until there is something on one of these, the bell rings or `ns` are over; true: writing matters, too.
 pub fn wait(l: &[(Sock, bool)], ns: u64) {
@@ -107,9 +86,8 @@ pub fn wait(l: &[(Sock, bool)], ns: u64) {
     if bell() >= 0 { p.push(libc::pollfd { fd: bell(), events: libc::POLLIN, revents: 0 }); }
     let h = HANDS.load(std::sync::atomic::Ordering::Relaxed);
     if h >= 0 { p.push(libc::pollfd { fd: h, events: libc::POLLIN, revents: 0 }); }
-    let t = libc::timespec { tv_sec: (ns / 1_000_000_000) as _, tv_nsec: (ns % 1_000_000_000) as _ };
-    tinydroid_core::hands::sleep(|| unsafe {
-        libc::ppoll(p.as_mut_ptr(), p.len() as _, &t, std::ptr::null());
-        if h >= 0 && p.last().is_some_and(|x| x.revents != 0) { let mut v = 0u64; libc::read(h, &mut v as *mut _ as *mut _, 8); }
+    tinydroid_core::hands::sleep(|| {
+        super::bell::sleep(&mut p, ns);
+        if h >= 0 && p.last().is_some_and(|x| x.revents != 0) { Alarm(h).calm(); }
     });
 }

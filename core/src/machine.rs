@@ -243,9 +243,9 @@ pub fn photos() -> String {
 /// What the memory is made of, for the log: what is there by place, and what the biggest ones have in them, whether that is packed or not
 pub fn made_of(vm: &mut Vm, rss: u64, files: u64, budget: u64) -> String {
     let mb = |n: u64| (n + (1 << 19)) >> 20;
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     let code = crate::dj::held() + crate::a64::jit::held();
-    #[cfg(not(target_arch = "x86_64"))]
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     let code = 0;
     let web = crate::fw::web::memory(vm);
     format!("memory {} MB, goal {}, files {} of it: {}, translated code {}. What it has: Java {} (at least {}), photos {}{}, video frames {}, native blocks of the app {}{}",
@@ -401,7 +401,7 @@ impl Machine {
         let d = match r { None => return 0, Some(u64::MAX) => u64::MAX, Some(t) => t.saturating_sub(now) };
         if d > 3 * MS && again > 0 && jobs > 0 { crate::near::step(&mut self.vm, now); }
         // a pause: Java that will be needed is translated, for a small part of it
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         let d = if d > 3 * MS && again > 0 && jobs > 0 { let t = self.vm.host.spent(); let more = crate::dj::ahead(&mut self.vm, d); if std::mem::take(&mut self.vm.dj.warm.slept) { self.keep.work += 50 * MS; } if let Some(c) = &mut self.vm.ext.fw.pulse.cost { c.last += self.vm.host.spent() - t; } d.min(more) } else { d };
         let d = if d > 3 * MS && again > 0 && jobs > 0 { let t = self.vm.host.spent(); let more = crate::facts::step(&mut self.vm, now, d); if let Some(c) = &mut self.vm.ext.fw.pulse.cost { c.last += self.vm.host.spent() - t; } d.min(more) } else { d };
         (if self.vm.ext.fw.ui.bar != 0 || self.vm.ext.fw.ui.meter { d.min(1_000_000_000) } else { d }).min(again).min(sound).min(jobs).min(self.vm.ext.files.fs.soon()).min(self.vm.ext.files.watch.next(now)).min(rest)

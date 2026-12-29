@@ -1,4 +1,4 @@
-//! hands.rs where there is no translator (a browser, other processors): one thread for everything.
+//! hands.rs where there is no translator (a browser): one thread for everything.
 use crate::a64::proc::Ctx;
 use crate::vm::{Trap, Vm};
 

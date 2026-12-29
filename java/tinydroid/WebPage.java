@@ -669,6 +669,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         int k = casts, p = came;
         if (casting) WebEngine.main.postDelayed(() -> { if (casting && ready && k == casts && p == came && patience < 40000) { patience *= 2; Log.i("tinydroid", "web: no picture yet, once more"); cast(); } }, patience);
     }
+    private long mended;
     private void picture(JSONObject a) {
         if (casts <= DEAF) return;
         came++; patience = 1000;
@@ -678,8 +679,14 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
             int w = Integer.parseInt(g[0]), h = Integer.parseInt(g[1]);
             if (w > 0 && h > 0 && w <= 4096 && h <= 8192 && Math.abs(w - cw * ds) < 4 && Math.abs(h - ch * ds) < 4) { if (shown == null || shown.getWidth() != w || shown.getHeight() != h) { shown = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); WebEngine.into(n, shown); } }
             else {
-                // from before it got another size
+                // from before it got another size, or the browser has forgotten the size: Chrome on macOS does when a page has opened a window and that is gone again
                 say("Page.screencastFrameAck", o("sessionId", a.optInt("sessionId")), null);
+                // some more of these may be on their way: whoever began anew for each of them would never get to the right one. If none comes, `expect` asks again
+                came--;
+                long t = android.os.SystemClock.uptimeMillis();
+                if (t - mended < 300) return;
+                mended = t;
+                size();
                 cast();
                 return;
             }

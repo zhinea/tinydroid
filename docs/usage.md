@@ -38,9 +38,9 @@ Everything lies in the folder of the program. `image` is Android, `storage` has 
 
 ## Linux
 
-You need x86-64 and glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36). A program that you have built yourself also needs a glibc that is not older than on the computer where it was built.
+The package needs x86-64 and glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36). A program that you have built yourself also needs a glibc that is not older than on the computer where it was built.
 
-There is no window on Linux. The screen is a page that only this computer can open:
+There is no window on Linux, and none on macOS. The screen is a page that only this computer can open:
 
     ./tinydroid --serve 8080                          # the screen is at http://localhost:8080
     ./tinydroid --serve 8080 --net                    # apps may use the network

@@ -8,9 +8,18 @@
 //! The memory for the code is there twice, once to write and once to execute; nobody may do both
 //! in the same place. The host provides it. Without it, and in the browser, everything is
 //! interpreted as before.
+#[cfg(target_arch = "aarch64")]
+pub mod arm;
+#[cfg(target_arch = "x86_64")]
+pub mod gen;
+#[cfg(target_arch = "aarch64")]
+#[path = "gen_arm.rs"]
 pub mod gen;
 pub mod info;
+pub mod plan;
+#[cfg(target_arch = "x86_64")]
 pub mod vec;
+// (on ARM64 only its names are of use: dj/arm.rs)
 pub mod x86;
 #[cfg(test)]
 pub(crate) mod test;
@@ -22,6 +31,7 @@ use std::mem::offset_of;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, Ordering::*};
 use std::sync::{Mutex, MutexGuard, TryLockError};
+#[cfg(target_arch = "x86_64")]
 use x86::*;
 
 /// Memory for code: `rw` and `rx` show the same bytes. `drop` takes the pages in a range of `rw` out of our memory
@@ -274,11 +284,18 @@ pub fn report() -> String { jit().map_or("jit: off".into(), |j| j.report()) }
 pub fn jit() -> Option<&'static mut Jit> { unsafe { J.as_deref_mut() } }
 #[inline(always)]
 pub fn on() -> bool { match unsafe { ON } { 2 => true, 1 => false, _ => first() } }
+#[cfg(target_arch = "x86_64")]
 pub fn has_aes() -> bool { std::arch::is_x86_feature_detected!("aes") && std::arch::is_x86_feature_detected!("pclmulqdq") }
 
 /// The host has memory for code. `less`: do not use what this processor has beyond x86-64-v2 (for tests).
 pub fn provide(s: Space, less: bool) {
+    #[cfg(target_arch = "x86_64")]
     use std::arch::is_x86_feature_detected as f;
+    #[cfg(target_arch = "aarch64")]
+    let (_, v3) = (less, false);
+    #[cfg(target_arch = "aarch64")]
+    macro_rules! f { ($n:tt) => { false } }
+    #[cfg(target_arch = "x86_64")]
     let v3 = !less && f!("avx2") && f!("bmi1") && f!("bmi2") && f!("lzcnt");
     let mut j = Box::new(Jit { s, all_of: s.len, top: 0, free: s.len, high: 0, st: Stubs::default(), tabs: [Tab::new(), Tab::new()], near: (0..HANDS).map(|_| [vec![], vec![]]).collect(), old: vec![], slots: COUNTS, regions: vec![], split: 0, turned: None, press: 0, notes: vec![], has: (v3, v3, v3 && f!("fma")), traps: s.traps, touched: 0, often: OFTEN, step: STEP, all: false, greedy: false, stats: Stats::default(), slow: Default::default(), odd: HashMap::new(), calm: None, more: false });
     j.stubs();
@@ -294,9 +311,12 @@ pub fn game(on: bool) { unsafe { GAME = on; } if let Some(j) = jit() { j.room(on
 pub fn off() { unsafe { ON = 1; } }
 pub fn again() { unsafe { if J.is_some() { ON = 2; } } }
 
+#[cfg(target_arch = "x86_64")]
 fn field(o: usize) -> Mem { at(RBP, o as i32 - BIAS) }
 /// What the processor does with numbers inside of translated code: `invalid` is not masked, so that we hear of it
+#[cfg(target_arch = "x86_64")]
 const QUICK: u32 = 0x1f00;
+#[cfg(target_arch = "x86_64")]
 const PLAIN: u32 = 0x1f80;
 
 /// What the translator may know about the program: what is there, and what has been reached at least `least` times
@@ -310,6 +330,20 @@ impl Look for Seen<'_> {
     fn odd(&self, pc: u64) -> bool { !self.odd.is_empty() && self.odd.get(&pc).is_some_and(|n| *n >= ALARMS) }
     /// Pages that were read once are there until the translation is done.
     fn word(&mut self, pc: u64) -> Option<u32> { if pc >> 12 == self.page && pc & 3 == 0 { return Some(unsafe { *(pc as usize as *const u32) }); } let w = trap::word(pc)?; self.page = pc >> 12; Some(w) }
+}
+
+/// Code was written at `rw`, and is going to run at `rx`.
+#[cfg(target_arch = "aarch64")]
+pub fn written(rw: usize, rx: usize, n: usize) {
+    // the shortest line that there may be
+    const LINE: usize = 16;
+    let from = rw & (LINE - 1);
+    unsafe {
+        for p in (0..from + n).step_by(LINE) { std::arch::asm!("dc cvau, {}", in(reg) rw - from + p); }
+        std::arch::asm!("dsb ish");
+        for p in (0..from + n).step_by(LINE) { std::arch::asm!("ic ivau, {}", in(reg) rx - from + p); }
+        std::arch::asm!("dsb ish", "isb");
+    }
 }
 
 impl Jit {
@@ -353,6 +387,7 @@ impl Jit {
     fn rx(&self, at: usize) -> u64 { (self.s.rx + at) as u64 }
     fn put(&mut self, at: usize, b: &[u8]) { assert!(at + b.len() <= self.s.len); unsafe { std::ptr::copy_nonoverlapping(b.as_ptr(), (self.s.rw + at) as *mut u8, b.len()); } }
     /// Code and constants that are there once
+    #[cfg(target_arch = "x86_64")]
     fn stubs(&mut self) {
         let pool = vec::pool();
         let mut b: Vec<u8> = vec![];
@@ -468,6 +503,7 @@ impl Jit {
     }
     /// The jump or call at `at` leads somewhere else from now on. Its five bytes lie in one word (Gen::leave), and that is written at once: another
     /// thread that runs there sees the old or the new one.
+    #[cfg(target_arch = "x86_64")]
     fn patch(&mut self, at: usize, op: u8, d: i32) {
         let (w, k) = ((self.s.rw + at) & !7, (at & 7) * 8);
         let m = 0xff_ffff_ffffu64 << k;
@@ -475,6 +511,47 @@ impl Jit {
         let w = unsafe { &*(w as *const std::sync::atomic::AtomicU64) };
         let old = w.load(std::sync::atomic::Ordering::Relaxed);
         w.store(old & !m | v, std::sync::atomic::Ordering::Release);
+    }
+    /// The way out whose call ends at `at` leads to the code at `to` from now on.
+    #[cfg(target_arch = "x86_64")]
+    fn link(&mut self, at: usize, to: u64) { self.patch(at - 5, 0xe9, to.wrapping_sub(self.s.rx as u64 + at as u64) as i32); }
+    /// (one word, which others may be about to execute: for a jump or a call that is allowed)
+    #[cfg(target_arch = "aarch64")]
+    fn link(&mut self, at: usize, to: u64) { self.word(at - 4, arm::jump(self.rx(at - 4), to, false)); }
+    #[cfg(target_arch = "aarch64")]
+    fn word(&self, at: usize, w: u32) { unsafe { &*((self.s.rw + at) as *const AtomicU32) }.store(w, Release); self.sync(at, 4); }
+    /// What was written at `at` is what gets executed: this processor does not see to that by itself.
+    #[cfg(target_arch = "aarch64")]
+    fn sync(&self, at: usize, n: usize) { written(self.s.rw + at, self.s.rx + at, n); }
+    #[cfg(target_arch = "x86_64")]
+    #[inline(always)]
+    fn sync(&self, _: usize, _: usize) {}
+    #[cfg(target_arch = "aarch64")]
+    fn stubs(&mut self) {
+        let (st, b) = gen::stubs(self.rx(0), self.rx(0), slow as extern "C" fn(*mut Cpu, u64) -> u64 as usize as u64, MIX);
+        assert!(b.len() <= FIXED);
+        self.put(0, &b);
+        self.sync(0, b.len());
+        self.st = st;
+        self.top = FIXED;
+        (self.s.drop)(0, FIXED, false);
+    }
+    /// The way out whose call ends at `at` asks again if it leads to code that is gone (`is`).
+    #[cfg(target_arch = "x86_64")]
+    fn cut(&self, at: usize, is: &dyn Fn(u32) -> bool) {
+        // reading is for the other side: every page that is touched here counts twice
+        let (p, w) = (self.s.rx + at - 5, self.s.rw + at - 5);
+        unsafe {
+            if *(p as *const u8) != 0xe9 { return; }
+            let here = self.rx(at);
+            let to = here.wrapping_add((((p + 1) as *const i32).read_unaligned()) as i64 as u64);
+            if is(to.wrapping_sub(self.s.rx as u64) as u32) { *(w as *mut u8) = 0xe8; ((w + 1) as *mut i32).write_unaligned(self.st.miss.wrapping_sub(here) as i32); }
+        }
+    }
+    #[cfg(target_arch = "aarch64")]
+    fn cut(&self, at: usize, is: &dyn Fn(u32) -> bool) {
+        let (p, i) = (at - 4, unsafe { *((self.s.rx + at - 4) as *const u32) });
+        if i >> 26 == 5 && is((p as u32).wrapping_add(((i << 6) as i32 >> 4) as u32)) { self.word(p, arm::jump(self.rx(p), self.st.miss, true)); }
     }
     /// Something was written. What is in memory twice counts twice, so the side for writing goes away now and then.
     fn touch(&mut self) { self.touched += 1; if self.touched >= 32 { self.touched = 0; (self.s.drop)(0, self.held(), false); } }
@@ -548,6 +625,7 @@ impl Jit {
         assert!(at + u.code.len() <= self.s.len, "a unit of {} bytes", u.code.len());
         self.put(at - 8, &u.lo.to_le_bytes());
         self.put(at, &u.code);
+        self.sync(at, u.code.len());
         self.top += u.code.len();
         let b = &mut self.notes;
         let note = b.len() as u32;
@@ -560,13 +638,13 @@ impl Jit {
         let mut p = 0;
         for o in &u.outs { num(b, (*o - p) as u64); p = *o; }
         num(b, u.traps.len() as u64);
-        let (mut p, mut q, mut m) = (0u32, 0i64, 0u32);
+        let (mut p, mut q, mut m) = (0u32, 0i64, 0u64);
         for t in &u.traps {
             let k = (t.pc.wrapping_sub(u.lo) / 4) as i64;
             let d = k - q;
             num(b, (t.at - p) as u64);
-            num(b, ((d << 1 ^ d >> 63) as u64) << 4 | ((t.dirty != m) as u64) << 3 | t.fl as u64);
-            if t.dirty != m { num(b, t.dirty as u64); m = t.dirty; }
+            num(b, ((d << 1 ^ d >> 63) as u64) << 4 | ((t.dirty as u64 != m) as u64) << 3 | t.fl as u64);
+            if t.dirty as u64 != m { m = t.dirty as u64; num(b, m); }
             p = t.at;
             q = k;
         }
@@ -620,20 +698,12 @@ impl Jit {
         self.old.clear();
         for t in self.tabs.iter_mut() { t.retain(|h| !is(h)); }
         self.publish();
-        let miss = self.st.miss;
         for r in self.regions.iter().filter(|r| !r.dead) {
             let mut n = Notes { b: &self.notes, p: r.note as usize + REGS };
             let mut o = 0;
             for _ in 0..n.num() {
                 o += n.num() as usize;
-                // reading is for the other side: every page that is touched here counts twice
-                let (p, w) = (self.s.rx + r.at as usize + o - 5, self.s.rw + r.at as usize + o - 5);
-                unsafe {
-                    if *(p as *const u8) != 0xe9 { continue; }
-                    let here = self.s.rx as u64 + (r.at as usize + o) as u64;
-                    let to = here.wrapping_add((((p + 1) as *const i32).read_unaligned()) as i64 as u64);
-                    if is(to.wrapping_sub(self.s.rx as u64) as u32) { *(w as *mut u8) = 0xe8; ((w + 1) as *mut i32).write_unaligned(miss.wrapping_sub(here) as i32); }
-                }
+                self.cut(r.at as usize + o, &is);
             }
         }
         // the places of dead units are used again when it is their turn; what was written down about them goes when there is much of it
@@ -678,7 +748,7 @@ fn class(i: u32) -> String { format!("{:08x}", if i >> 25 & 7 == 7 { if i >> 24 
 /// Tests count instructions and not time.
 pub(crate) static mut EXACT: bool = false;
 /// Called by translated code: one instruction that has no translation. Not 0 if something came up.
-extern "sysv64" fn slow(c: *mut Cpu, pc: u64) -> u64 {
+trap::plain! { fn slow(c: *mut Cpu, pc: u64) -> u64 {
     let c = unsafe { &mut *c };
     let i = unsafe { *(pc as usize as *const u32) };
     c.flags_in();
@@ -690,11 +760,19 @@ extern "sysv64" fn slow(c: *mut Cpu, pc: u64) -> u64 {
     // about what it takes, compared with what is translated
     if unsafe { !EXACT } { c.left -= 30; }
     c.stop.is_some() as u64
-}
+} }
+#[cfg(target_arch = "x86_64")]
 impl Cpu {
     /// Flags from where translated code keeps them, and back
     #[inline] fn flags_in(&mut self) { let f = self.jf; self.n = f >> 15 & 1 != 0; self.z = f >> 14 & 1 != 0; self.c = f >> 8 & 1 == 0; self.vf = f & 1 != 0; }
     #[inline] fn flags_out(&mut self) { self.jf = (self.n as u16) << 15 | (self.z as u16) << 14 | (!self.c as u16) << 8 | self.vf as u16; }
+}
+
+/// The same on ARM64: N 15, Z 14, C 13, V 12
+#[cfg(target_arch = "aarch64")]
+impl Cpu {
+    #[inline] fn flags_in(&mut self) { self.set_nzcv((self.jf as u32) << 16); }
+    #[inline] fn flags_out(&mut self) { self.jf = (self.nzcv() >> 16) as u16; }
 }
 
 /// The interpreter has come to the end of a block: does it go on with the next one? Not if there is a translation of that, or ought to be one, or if
@@ -723,7 +801,7 @@ pub fn run(c: &mut Cpu, n: u32) -> (Stop, u32) {
     c.busy = 0;
     c.left = n as i32;
     let used = |c: &Cpu| (n as i64 - c.left as i64).max(1) as u32;
-    let enter: extern "sysv64" fn(*mut Cpu, u64) -> u64 = unsafe { std::mem::transmute(j.st.enter as usize) };
+    let enter: trap::plain!(fn(*mut Cpu, u64) -> u64) = unsafe { std::mem::transmute(j.st.enter as usize) };
     // a way out that leads to where we go on, and when that was
     let mut link: Option<(usize, u32)> = None;
     // tests count exactly
@@ -731,7 +809,7 @@ pub fn run(c: &mut Cpu, n: u32) -> (Stop, u32) {
     loop {
         if c.left <= 0 { return (Stop::Budget, used(c)); }
         // other ways to handle numbers than the usual one are for code that looks after them
-        let careful = c.fpcr & 0x07ff_9f00 != 0;
+        let careful = cfg!(target_arch = "x86_64") && c.fpcr & 0x07ff_9f00 != 0;
         let kind = careful as usize;
         // Whoever says that he is inside before he looks at the gate finds it open or is seen, and until he is out nothing goes away that he may look into.
         own.inside.store(c, if crowd { SeqCst } else { Relaxed });
@@ -805,13 +883,18 @@ pub fn run(c: &mut Cpu, n: u32) -> (Stop, u32) {
             let _held = lock();
             // (and so is what we have found)
             if when != ALL.era.load(Relaxed) { continue; }
-            j.patch(at - 5, 0xe9, to.wrapping_sub(j.s.rx as u64 + at as u64) as i32);
+            j.link(at, to);
             j.stats.links += 1;
             j.touch();
             own.inside.store(c, SeqCst);
         }
-        c.mx0 = PLAIN;
-        c.mx = if careful { mxcsr(c.fpcr) } else if j.traps { QUICK } else { PLAIN };
+        // rounding and the like as the program wants it; and what others have written since is seen
+        #[cfg(target_arch = "aarch64")]
+        { c.mx = c.fpcr & super::fpu::CARE; if crowd { unsafe { std::arch::asm!("isb"); } } }
+        #[cfg(target_arch = "x86_64")]
+        { c.mx0 = PLAIN; }
+        #[cfg(target_arch = "x86_64")]
+        { c.mx = if careful { mxcsr(c.fpcr) } else if j.traps { QUICK } else { PLAIN }; }
         c.flags_out();
         let (from, had) = (c.pc, c.left);
         let r = enter(c, to);
@@ -850,6 +933,7 @@ pub fn run(c: &mut Cpu, n: u32) -> (Stop, u32) {
 /// A fault inside of translated code, whose state is in `Cpu` now: do that instruction again.
 const REDO: u64 = 6;
 /// How the guest wants numbers to be handled, in the words of this machine
+#[cfg(target_arch = "x86_64")]
 fn mxcsr(f: u32) -> u32 { PLAIN | [0, 2, 1, 3][(f >> 22 & 3) as usize] << 13 | if f >> 24 & 1 != 0 { 0x8040 } else { 0 } }
 
 /// Nobody could help with a fault: if it happened in translated code, bring the registers of the guest to where they
@@ -862,14 +946,14 @@ pub fn fault(r: &mut Regs) -> bool {
     let at = r.ip.wrapping_sub(j.s.rx as u64) as usize;
     if at >= j.s.len {
         // in a function of the interpreter that translated code called
-        if c.busy == 0 || c.land.wrapping_sub(r.gp[4]) > 64 << 20 { return false; }
+        if c.busy == 0 || c.land.wrapping_sub(r.sp()) > 64 << 20 { return false; }
         j.stats.faults += 1;
         // the count is where the call put it
         r.gp[LEFT as usize] = c.left as u64;
-        r.gp[5] = c as *mut Cpu as u64 + BIAS as u64;
-        r.gp[0] = STOPPED;
-        r.ip = j.st.leave;
-        r.flags &= !0x400;
+        // (on ARM64 the way out takes the flags along)
+        #[cfg(target_arch = "aarch64")]
+        { r.flags = r.flags & !(15 << 28) | (c.jf as u64) << 16; }
+        out(r, c, j.st.leave, STOPPED);
         return true;
     }
     // Another hand may be adding a unit; who runs translated code never has the lock. But whoever has it may be waiting until nobody runs any (`Alone`),
@@ -891,14 +975,14 @@ pub fn fault(r: &mut Regs) -> bool {
     // which instruction is it? The last one that starts there or before: copies may come before the part that faults
     let mut n = Notes { b: &j.notes, p: u.note as usize + REGS };
     for _ in 0..n.num() { n.num(); }
-    let (mut p, mut q, mut m) = (0u32, 0i64, 0u32);
+    let (mut p, mut q, mut m) = (0u32, 0i64, 0u64);
     let mut hit = None;
     for _ in 0..n.num() {
         p += n.num() as u32;
         if p > off { break; }
         let x = n.num();
         let z = x >> 4;
-        if x >> 3 & 1 != 0 { m = n.num() as u32; }
+        if x >> 3 & 1 != 0 { m = n.num(); }
         q += (z >> 1) as i64 ^ -((z & 1) as i64);
         hit = Some((q, x & 7, m));
     }
@@ -907,10 +991,15 @@ pub fn fault(r: &mut Regs) -> bool {
     // (the others may hold anything)
     for (k, (h, g)) in HOSTS.iter().zip(regs).enumerate() { if dirty >> k & 1 != 0 { let v = r.gp[*h as usize]; if *g == 31 { c.sp = v } else { c.x[*g as usize] = v } } }
     c.left = r.gp[LEFT as usize] as i32;
-    for (k, (h, g)) in VHOSTS.iter().zip(&regs[HOSTS.len()..]).enumerate() { if dirty >> (k + HOSTS.len()) & 1 != 0 { c.v[*g as usize] = unsafe { *r.xmm.add(*h as usize) }; } }
-    // flags of this machine: carry 0, zero 6, sign 7, overflow 11
+    for (k, (h, g)) in VHOSTS.iter().zip(&regs[HOSTS.len()..]).enumerate() { if dirty >> (k + HOSTS.len()) & 1 != 0 { c.v[*g as usize] = unsafe { *r.vector(*h as usize) }; } }
+    // flags of this machine: carry 0, zero 6, sign 7, overflow 11. (On ARM64 they are those of the guest, and the way out takes them along)
+    #[cfg(target_arch = "aarch64")]
+    let _ = fl;
+    #[cfg(target_arch = "x86_64")]
     let f = r.flags;
+    #[cfg(target_arch = "x86_64")]
     let bit = |k: u32| (f >> k & 1) as u16;
+    #[cfg(target_arch = "x86_64")]
     match fl {
         1 | 2 => c.jf = bit(7) << 15 | bit(6) << 14 | (bit(0) ^ (fl == 2) as u16) << 8 | bit(11),
         3 | 4 => { let (less, equal, no) = (bit(0), bit(6), bit(2)); c.jf = if no != 0 { 1 } else if equal != 0 { 0x4000 } else if (less != 0) == (fl == 3) { 0x8100 } else { 0 }; }
@@ -918,12 +1007,14 @@ pub fn fault(r: &mut Regs) -> bool {
     }
     c.pc = u.lo.wrapping_add((q as u64).wrapping_mul(4));
     j.stats.traps += 1;
-    r.gp[5] = c as *mut Cpu as u64 + BIAS as u64;
-    r.gp[0] = REDO;
-    r.ip = j.st.leave;
-    r.flags &= !0x400;
+    out(r, c, j.st.leave, REDO);
     true
 }
+/// Execution goes on at `leave`, with this reason.
+#[cfg(target_arch = "x86_64")]
+fn out(r: &mut Regs, c: &mut Cpu, leave: u64, why: u64) { r.gp[5] = c as *mut Cpu as u64 + BIAS as u64; r.gp[0] = why; r.ip = leave; r.flags &= !0x400; }
+#[cfg(target_arch = "aarch64")]
+fn out(r: &mut Regs, c: &mut Cpu, leave: u64, why: u64) { r.gp[CPU as usize] = c as *mut Cpu as u64; r.gp[16] = why; r.ip = leave; r.flags &= !0xc00; }
 /// The guest changes the memory in [a, a + n), or gives it back: translations of code in there are not true any more.
 pub fn invalidate(a: u64, n: u64) {
     let Some(j) = jit() else { return };

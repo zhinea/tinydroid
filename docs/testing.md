@@ -63,6 +63,8 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 
 The suite talks to `tests/server.py`. Two of its ports want a certificate from whoever comes. `tests/certs.py` makes the keys for that anew at each start, and the test app fetches them from the server: no key lies in the repository or in an app.
 
+On ARM64 Linux, a browser for the tests with web pages should not bring other fonts along: the tests about letters would get those.
+
 ## The suite with other settings
 
 `plain` runs the suite with a program as in a package, which knows no options for tests.

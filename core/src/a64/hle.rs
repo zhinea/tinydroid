@@ -473,11 +473,11 @@ fn libc(r: &mut dyn Table) {
 
 // ---- the same functions for the usual cases: native code calls them without anybody noticing (cpu.rs, `leaf`) ----
 #[cfg(not(target_arch = "wasm32"))]
-fn find(p: u64, v: u8, n: u64) -> u64 { extern "C" { fn memchr(p: *const u8, v: i32, n: usize) -> *const u8; } unsafe { memchr(p as usize as *const u8, v as i32, n.min(1 << 47) as usize) as usize as u64 } }
+fn find(p: u64, v: u8, n: u64) -> u64 { extern "C" { fn memchr(p: *const u8, v: i32, n: usize) -> *const u8; } unsafe { memchr(p as usize as *const u8, v as i32, n.min(1 << super::cpu::SPACE) as usize) as usize as u64 } }
 #[cfg(target_arch = "wasm32")]
 fn find(p: u64, v: u8, n: u64) -> u64 { (0..n).find(|i| unsafe { *((p + i) as usize as *const u8) } == v).map_or(0, |i| p + i) }
 /// Addresses from which a program has something to read, or which it may write to: the rest gets an answer the long way.
-fn ok(p: u64) -> bool { p >= 4096 && p >> 47 == 0 }
+fn ok(p: u64) -> bool { p >= 4096 && p >> super::cpu::SPACE == 0 }
 /// What takes long uses up more of the slice.
 fn time(c: &mut Cpu, n: u64) { c.left = c.left.saturating_sub((n.min(1 << 22) >> 2) as i32); }
 fn copy(c: &mut Cpu) -> Option<u64> { let (d, s, n) = (c.x[0], c.x[1], c.x[2]); if n == 0 { return Some(d); } if !ok(d) || !ok(s) || n >= 256 && (ghost::inside(d as usize) || ghost::inside(s as usize)) { return None; } time(c, n); unsafe { std::ptr::copy(s as usize as *const u8, d as usize as *mut u8, n as usize); } Some(d) }

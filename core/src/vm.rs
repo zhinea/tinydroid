@@ -389,7 +389,7 @@ pub trait Host {
     /// Another number for each program: what one has translated is nothing for the other. None: nothing is kept
     fn build(&self) -> Option<u64> { None }
     /// Files with code in the same place. What comes back is how long the file is that was mapped; None: it did not work
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     fn shelf(&mut self, _name: &str, _what: crate::dj::kept::Shelf) -> Option<usize> { None }
     /// Does the host tell when something has happened to a socket? Then nobody has to look again and again.
     fn net_belled(&mut self) -> bool { false }
@@ -515,7 +515,7 @@ pub struct Vm {
     pub soft_clear: bool,
     pub polls: u32,
     pub cm: MethodId, // native method being called
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     pub dj: crate::dj::Dj,
     pub ext: crate::Ext,
 }
@@ -531,7 +531,7 @@ impl Vm {
             threads: vec![None], room: vec![], cur: std::ptr::null_mut(), next_seq: 1, vnow: 0, hnow: 0, next: 0, hints: 0, fr: Default::default(), steady: false, due: u64::MAX, last: 0, slice: 0, load: (0, 0), bursts: (0, 0, 0), calm: 0, main_tid: 1, monitors: Map::default(),
             strs: vec![0; 1024], str_sums: vec![0; 1024], nstrs: 0, more: false, new_strs: vec![], new_interned: vec![], new_mirrors: vec![], globals: vec![0], free_globals: vec![], serials: vec![0], refused: vec![],
             pending_refs: 0, finals: [0; 2], finals_at: u64::MAX, exit_code: None, trace: 0, missing: Map::default(), regmaps: Default::default(), props: vec![], tight: false, full: false, since: 0, insns: 0,
-            soft_clear: false, polls: 0, cm: NONE, #[cfg(target_arch = "x86_64")] dj: Default::default(), ext: Default::default(),
+            soft_clear: false, polls: 0, cm: NONE, #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))] dj: Default::default(), ext: Default::default(),
         });
         crate::natives::register(&mut vm.nats);
         vm
@@ -1326,7 +1326,7 @@ impl Vm {
         });
         h.moving = false;
         h.tally.lap(7, self.host.now());
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         crate::dj::moved(self);
         if self.heap.moves.on { self.gc_wrote(); }
         self.new_strs.clear();
@@ -1722,7 +1722,7 @@ impl Vm {
         add("globals", vec![(self.globals.as_ptr() as usize, self.globals.capacity() * 4), (self.serials.as_ptr() as usize, self.serials.capacity())]);
         for d in &self.dexes { add("r_strings", d.r_strings.places()); }
         for t in self.threads.iter().flatten() { add("stacks", vec![(t.stack as usize, t.cap as usize * 4)]); add("threads", vec![(&**t as *const Thread as usize, std::mem::size_of::<Thread>())]); }
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         self.dj.places(&mut |n, a, b| add(n, vec![(a, b)]));
         o
     }

@@ -140,7 +140,7 @@ pub fn step(vm: &mut Vm, now: u64) {
 }
 fn write(vm: &mut Vm) {
     // code that was translated asks nobody
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     for m in crate::dj::at_work(vm) { let c = vm.mth(m).class; for (s, i) in vm.near.seen.iter_mut().zip([c, m]) { let l = if has(&s.once, i) { &mut s.twice } else { &mut s.once }; set(l, i); } }
     let missing = vm.ext.fw.pulse.hand != 0 && vm.near.looks >= MANY;
     let mut l: [Vec<Part>; 2] = Default::default();
