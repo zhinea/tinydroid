@@ -102,7 +102,6 @@ public class Atur extends Activity {
         t = text(tr("Restart Tinydroid to apply the new RAM budget."), 13, MUTED, "sans-serif");
         t.setPadding(dp(20), 0, dp(20), dp(8));
         l.addView(t);
-        }
         setContentView(root);
     }
     private static String size(long n) { return String.format(Locale.getDefault(), n < 10 << 20 ? "%.1f MB" : "%.0f MB", n / 1048576f); }
