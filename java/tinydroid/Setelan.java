@@ -182,5 +182,5 @@ public final class Setelan {
     public static final int[] BUDGET = { 50, 512, 1024, 2048 };
     public static int budget() { try { return Integer.parseInt(get("budget", "50")); } catch (NumberFormatException e) { return 50; } }
     public static void budget(int mb) { put("budget", mb == 50 ? null : "" + mb); }
-    }
+    
 }
