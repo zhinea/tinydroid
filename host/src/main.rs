@@ -865,6 +865,25 @@ fn window_first(o: &mut Opt) -> Result<(), String> {
     if o.cfg.net { o.cfg.net = disk::text(format!("{d}\\network")).map_or(true, |s| s.trim() != "0"); }
     if !std::env::args().any(|a| a == "--size") { let (x, y, z) = w::fit(); o.cfg.w = x; o.cfg.h = y; if !std::env::args().any(|a| a == "--dpi") { o.cfg.dpi = z; } }
     if let Some((x, y, z)) = sharp(o, &d) { o.cfg.w = x; o.cfg.h = y; o.cfg.dpi = z; }
+    if let Ok(prefs) = disk::text(format!("{d}/data/system/prefs")) {
+        if !std::env::args().any(|a| a == "--size") {
+            if let Some(r) = prefs.lines().find_map(|l| l.strip_prefix("res=")) {
+                let (w, h, z) = match r {
+                    "720x1280" => (720, 1280, 320),
+                    "1080x1920" => (1080, 1920, 480),
+                    "1440x2560" => (1440, 2560, 640),
+                    "2160x3840" => (2160, 3840, 960),
+                    _ => (0, 0, 0),
+                };
+                if w > 0 { o.cfg.w = w; o.cfg.h = h; if !std::env::args().any(|a| a == "--dpi") { o.cfg.dpi = z; } }
+            }
+        }
+        if !std::env::args().any(|a| a == "--budget") {
+            if let Some(b) = prefs.lines().find_map(|l| l.strip_prefix("budget=")).and_then(|v| v.parse().ok()) {
+                o.cfg.budget_mb = b;
+            }
+        }
+    }
     w::open(o.cfg.w, o.cfg.h, o.cfg.net);
     w::dots(o.cfg.dpi);
     Ok(())
