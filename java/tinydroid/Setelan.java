@@ -175,4 +175,12 @@ public final class Setelan {
             if (c != null) f.setLong(c, 1000000000L / Sys.display()[3]);
         } catch (ReflectiveOperationException e) { android.util.Log.w("tinydroid", "settings", e); }
     }
+    // ---- Resolusi layar & RAM budget (dibaca main.rs saat start) ----
+    public static final String[] RES = { "auto", "720x1280", "1080x1920", "1440x2560", "2160x3840" };
+    public static String res() { return get("res", "auto"); }
+    public static void res(String v) { put("res", v.equals("auto") ? null : v); }
+    public static final int[] BUDGET = { 50, 512, 1024, 2048 };
+    public static int budget() { try { return Integer.parseInt(get("budget", "50")); } catch (NumberFormatException e) { return 50; } }
+    public static void budget(int mb) { put("budget", mb == 50 ? null : "" + mb); }
+    }
 }
