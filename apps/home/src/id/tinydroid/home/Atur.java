@@ -84,6 +84,25 @@ public class Atur extends Activity {
             n.setPadding(dp(20), 0, dp(20), dp(8));
             l.addView(n);
         }
+        section(l, tr("Screen resolution"));
+        String[] resName = { tr("Automatic"), "HD (720x1280)", "Full HD (1080x1920)", "2K QHD (1440x2560)", "4K UHD (2160x3840)" };
+        String[] resDesc = { tr("Fits your screen automatically."), "DPI 320 — paling ringan.", "DPI 480 — tajam & seimbang.", "DPI 640 — sangat tajam.", "DPI 960 — paling tajam (berat)." };
+        for (int i = 0; i < Setelan.RES.length; i++) {
+            String v = Setelan.RES[i];
+            row(l, resName[i], resDesc[i], true, () -> Setelan.res().equals(v), () -> Setelan.res(v));
+        }
+        t = text(tr("Restart Tinydroid to apply the new resolution."), 13, MUTED, "sans-serif");
+        t.setPadding(dp(20), 0, dp(20), dp(8));
+        l.addView(t);
+
+        section(l, tr("RAM budget"));
+        for (int mb : Setelan.BUDGET) {
+            row(l, mb + " MB", mb == 50 ? tr("Default TinyDroid budget.") : tr("Less aggressive cache cleanup."), true, () -> Setelan.budget() == mb, () -> Setelan.budget(mb));
+        }
+        t = text(tr("Restart Tinydroid to apply the new RAM budget."), 13, MUTED, "sans-serif");
+        t.setPadding(dp(20), 0, dp(20), dp(8));
+        l.addView(t);
+        }
         setContentView(root);
     }
     private static String size(long n) { return String.format(Locale.getDefault(), n < 10 << 20 ? "%.1f MB" : "%.0f MB", n / 1048576f); }
