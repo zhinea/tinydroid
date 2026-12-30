@@ -200,6 +200,45 @@ Aplikasi hanya mendapat tombol untuk membuka halamannya di browser komputer.
 The number in the status bar does not include the RAM of this browser. It is shown separately, such as 38 MB + web 140 MB.
 RAM browser itu tidak termasuk angka di bilah status: ditulis terpisah, misalnya 38 MB + web 140 MB.
 
+Screen shape
+Bentuk layar
+
+Like the window
+Seperti jendela
+
+Drag an edge of the window, and apps arrange themselves anew.
+Tarik tepi jendela, dan aplikasi menata ulang tampilannya.
+
+Older phones, and most videos.
+Ponsel lama, dan kebanyakan video.
+
+Phones from about 2018.
+Ponsel dari sekitar tahun 2018.
+
+Many phones, such as Galaxy S25.
+Banyak ponsel, misalnya Galaxy S25.
+
+Most new phones, such as Pixel 10.
+Kebanyakan ponsel baru, misalnya Pixel 10.
+
+Very long phones, and closed foldables.
+Ponsel yang sangat panjang, dan ponsel lipat yang tertutup.
+
+Most tablets.
+Kebanyakan tablet.
+
+Tablets that are a little higher.
+Tablet yang sedikit lebih tinggi.
+
+Tablets that are nearly square.
+Tablet yang hampir persegi.
+
+Open foldables.
+Ponsel lipat yang terbuka.
+
+With a shape of its own the device stays a phone or a tablet, however big the window is, and its picture is always as sharp as the window. Games get another shape when they open next.
+Dengan bentuk sendiri, perangkat tetap berupa ponsel atau tablet sebesar apa pun jendelanya, dan gambarnya selalu setajam jendela. Game mendapat bentuk lain saat dibuka berikutnya.
+
 Device
 Perangkat
 

@@ -6,8 +6,8 @@ use crate::vm::*;
 
 /// `locale`: languages that its user understands, the best one first, with commas between them; `tz`: see zone.rs; `hours`: Some(true) with 24 of them, None: as the language has it; `sim`: country of the SIM card,
 /// empty without one
-pub struct Config { pub w: i32, pub h: i32, pub dpi: i32, pub rgb565: bool, pub locale: String, pub tz: String, pub hours: Option<bool>, pub sim: String, pub ram_mb: u32, pub cache: String, pub budget_mb: u32, pub net: bool, pub props: Vec<(String, String)> }
-impl Default for Config { fn default() -> Config { Config { w: 720, h: 1280, dpi: 320, rgb565: false, locale: "en-US".into(), tz: "UTC".into(), hours: None, sim: String::new(), ram_mb: 512, cache: String::new(), budget_mb: 50, net: false, props: vec![] } } }
+pub struct Config { pub w: i32, pub h: i32, pub dpi: i32, /* the device is as big as its window, unless it plays a game: then it is this big (Machine::resize) */ pub phone: Option<(i32, i32, i32)>, /* the shape that was chosen for it, if it is not that of its window */ pub form: Option<crate::fw::view::Form>, pub rgb565: bool, pub locale: String, pub tz: String, pub hours: Option<bool>, pub sim: String, pub ram_mb: u32, pub cache: String, pub budget_mb: u32, pub net: bool, pub props: Vec<(String, String)> }
+impl Default for Config { fn default() -> Config { Config { w: 720, h: 1280, dpi: 320, phone: None, form: None, rgb565: false, locale: "en-US".into(), tz: "UTC".into(), hours: None, sim: String::new(), ram_mb: 512, cache: String::new(), budget_mb: 50, net: false, props: vec![] } } }
 /// The languages of a device from what a computer says. `shown`: those of its windows, the best one first; `counts`: the one whose dates and numbers it has. Who has English windows
 /// in Indonesia speaks English there, and then Indonesian.
 pub fn languages(shown: &[String], counts: &str) -> String {
@@ -319,6 +319,7 @@ impl Machine {
         for (n, d) in boot { vm.add_dex(d, n, 0); }
         if let Some(d) = crate::natives::bundle::icu(&mut vm) { crate::uchar::open(d); }
         vm.ext.fw.screen.set(c.w, c.h, c.dpi, if c.rgb565 { crate::gfx::paint::Fmt::Rgb565 } else { crate::gfx::paint::Fmt::Rgba });
+        if c.phone.is_some() { let s = &mut vm.ext.fw.screen; (s.phone, s.room, s.form) = (c.phone, Some((c.w, c.h, c.dpi)), c.form); }
         vm.ext.fw.ram_mb = c.ram_mb;
         vm.ext.fw.cache_dir = c.cache.clone();
         vm.ext.app_uid = 10085;
@@ -469,9 +470,16 @@ impl Machine {
     pub fn tell(&mut self, class: &'static str, method: &'static str, s: &str) { tell(&mut self.vm, class, method, s) }
     /// Width and height of the screen as the device is held now
     pub fn size(&self) -> (i32, i32) { let s = &self.vm.ext.fw.screen; (s.w, s.h) }
+    /// The same if nobody had turned it
+    pub fn made(&self) -> (i32, i32) { self.vm.ext.fw.screen.made() }
     /// Hold the device another way: 0 to 3 quarters of a turn; "" for the other one of upright and lying. It counts for apps that do not ask for
     /// one of them.
     pub fn turn(&mut self, how: &str) { self.tell("Ltinydroid/Wm;", "user(Ljava/lang/String;)V", how) }
+    /// The shape of the device: "20:9", or "window" for that of its window. The device remembers it.
+    pub fn shape(&mut self, how: &str) { self.tell("Ltinydroid/Prefs;", "shape(Ljava/lang/String;)V", how) }
+    /// The window has this much room for the device, which takes all of it, with so many dots per inch. `stays`: the window is to stay like that, even if the app in front wants
+    /// the device held the other way
+    pub fn resize(&mut self, w: i32, h: i32, dpi: i32, stays: bool) { self.tell("Ltinydroid/Atm;", "resized(Ljava/lang/String;)V", &format!("{w} {h} {dpi} {}", stays as i32)) }
     /// Who draws OpenGL from the next app on: "gpu", "cpu", or "auto" as it fits
     pub fn gl(&mut self, how: &str) { self.tell("Ltinydroid/Prefs;", "gl(Ljava/lang/String;)V", how) }
     /// May native code use several processors, from the next app on: "auto", or "1" for one only

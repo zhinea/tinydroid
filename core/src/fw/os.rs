@@ -289,6 +289,7 @@ pub fn mk(vm: &mut Vm, c: ClassId, desc: &str, args: &[u32]) -> NRes {
 pub fn game(vm: &mut Vm, on: bool) {
     if vm.ext.fw.game == on { return; }
     vm.ext.fw.game = on;
+    if on { super::view::play(vm); }
     vm.ext.fw.ram_mb = if on { 4096 } else { 512 };
     // the collector comes less often: it costs as much as there is that lives, not as there is garbage
     if !vm.heap.check { vm.heap.young_limit = if on { 8 << 20 } else { 1536 << 10 }; }
@@ -379,8 +380,11 @@ pub fn register(n: &mut Nats) {
         p.objs.append(&mut objs);
         Ok(0)
     });
-    n.n("display", |vm, _| { let s = &vm.ext.fw.screen; let mut v = [s.w, s.h, s.dpi, 0, s.turn]; v[3] = super::pulse::speed(vm) as i32; Ok(vm.arr_ints(&v) as u64) });
-    n.n("turn", |vm, a| { super::view::turn(vm, a.i(0)); Ok(0) });
+    n.n("display", |vm, _| { let s = &vm.ext.fw.screen; let mut v = [s.w, s.h, s.dpi, 0, s.turn, if s.form.is_some() { 3 } else if s.room.is_none() { 0 } else { 1 + s.part() as i32 }]; v[3] = super::pulse::speed(vm) as i32; Ok(vm.arr_ints(&v) as u64) });
+    n.n("turn", |vm, a| { super::view::turn(vm, a.i(0), a.z(1)); Ok(0) });
+    n.n("shape", |vm, a| { let v = vm.str_get(a.r(0)); super::view::shape(vm, &v); Ok(0) });
+    n.n("turns", |vm, _| Ok(vm.host.turns() as u64));
+    n.n("resize", |vm, a| { super::view::resize(vm, a.i(0), a.i(1), a.i(2), a.i(3)); Ok(0) });
     n.n("game", |vm, a| { game(vm, a.z(0)); Ok(0) });
     n.n("traffic", |vm, _| { let v = vm.host.net_count().map(|x| x as i64); Ok(vm.arr_longs(&v) as u64) });
     n.n("busy", |vm, _| {

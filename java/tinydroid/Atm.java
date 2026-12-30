@@ -59,9 +59,9 @@ public abstract class Atm extends IActivityTaskManager.Stub {
     private ClientTransaction tx(Act a) { return ClientTransaction.obtain(Am.get().app, a.token); }
 
     // ---- which way up ----
-    /** Quarters of a turn, as the activity in front wants it, or as it was chosen where it does not mind; then one sees through it to others that may. */
-    private int wanted() {
-        int o = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, u = Wm.user;
+    /** What the activity in front asks for, or if one sees through it, others that may */
+    private int asked() {
+        int o = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
         for (int i = stack.size() - 1; i >= 0; i--) {
             Act a = stack.get(i);
             if (a.finishing) continue;
@@ -69,28 +69,71 @@ public abstract class Atm extends IActivityTaskManager.Stub {
             if (o == ActivityInfo.SCREEN_ORIENTATION_BEHIND) continue;
             if (o >= 0 || i == 0 || !clear(a)) break;
         }
-        boolean lies = (u & 1) != 0;
+        return o;
+    }
+    /** Does that mean that the device lies (1) or stands (0)? -1: either will do. */
+    private static int shape(int o) {
         switch (o) {
-            case ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE: case ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE: case ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE: return lies ? u : 1;
-            case ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE: return lies ? u : 3;
-            case ActivityInfo.SCREEN_ORIENTATION_PORTRAIT: case ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT: case ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT: return lies ? 0 : u;
-            case ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT: return lies || u == 0 ? 2 : u;
-            case ActivityInfo.SCREEN_ORIENTATION_NOSENSOR: return 0;
-            case ActivityInfo.SCREEN_ORIENTATION_LOCKED: return Sys.display()[4];
-            default: return u;
+            case ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE: case ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE: case ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE: case ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE: return 1;
+            case ActivityInfo.SCREEN_ORIENTATION_PORTRAIT: case ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT: case ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT: case ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT: return 0;
+            default: return -1;
         }
+    }
+    /** Is the device wider than high as it was made? One that is as big as its window may be. */
+    static boolean wide() { int[] d = Sys.display(); return d[0] > d[1] != ((d[4] & 1) != 0); }
+    /** Quarters of a turn, as the activity in front wants it, or as it was chosen where it does not mind */
+    private int wanted() {
+        int o = asked(), m = shape(o), u = Wm.user;
+        int[] d = Sys.display();
+        // (a device that is as big as its window has no way that it is meant to be held)
+        if (m < 0) return o == ActivityInfo.SCREEN_ORIENTATION_LOCKED ? d[4] : o == ActivityInfo.SCREEN_ORIENTATION_NOSENSOR && (d[5] == 0 || d[5] == 3) ? 0 : u;
+        int q = (m == 1) == wide() ? 0 : 1;
+        if ((u & 1) == q && o != ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT) return u;
+        return o == ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE || o == ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT ? q + 2 : q;
     }
     private boolean clear(Act a) { if (held != null) return false; if (a.clear == null) a.clear = translucent(a); return a.clear; }
     /** Holds the device as it is wanted. True if that changed something. */
     private boolean turn() {
         int r = wanted();
         if (r == Sys.display()[4]) return false;
-        Sys.turn(r);
+        Sys.turn(r, false);
+        sized();
+        return true;
+    }
+    /** Everybody but the activities hears how big the device is now. */
+    private void sized() {
         Boot.turned();
         Misc.Display.changed();
-        if (held == null) { ClientTransaction x = ClientTransaction.obtain(Am.get().app, null); x.addCallback(ConfigurationChangeItem.obtain(new Configuration(Boot.config()))); send(x); }
+        tell();
         Wm.get().turned(null);
-        return true;
+    }
+    private void tell() { if (held != null || Am.get().app == null) return; ClientTransaction x = ClientTransaction.obtain(Am.get().app, null); x.addCallback(ConfigurationChangeItem.obtain(new Configuration(Boot.config()))); send(x); }
+    /** From the window, "width height dpi stays": it has this much room now, and the device takes it (core/src/fw/view.rs). */
+    static void resized(String s) { String[] p = s.split(" "); get().resized(Integer.parseInt(p[0]), Integer.parseInt(p[1]), Integer.parseInt(p[2]), p[3].equals("1")); }
+    private synchronized void resized(int w, int h, int dpi, boolean stays) {
+        int[] d = Sys.display();
+        int m = shape(asked()), r = d[4];
+        boolean lies = w > h;
+        // a device with a shape of its own is as big as there is room, however it is held
+        if (d[5] == 3) { Sys.resize(w, h, dpi, r); sized(); spread(); return; }
+        // it is held as the window is. That it was turned before counts no more once somebody has given that the other shape
+        if (m < 0 && r != 0 && (d[5] == 2 || lies != d[0] > d[1])) { Wm.user = r = 0; Prefs.held(0); }
+        // an app that has turned the window turns it back later: only one that this window still fits, and that can do that
+        else if (r != Wm.user && (d[5] == 2 || m != (lies ? 1 : 0) || !Sys.turns())) r = Wm.user;
+        Sys.resize(w, h, dpi, r);
+        int q = wanted();
+        if (q != r) Sys.turn(q, stays);
+        sized();
+        spread();
+    }
+    /** The device gets another shape (Prefs.shape). */
+    synchronized void shape(String v) {
+        Sys.shape(v);
+        // (as it was made, until the app in front wants something else)
+        int q = wanted();
+        if (q != Sys.display()[4]) Sys.turn(q, false);
+        sized();
+        spread();
     }
     /** An activity hears how the device is held now: it says that it can deal with it, or it begins anew. True if it does the latter. */
     private boolean adapt(Act a, ClientTransaction x) {
@@ -101,6 +144,8 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         if (o != null && o.diff(n) == 0) return false;
         // other sizes alone are no reason: a phone would look whether the app has something for just those
         int d = o == null ? 0 : o.diff(n) & ~(ActivityInfo.CONFIG_WINDOW_CONFIGURATION | ActivityInfo.CONFIG_SCREEN_SIZE | ActivityInfo.CONFIG_SMALLEST_SCREEN_SIZE);
+        // whether it is a long one changes again and again while somebody drags the edge of the window, and next to no app has something for that (later versions of Android look, too)
+        if (o != null && ((o.screenLayout ^ n.screenLayout) & ~Configuration.SCREENLAYOUT_LONG_MASK) == 0) d &= ~ActivityInfo.CONFIG_SCREEN_LAYOUT;
         if ((d & ~a.info.getRealConfigChanged()) == 0) { x.addCallback(ActivityConfigurationChangeItem.obtain(new Configuration(n))); return false; }
         x.addCallback(ActivityRelaunchItem.obtain(a.results, null, d, new android.util.MergedConfiguration(n, n), false));
         a.results = null;
@@ -110,8 +155,13 @@ public abstract class Atm extends IActivityTaskManager.Stub {
     void follow() { follow(false); }
     /** `other`: something else than the way it is held has changed, such as the language */
     synchronized void follow(boolean other) {
-        if (other) { Boot.turned(); if (held == null && Am.get().app != null) { ClientTransaction x = ClientTransaction.obtain(Am.get().app, null); x.addCallback(ConfigurationChangeItem.obtain(new Configuration(Boot.config()))); send(x); } }
+        if (other) { Boot.turned(); tell(); }
         if (leaving != null || resumed == null || !turn() && !other) return;
+        spread();
+    }
+    /** The activities that one sees hear how the device is now. */
+    private void spread() {
+        if (leaving != null || resumed == null) return;
         ArrayList<Act> l = new ArrayList<>(stack);
         // the one in front, and those that one sees through it; the others hear of it when they are in front again
         for (int i = l.size() - 1; i >= 0; i--) {

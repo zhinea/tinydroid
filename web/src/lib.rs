@@ -39,7 +39,7 @@ fn used() -> u64 { let (all, have) = tinydroid_core::mem::usage(); (core::arch::
 impl Host for H {
     // the page shows what is on the canvas when the device has had its turn, so nobody sees half a picture
     fn show(&mut self, all: &IRect, part: &IRect, px: &[u8], _stride: usize, more: bool) { unsafe { js_show(px.as_ptr(), part.l, part.t, part.w(), part.h(), (part.b == all.b && !more) as i32) } }
-    fn turned(&mut self, w: i32, h: i32) { event(&format!("turned {w} {h}")) }
+    fn turned(&mut self, w: i32, h: i32, _dpi: i32) { event(&format!("turned {w} {h}")) }
     fn listening(&self) -> bool { unsafe { SOUND } }
     fn audio(&mut self, pcm: &[i16]) { unsafe { js_audio(pcm.as_ptr(), pcm.len()) } }
     fn now(&self) -> u64 { (unsafe { js_now() } * 1e6) as u64 + 1_000_000_000 }

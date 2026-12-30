@@ -2,6 +2,7 @@
 //! There is one window, so its state is static; everything runs on the thread of the device.
 use super::api::*;
 use super::{carry, one};
+use tinydroid_core::fw::view::{Form, FORMS};
 use tinydroid_core::gfx::geom::IRect;
 use tinydroid_core::machine::Machine;
 use tinydroid_core::tr;
@@ -10,7 +11,7 @@ use std::time::{Duration, Instant};
 
 /// What the window wants from the program
 #[derive(Debug, Clone, PartialEq)]
-pub enum Ask { Install(String), Say(String), /* an address from the browser */ Link(String), Net, Fps(u32), /* hold it another way */ Turn, /* count pictures */ Meter, /* fill the monitor */ Full(bool), Game(&'static str), Close }
+pub enum Ask { Install(String), Say(String), /* an address from the browser */ Link(String), Net, Fps(u32), /* hold it another way */ Turn, /* count pictures */ Meter, /* fill the monitor */ Full(bool), Game(&'static str), /* the shape of the device (view::FORMS) */ Shape(&'static str), Close }
 enum In { Touch(i32, f32, f32), /* where the mouse is, how far to go, whether that is a notch of a wheel */ Wheel(f32, f32, f32, f32, bool), /* down or up, code, shift and the like */ Key(bool, i32, i32), Text(String), /* what an input method is working on */ Half(String) }
 struct State {
     wnd: H, tick: H, dev: (i32, i32), dots: i32, bar: i32, client: (i32, i32), at: Rect,
@@ -26,7 +27,10 @@ struct State {
     /// the window fills the monitor; it is to do that once it shows itself; the bar lies over the picture meanwhile; where the window was before
     big: bool, wish: bool, up: bool, back: Rect,
     /// the device was turned to this size, and the window follows with the first picture; pixels of the window for one of the device
-    later: Option<(i32, i32)>, zoom: f32, /* is it maximized, and has it got back a size since then that may not fit the way the device is held now */ wide: bool, askew: bool,
+    later: Option<(i32, i32)>, /* only the device has another size, not the window */ stays: bool, zoom: f32,
+    /// the device is as big as the window (but for games); how many dots there are in an inch then, on a monitor with so many; what the device was told last (`room` and those dots), and
+    /// when, as long as it has not answered
+    free: bool, /* the shape that was chosen for it, if it is not that of the window, and how many pixels its shorter side has there while nothing is in the way */ form: Option<Form>, side: i32, base: i32, per: i32, told: (i32, i32, i32), asked: Option<Instant>, /* is it maximized, and has it got back a size since then that may not fit the way the device is held now */ wide: bool, askew: bool,
     /// keys that are down, whether somebody writes text, whether the character of the last key is not wanted
     /* which keys are down, and what each went down as */ held: Vec<(usize, i32)>, /* an input method works on something; where its list of words belongs, in points of the device */ half: bool, caret: [i32; 4], typing: bool, mute: bool,
     game: bool, how: u8, /* when the mouse has moved last and where, and whether one sees it */ mouse: (i32, i32), moved: Option<Instant>, gone: bool,
@@ -35,7 +39,7 @@ static mut S: State = State {
     wnd: 0, tick: 0, dev: (0, 0), dots: 320, bar: 44, client: (0, 0), at: Rect { l: 0, t: 0, r: 0, b: 0 }, input: Vec::new(), asks: Vec::new(), down: false, hover: -1, press: -1, high: 0,
     whole: false, need: None, came: None, alone: None, parts: carry::Parts::NONE, again: Rect { l: 0, t: 0, r: 0, b: 0 }, when: 0, about: true,
     net: true, fps: 0, shown: false, old: 0, font: 0, leaving: false, modal: false, busy: false, turn: None, helper: 0, first: None, drawn: false, next: 0, place: Rect { l: 0, t: 0, r: 0, b: 0 },
-    big: false, wish: false, up: false, back: Rect { l: 0, t: 0, r: 0, b: 0 }, later: None, zoom: 1., wide: false, askew: false, held: Vec::new(), half: false, caret: [0; 4], typing: false, mute: false, game: false, how: 0, mouse: (0, 0), moved: None, gone: false,
+    big: false, wish: false, up: false, back: Rect { l: 0, t: 0, r: 0, b: 0 }, later: None, stays: false, zoom: 1., free: false, form: None, side: 0, base: 0, per: 96, told: (0, 0, 0), asked: None, wide: false, askew: false, held: Vec::new(), half: false, caret: [0; 4], typing: false, mute: false, game: false, how: 0, mouse: (0, 0), moved: None, gone: false,
 };
 #[allow(static_mut_refs)]
 fn s() -> &'static mut State { unsafe { &mut S } }
@@ -52,14 +56,82 @@ const GONE: u32 = 0x8001;
 pub fn aware() { unsafe { let f = far("user32.dll", c"SetProcessDpiAwarenessContext"); if f != 0 { let f: unsafe extern "system" fn(isize) -> i32 = std::mem::transmute(f); f(-4); } } }
 fn dpi() -> i32 { unsafe { let d = GetDC(0); let v = GetDeviceCaps(d, 88); ReleaseDC(0, d); v.max(96) } }
 fn frame(w: i32, h: i32) -> (i32, i32) { let mut r = Rect { l: 0, t: 0, r: w, b: h }; unsafe { AdjustWindowRectEx(&mut r, STYLE, 0, 0x10); } (r.r - r.l, r.b - r.t) }
-/// The biggest usual screen that fits on this one without scaling: width, height, dots per inch
-pub fn fit() -> (i32, i32, i32) {
+/// The biggest usual screen that fits on this one without scaling: width, height, dots per inch. A game gets no more than that from the start: each of its pictures is a whole one.
+pub fn fit() -> (i32, i32, i32) { usual(720) }
+fn usual(most: i32) -> (i32, i32, i32) {
     let mut a = Rect::default();
     unsafe { SystemParametersInfoW(0x30, 0, &mut a, 0); }
     let bar = 44 * dpi() / 96;
-    let l = [(720, 1280, 320), (600, 1066, 266), (540, 960, 240), (480, 854, 213), (432, 768, 192)];
-    l.into_iter().find(|s| { let (w, h) = frame(s.0, s.1 + bar); w <= a.r - a.l && h <= a.b - a.t }).unwrap_or((360, 640, 160))
+    USUAL.into_iter().rev().find(|s| { let (w, h) = frame(s.0, s.1 + bar); s.0 <= most && w <= a.r - a.l && h <= a.b - a.t }).unwrap_or((360, 640, 160))
 }
+/// The device takes the size of its window from now on. Which one to begin with: that of the window before this one, or a phone as high as the monitor allows. `dots`: dots per inch, if
+/// somebody has said how many. `form`: the shape that was chosen for it
+pub fn begin(dots: Option<i32>, form: Option<Form>) -> (i32, i32, i32) {
+    let t = s();
+    (t.free, t.form, t.base, t.per) = (true, form, dots.unwrap_or(usual(1080).2), dpi());
+    let left = std::env::var(ROOM).ok().and_then(|v| <[i32; 5]>::try_from(v.split(' ').filter_map(|x| x.parse().ok()).filter(|n| *n > 0).collect::<Vec<i32>>()).ok());
+    std::env::remove_var(ROOM);
+    let Some([w, h, base, per, side]) = left.filter(|_| unsafe { IsWindow(t.old) } != 0) else { let d = first(); t.side = d.0.min(d.1); return d };
+    (t.base, t.per, t.side) = (base, per, side);
+    form.map_or((w, h, base), |f| f.within((w, h), f.lies))
+}
+/// What a device begins with whose window can have any size: a phone as high as the monitor allows, or whatever has the chosen shape. One that lies leaves more of the monitor free.
+fn first() -> (i32, i32, i32) {
+    let t = s();
+    let Some(f) = t.form else { let (w, h, _) = usual(1080); return (w, h, t.base) };
+    let (a, e) = (unsafe { monitor_of(t.wnd, false) }, frame(0, 44 * dpi() / 96));
+    let n = if f.lies { 15 } else { 19 };
+    f.within(((a.r - a.l - e.0) * n / 20, (a.b - a.t - e.1) * n / 20), f.lies)
+}
+/// Somebody has chosen another shape for the device. What there is for it now, if the window can take any size
+pub fn shaped(f: Option<Form>) -> Option<(i32, i32, i32)> {
+    let t = s();
+    (t.form, t.zoom) = (f, 1.);
+    let d = first();
+    t.side = d.0.min(d.1);
+    if turns() { Some((d.0, d.1, t.base)) } else { None }
+}
+/// How big the device is for a game: no more than what `fit` says, or that in the chosen shape
+pub fn small(dots: Option<i32>) -> (i32, i32, i32) {
+    let Some(f) = s().form else { let (w, h, d) = fit(); return (w, h, dots.unwrap_or(d)) };
+    let d = first();
+    let n = d.0.min(d.1).min(720);
+    f.within(if f.lies { (f.long(n), n) } else { (n, f.long(n)) }, f.lies)
+}
+/// A usual screen (16:9), or that of the chosen shape which has as many pixels as it on its shorter side, or as many as there are on the monitor
+pub fn formed(d: (i32, i32, i32)) -> (i32, i32, i32) {
+    let Some(f) = s().form else { return d };
+    let (long, (w, h)) = (f.long(d.0), unsafe { (GetSystemMetrics(0), GetSystemMetrics(1)) });
+    let k = if long > w.max(h) { f.within((w.max(h), d.0), true) } else { (long, d.0, 0) };
+    f.within(if f.lies { (k.0, k.1) } else { (k.1, k.0) }, f.lies)
+}
+/// What this window leaves for the device of the next one: width, height, dots per inch, those of the monitor, and `side`
+const ROOM: &str = "TINYDROID_ROOM";
+/// And if this one is maximized: where it was before
+const BEFORE: &str = "TINYDROID_BEFORE";
+/// `made`: the device as nobody has turned it. If the window has turned with it, that was for this app alone.
+pub fn leave(made: (i32, i32)) {
+    let t = s();
+    if !t.free || !t.shown || unsafe { IsIconic(t.wnd) } != 0 { return; }
+    let mut p = [0i32; 11];
+    p[0] = 44;
+    std::env::remove_var(BEFORE);
+    if unsafe { IsZoomed(t.wnd) != 0 && GetWindowPlacement(t.wnd, p.as_mut_ptr()) != 0 } { std::env::set_var(BEFORE, format!("{} {} {} {}", p[7], p[8], p[9], p[10])); }
+    let edge = frame(0, 0);
+    let (w, h) = if t.big { (t.back.r - t.back.l - edge.0, t.back.b - t.back.t - edge.1 - t.bar) } else { room() };
+    let (lay, lies) = (made.0 > made.1, t.dev.0 > t.dev.1);
+    let (w, h) = if turns() && lay != lies && lies == (w > h) { (h, w) } else { (w, h) };
+    // (a tablet that an app has made to stand may have been too high for the monitor)
+    let (w, h) = match t.form { Some(f) if native() && w.min(h) < t.side && !unsafe { IsZoomed(t.wnd) != 0 } => { let l = f.long(t.side); if f.lies { (l, t.side) } else { (t.side, l) } } _ => (w, h) };
+    std::env::set_var(ROOM, format!("{w} {h} {} {} {}", t.base, t.per, if native() { t.side } else { w.min(h) }.max(1)));
+}
+/// What the window has for the device
+fn room() -> (i32, i32) { let t = s(); (t.client.0, t.client.1 - if t.big { 0 } else { t.bar }) }
+/// Does the device have the pixels of its window? And can that have any shape?
+fn native() -> bool { let t = s(); t.free && !t.game }
+fn free() -> bool { native() && s().form.is_none() }
+/// Can the window turn with the device? One that fills the monitor cannot, and one that somebody drags has its size from him.
+pub fn turns() -> bool { let t = s(); !t.shown || !t.big && !t.modal && unsafe { IsZoomed(t.wnd) == 0 && IsIconic(t.wnd) == 0 } }
 /// Does a picture of this size have to grow a lot to fill the monitor?
 pub fn grows(w: i32, h: i32) -> bool { unsafe { GetSystemMetrics(0) * 5 >= w * 6 && GetSystemMetrics(1) * 5 >= h * 6 } }
 /// The biggest usual screen that this monitor can show pixel by pixel, lying on its side, if that is more than what fits into a window
@@ -106,13 +178,15 @@ pub fn open(w: i32, h: i32, net: bool) {
         t.bar = 44 * dpi() / 96;
         t.tick = CreateWaitableTimerExW(0, 0, 2, 0x1f_0003);
         if t.tick == 0 { t.tick = CreateWaitableTimerExW(0, 0, 0, 0x1f_0003); }
+        // (what a maximized window has is not the size that it gets back later)
+        let (w, h) = if t.free && t.old != 0 && IsZoomed(t.old) != 0 { let u = first(); (u.0, u.1) } else { (w, h) };
         let (fw, fh) = frame(w, h + t.bar);
         let mut a = Rect::default();
         SystemParametersInfoW(0x30, 0, &mut a, 0);
         // a screen that was asked for and is too big starts scaled
         let k = ((a.b - a.t) as f32 / fh as f32).min((a.r - a.l) as f32 / fw as f32).min(1.);
         let (fw, fh) = if k < 1. { frame((w as f32 * k) as i32, ((h + t.bar) as f32 * k) as i32) } else { (fw, fh) };
-        t.zoom = k;
+        t.zoom = if t.free { 1. } else { k };
         t.wnd = CreateWindowExW(0x10, name.as_ptr(), name.as_ptr(), STYLE, (a.l + a.r - fw) / 2, (a.t + a.b - fh) / 2, fw, fh, 0, 0, inst, 0);
         ime(false);
         let f = far("dwmapi.dll", c"DwmSetWindowAttribute");
@@ -129,7 +203,9 @@ unsafe fn shape(r: Rect) {
     let a = monitor_of(t.wnd, false);
     let (w, h) = (t.dev.0 as f32, t.dev.1 as f32);
     let edge = frame(0, 0);
-    let k = t.zoom.min((a.r - a.l - edge.0) as f32 / w).min((a.b - a.t - edge.1 - t.bar) as f32 / h).max(0.1);
+    // (one that has the pixels of its window gets back what it had before there was no room for it)
+    let zoom = if native() && t.form.is_some() { t.side as f32 / t.dev.0.min(t.dev.1) as f32 } else { t.zoom };
+    let k = zoom.min((a.r - a.l - edge.0) as f32 / w).min((a.b - a.t - edge.1 - t.bar) as f32 / h).max(0.1);
     let (fw, fh) = frame((w * k).round() as i32, (h * k).round() as i32 + t.bar);
     let x = ((r.l + r.r - fw) / 2).min(a.r - fw).max(a.l);
     let y = ((r.t + r.b - fh) / 2).min(a.b - fh).max(a.t);
@@ -137,7 +213,9 @@ unsafe fn shape(r: Rect) {
     layout();
 }
 /// The device was turned.
-pub fn turned(w: i32, h: i32) { s().later = Some((w, h)); }
+pub fn turned(w: i32, h: i32, dpi: i32) { resized(w, h, dpi); s().stays = false; }
+/// It has taken the size that the window has, or a part of it.
+pub fn resized(w: i32, h: i32, dpi: i32) { let t = s(); (t.later, t.stays, t.asked, t.dots) = (Some((w, h)), true, None, dpi); }
 /// Here is the first picture since then: what there was before has another shape.
 unsafe fn follow() {
     let t = s();
@@ -148,7 +226,13 @@ unsafe fn follow() {
     t.whole = false;
     t.again = Rect::default();
     if !t.shown { return; }
-    if !t.big && IsZoomed(t.wnd) == 0 && IsIconic(t.wnd) == 0 { let mut r = Rect::default(); GetWindowRect(t.wnd, &mut r); shape(r); }
+    if !t.stays && turns() {
+        let mut r = Rect::default();
+        GetWindowRect(t.wnd, &mut r);
+        shape(r);
+        // that is the size that the device has
+        if room() == t.dev { t.told = (t.dev.0, t.dev.1, t.base); }
+    }
     layout();
     InvalidateRect(t.wnd, std::ptr::null(), 0);
 }
@@ -168,7 +252,7 @@ unsafe fn fill(on: bool) {
         let b = t.back;
         SetWindowPos(t.wnd, 0, b.l, b.t, b.r - b.l, b.b - b.t, 0x24);
         // it may have been turned meanwhile
-        if (b.r - b.l > b.b - b.t) != (t.dev.0 > t.dev.1) { shape(b); }
+        if free() { t.askew = true; } else if native() || (b.r - b.l > b.b - b.t) != (t.dev.0 > t.dev.1) { shape(b); }
     }
     layout();
     InvalidateRect(t.wnd, std::ptr::null(), 0);
@@ -218,7 +302,7 @@ unsafe fn beside() {
     });
 }
 /// Mode for games: is it on, and what was chosen
-pub fn game(on: bool) { s().game = on; }
+pub fn game(on: bool) { let t = s(); (t.game, t.told) = (on, (0, 0, 0)); }
 pub fn playing() -> bool { s().game }
 fn layout() {
     let t = s();
@@ -347,6 +431,14 @@ unsafe fn choose() {
     let more = |f: u32, id: usize, x: &str| { AppendMenuW(m, f, id, wide(x).as_ptr()); };
     more(0x800, 0, "");
     for (i, x) in [tr!("Game mode: automatic"), tr!("Game mode: on"), tr!("Game mode: off")].iter().enumerate() { more(if t.how == i as u8 { 8 } else { 0 }, 20 + i, x); }
+    if t.free {
+        let l = CreatePopupMenu();
+        let on = |f: Option<Form>| if f == t.form { 8 } else { 0 };
+        AppendMenuW(l, on(None), 30, wide(tr!("Like the window")).as_ptr());
+        for (i, x) in FORMS.iter().enumerate() { AppendMenuW(l, on(Form::named(x)), 31 + i, wide(x).as_ptr()); }
+        // (it goes with the one that it is in)
+        more(0x10, l as usize, tr!("Screen shape"));
+    }
     more(0x800, 0, "");
     for (id, x, key) in [(10, tr!("Rotate screen"), "Ctrl+R"), (11, tr!("Show FPS"), "F10"), (12, if t.big { tr!("Exit full screen") } else { tr!("Full screen") }, "F11")] { more(0, id, &format!("{x}\t{key}")); }
     let mut p = Point { x: t.client.0 * PARTS[5] / 100, y: bar_top() - 8 };
@@ -354,7 +446,7 @@ unsafe fn choose() {
     // it answers when something was chosen; meanwhile the device goes on with a timer
     let i = TrackPopupMenu(m, 0x128, p.x, p.y, 0, t.wnd, 0);
     DestroyMenu(m);
-    match i { 1..=5 => t.asks.push(Ask::Fps(RATES[i as usize - 1])), 10 => t.asks.push(Ask::Turn), 11 => t.asks.push(Ask::Meter), 12 => toggle(), 20..=22 => t.asks.push(Ask::Game(["auto", "on", "off"][i as usize - 20])), _ => {} }
+    match i { 1..=5 => t.asks.push(Ask::Fps(RATES[i as usize - 1])), 10 => t.asks.push(Ask::Turn), 11 => t.asks.push(Ask::Meter), 12 => toggle(), 20..=22 => t.asks.push(Ask::Game(["auto", "on", "off"][i as usize - 20])), 30 => t.asks.push(Ask::Shape("window")), 31.. => if let Some(x) = FORMS.get(i as usize - 31) { t.asks.push(Ask::Shape(*x)) }, _ => {} }
 }
 /// Which of the three was chosen for games: 0 as the app is, 1 always, 2 never
 pub fn chosen(n: u8) { s().how = n; }
@@ -583,10 +675,28 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
             t.modal = false;
             KillTimer(w, 1);
             // from now on somebody wants it in this size, whichever way the device is held
-            if m == 0x232 && !t.big && IsZoomed(w) == 0 { t.zoom = (t.at.r - t.at.l) as f32 / t.dev.0 as f32; }
+            if m == 0x232 && !t.big && IsZoomed(w) == 0 { if native() { t.side = (t.at.r - t.at.l).min(t.at.b - t.at.t); } else { t.zoom = (t.at.r - t.at.l) as f32 / t.dev.0 as f32; } }
+        }
+        // the shape that was chosen stays, whichever edge somebody pulls at: the one across from it stays where it is
+        0x214 if t.form.is_some() && !t.big => {
+            let r = &mut *(b as *mut Rect);
+            let (e, m, f) = (frame(0, t.bar), monitor_of(w, false), t.form.unwrap());
+            let (x, y) = if t.dev.0 > t.dev.1 { (f.long, f.short) } else { (f.short, f.long) };
+            let high = if a == 3 || a == 6 { r.b - r.t - e.1 } else { (r.r - r.l - e.0) * y / x };
+            let high = high.min(m.b - m.t - e.1).min((m.r - m.l - e.0) * y / x).max(1);
+            let wide = (high * x + y / 2) / y;
+            if matches!(a, 1 | 4 | 7) { r.l = r.r - wide - e.0; } else { r.r = r.l + wide + e.0; }
+            if matches!(a, 3..=5) { r.t = r.b - high - e.1; } else { r.b = r.t + high + e.1; }
+            return 1;
         }
         0x113 => { if t.modal { step(); } return 0; }
-        0x2e0 => { let r = &*(b as *const Rect); t.bar = 44 * (a & 0xffff) as i32 / 96; if t.font != 0 { DeleteObject(t.font); t.font = 0; } SetWindowPos(w, 0, r.l, r.t, r.r - r.l, r.b - r.t, 0x14); return 0; }
+        // smaller than that no app knows what to do with it
+        0x24 if native() => {
+            let (x, y) = match t.form { Some(f) => { let n = f.dp * 72 / 160; if t.dev.0 > t.dev.1 { (f.long(n), n) } else { (n, f.long(n)) } } None => { let n = 200 * t.base / 160; (n, n) } };
+            let (x, y) = frame(x, y + t.bar); let p = b as *mut i32; (*p.add(6), *p.add(7)) = (x, y);
+            return 0;
+        }
+        0x2e0 => { let r = &*(b as *const Rect); let n = (a & 0xffff) as i32; t.bar = 44 * n / 96; let p = t.per.max(1); (t.base, t.side, t.per) = (t.base * n / p, t.side * n / p, n); if t.font != 0 { DeleteObject(t.font); t.font = 0; } SetWindowPos(w, 0, r.l, r.t, r.r - r.l, r.b - r.t, 0x14); return 0; }
         _ => {}
     }
     DefWindowProcW(w, m, a, b)
@@ -632,10 +742,11 @@ unsafe fn messages() { let mut m = Msg::default(); while PeekMessageW(&mut m, 0,
 pub fn pump(m: &mut Machine) {
     let t = s();
     // (while somebody drags it Windows has its own idea of how big it is)
-    if t.askew && !t.modal {
+    if t.askew && !t.modal && !free() {
         t.askew = false;
-        unsafe { if !t.big && IsZoomed(t.wnd) == 0 && IsIconic(t.wnd) == 0 && (t.client.0 > t.client.1 - t.bar) != (t.dev.0 > t.dev.1) { let mut r = Rect::default(); GetWindowRect(t.wnd, &mut r); shape(r); } }
+        unsafe { if !t.big && IsZoomed(t.wnd) == 0 && IsIconic(t.wnd) == 0 && (native() || (t.client.0 > t.client.1 - t.bar) != (t.dev.0 > t.dev.1)) { let mut r = Rect::default(); GetWindowRect(t.wnd, &mut r); shape(r); } }
     }
+    if native() { follows(m); }
     for i in std::mem::take(&mut t.input) { match i { In::Touch(a, x, y) => m.touch(a, x, y), In::Wheel(x, y, dx, dy, n) => m.wheel(x, y, dx, dy, n), In::Key(d, c, k) => m.key(!d as i32, c, k), In::Text(x) => m.text(&x), In::Half(x) => m.compose(&x) } }
     let r = std::mem::take(&mut t.again);
     if r.r > r.l { m.expose(IRect::new(r.l, r.t, r.r, r.b)); }
@@ -656,6 +767,17 @@ pub fn pump(m: &mut Machine) {
         eprintln!("computer: {}; screen {}x{} dpi {}, in a window of {}x{}, FPS {}{}", super::computer(), t.dev.0, t.dev.1, t.dots, t.at.r - t.at.l, t.at.b - t.at.t, t.fps, if t.game { ", game mode" } else { "" });
     }
 }
+/// The device gets the size that the window has now: one step after the other, however fast somebody drags its edge. The next one is due when the picture of the last one is there, or if
+/// that does not come. What has come until then is scaled. (A device with a shape of its own only gets other dots per inch from that, for which apps are made again: once, when it is over.)
+fn follows(m: &mut Machine) {
+    let t = s();
+    if !t.shown || t.later.is_some() || t.modal && t.form.is_some() || t.asked.is_some_and(|a| a.elapsed() < Duration::from_secs(3)) || unsafe { IsIconic(t.wnd) } != 0 { return; }
+    let (w, h) = room();
+    if (w, h, t.base) == t.told || w < 1 || h < 1 { return; }
+    (t.told, t.asked) = ((w, h, t.base), Some(Instant::now()));
+    // a window that was maximized gets back a size that may not suit the app in front; any other size is somebody's wish
+    m.resize(w, h, t.base, !std::mem::take(&mut t.askew));
+}
 /// The clock that all processes have
 pub fn ms() -> u64 { unsafe { GetTickCount64() } }
 /// The first picture is there: take the place of the window before.
@@ -673,11 +795,14 @@ fn reveal() {
         let mut r = Rect::default();
         if o == 0 || IsWindow(o) == 0 {
             let p = t.place;
-            if p.r - p.l > 100 && p.b - p.t > 100 {
+            if native() && p.r - p.l > 100 && p.b - p.t > 100 { SetWindowPos(t.wnd, 0, p.l, p.t, p.r - p.l, p.b - p.t, 0x14); }
+            else if p.r - p.l > 100 && p.b - p.t > 100 {
                 let k = ((p.r - p.l - frame(0, 0).0) as f32 / t.dev.0 as f32).min((p.b - p.t - frame(0, 0).1 - t.bar) as f32 / t.dev.1 as f32);
                 if k > 0.1 && (k < 0.98 || k > 1.02) { t.zoom = k; }
                 shape(p);
-            } else if t.dev.0 > t.dev.1 { GetWindowRect(t.wnd, &mut r); shape(r); }
+            }
+            // (the window was made for an app that has all of it: a game has a screen of its own)
+            else if t.dev.0 > t.dev.1 || t.game { GetWindowRect(t.wnd, &mut r); shape(r); }
             if t.wish { fill(true); }
             ShowWindow(t.wnd, 10);
             SetForegroundWindow(t.wnd);
@@ -687,7 +812,13 @@ fn reveal() {
         // one without a title fills the monitor
         let was = GetWindowLongPtrW(o, -16) & 0xc0_0000 == 0;
         if IsIconic(o) != 0 { shape(r); ShowWindow(t.wnd, 7); }
-        else if IsZoomed(o) != 0 && !t.wish { ShowWindow(t.wnd, 3); }
+        else if IsZoomed(o) != 0 && !t.wish {
+            // it gets back what that one would have got back
+            match std::env::var(BEFORE).ok().and_then(|v| <[i32; 4]>::try_from(v.split(' ').filter_map(|n| n.parse().ok()).collect::<Vec<i32>>()).ok()) {
+                Some([l, y, r, b]) if native() => { SetWindowPlacement(t.wnd, [44, 0, 3, -1, -1, -1, -1, l, y, r, b].as_ptr()); }
+                _ => { ShowWindow(t.wnd, 3); }
+            }
+        }
         else {
             let (edge, lies) = (frame(0, 0), t.dev.0 > t.dev.1);
             let (ow, oh) = ((r.r - r.l - edge.0) as f32, (r.b - r.t - edge.1 - t.bar) as f32);
@@ -695,7 +826,7 @@ fn reveal() {
                 // as big as it was, whichever way the device was held
                 let (w, h) = if (ow > oh) == lies { t.dev } else { (t.dev.1, t.dev.0) };
                 let k = (ow / w as f32).min(oh / h as f32);
-                if k > 0.1 && (k < 0.98 || k > 1.02) { t.zoom = k; } else { t.zoom = 1.; }
+                if !native() && k > 0.1 && (k < 0.98 || k > 1.02) { t.zoom = k; } else { t.zoom = 1.; }
             }
             if !was && (ow > oh) == lies { SetWindowPos(t.wnd, 0, r.l, r.t, r.r - r.l, r.b - r.t, 0x14); } else { shape(r); }
             if t.wish { fill(true); }

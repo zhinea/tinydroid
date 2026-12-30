@@ -16,14 +16,21 @@ public final class Sys {
     static native boolean moves(InputChannel c, int source);
     /** The number of the window behind a channel */
     static native long channel(InputChannel c);
-    /** {width, height, dpi, pictures a second, how it is held: quarters of a turn} */
+    /** {width, height, dpi, pictures a second, how it is held: quarters of a turn, whether it is as big as its window: 0 no, 1 yes, 2 it is only a part of that,
+     *  3 it has a shape that somebody has chosen} */
     public static native int[] display();
     /** For StorageManager.openProxyFileDescriptor: a way between an app and those who read what it makes, its end for the app, and a file. */
     static native int lane(); static native java.io.FileDescriptor laneEnd(int lane); static native java.io.FileDescriptor laneFile(int lane, int file, int mode) throws android.system.ErrnoException;
     /** Is this such a file? */
     static native boolean made(java.io.FileDescriptor f);
-    /** Hold the device another way. Width and height are others from now on. */
-    static native void turn(int quarters);
+    /** Hold the device another way. Width and height are others from now on. `stays`: the window does not turn with it. */
+    static native void turn(int quarters, boolean stays);
+    /** The window has this much room, and the device takes it; it is held like that then. */
+    static native void resize(int w, int h, int dpi, int quarters);
+    /** Another shape for the device, "20:9", or that of its window. It is held as it was made then. */
+    static native void shape(String v);
+    /** Can the window turn with the device? */
+    static native boolean turns();
     /** Mode for games: smooth, and no limit for memory. */
     static native void game(boolean on);
     /** A number for something that is always the same on this device and on no other: 64 hex digits */

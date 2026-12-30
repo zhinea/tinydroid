@@ -200,6 +200,45 @@ Apps only get a button that opens the page in the computer's browser.
 The number in the status bar does not include the RAM of this browser. It is shown separately, such as 38 MB + web 140 MB.
 状态栏中的内存用量不含此浏览器占用的内存。浏览器的用量会单独显示，例如 38 MB + web 140 MB。
 
+Screen shape
+屏幕形状
+
+Like the window
+与窗口一致
+
+Drag an edge of the window, and apps arrange themselves anew.
+拖动窗口边缘，应用会重新排列界面。
+
+Older phones, and most videos.
+较旧的手机，以及大多数视频。
+
+Phones from about 2018.
+2018 年前后的手机。
+
+Many phones, such as Galaxy S25.
+许多手机，例如 Galaxy S25。
+
+Most new phones, such as Pixel 10.
+大多数新手机，例如 Pixel 10。
+
+Very long phones, and closed foldables.
+特别长的手机，以及合上的折叠屏手机。
+
+Most tablets.
+大多数平板电脑。
+
+Tablets that are a little higher.
+稍高一些的平板电脑。
+
+Tablets that are nearly square.
+接近正方形的平板电脑。
+
+Open foldables.
+展开的折叠屏手机。
+
+With a shape of its own the device stays a phone or a tablet, however big the window is, and its picture is always as sharp as the window. Games get another shape when they open next.
+选择固定形状后，无论窗口多大，设备始终是手机或平板电脑的样子，画面也始终与窗口一样清晰。游戏在下次打开时才会采用新的形状。
+
 Device
 设备
 

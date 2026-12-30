@@ -7,6 +7,7 @@
 - [Developing with adb](#developing-with-adb)
 - [Options](#options)
 - [Frame rate](#frame-rate)
+- [The window](#the-window)
 - [Rotation, full screen and keys](#rotation-full-screen-and-keys)
 - [Game mode and graphics](#game-mode-and-graphics)
 - [Web pages in apps](#web-pages-in-apps)
@@ -116,7 +117,7 @@ The port is open to this computer only, and it does not ask for a key. The shell
 | `--gl gpu`, `cpu`, `auto` | who draws OpenGL |
 | `--landscape` | hold the device lying, for apps that do not mind |
 | `--tv` | a television instead of a phone: 1920x1080 unless `--size` says something else, a remote control (the arrow keys, Enter and Esc) instead of fingers, and the page that an app has for televisions |
-| `--size WxH`, `--dpi N` | another screen, for example `--size 1080x1920 --dpi 480` |
+| `--size WxH`, `--dpi N` | another screen, for example `--size 1080x1920 --dpi 480`. With a size it stays like that, whatever [the window](#the-window) does |
 | `--locale id-ID` | another language and country than that of the computer |
 | `--565` | 16-bit colours, which takes less memory |
 | `--budget MB` | above this, pages of files are released and unused memory is packed (50) |
@@ -147,6 +148,15 @@ Set it in Settings, with the FPS button of the window, or through adb:
 In the console, `fps 120` sets it, and `rate 5` counts for five seconds how many frames were shown and how evenly they came.
 
 If an app is too heavy for the chosen rate, it gets an even fraction of it, for example 60 instead of 120. Games do not: each of their frames is shown as soon as it is there.
+
+## The window
+
+On Windows the device is as big as its window, pixel by pixel. Drag an edge, snap the window to a side of the monitor, maximize it or press F11: the app in front gets the new size while you do it, and arranges itself anew, as on a tablet or a Chromebook. Nothing is enlarged, so text stays sharp. How big a letter is does not depend on the window, only on the monitor.
+
+- An app that only works in portrait or landscape turns the window. If that cannot turn, because it fills the monitor or you have just given it another shape, the app gets a part in the middle of it that has the shape of a phone.
+- Games have a screen of their own, which the window enlarges: each of their pictures is a whole one, and would cost as much as the window is big. See [game mode](#game-mode-and-graphics).
+- **A shape of its own.** Settings → "Screen shape", or the menu over the button "Dynamic FPS", gives the device the shape of a phone (16:9, 18:9, 19.5:9, 20:9, 21:9), a tablet (16:10, 3:2, 4:3) or an open foldable (10:9), to see what an app looks like there. It is as wide as such devices are, 360, 800 or 750 dp on its shorter side, and tablets lie. The window then keeps that shape whichever edge you drag, and in one that fills the monitor the device is in the middle. The picture has the pixels of the window here, too: once you let go of the edge, the app gets other dots per inch. "Like the window" is the way back.
+- With `--size` or `--tv` the device has that size, and the window only enlarges it. `--dpi` says how many dots there are in an inch while the device is as big as the window, and the rest is as above.
 
 ## Rotation, full screen and keys
 

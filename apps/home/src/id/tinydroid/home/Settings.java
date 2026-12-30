@@ -8,6 +8,7 @@ import android.os.Bundle;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
+import java.util.function.*;
 import tinydroid.Browse;
 import tinydroid.Prefs;
 import tinydroid.Stats;
@@ -33,6 +34,7 @@ public class Settings extends Activity {
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(0, dp(8), 0, dp(24));
         ScrollView s = new ScrollView(this);
+        page = s;
         s.addView(l);
         root.addView(s, new LinearLayout.LayoutParams(-1, 0, 1));
 
@@ -68,6 +70,16 @@ public class Settings extends Activity {
         t = text(tr("The number in the status bar does not include the RAM of this browser. It is shown separately, such as 38 MB + web 140 MB."), 13, 0xff5b6b8a, "sans-serif");
         t.setPadding(dp(20), 0, dp(20), dp(8));
         l.addView(t);
+        if (Prefs.shapes()) {
+            section(l, tr("Screen shape"));
+            String[] like = { tr("Drag an edge of the window, and apps arrange themselves anew."), tr("Older phones, and most videos."), tr("Phones from about 2018."), tr("Many phones, such as Galaxy S25."), tr("Most new phones, such as Pixel 10."), tr("Very long phones, and closed foldables."), tr("Most tablets."), tr("Tablets that are a little higher."), tr("Tablets that are nearly square."), tr("Open foldables.") };
+            String[] shape = Prefs.SHAPES.clone();
+            shape[0] = tr("Like the window");
+            drop(shape, like, () -> Math.max(0, Arrays.asList(Prefs.SHAPES).indexOf(Prefs.shape())), i -> Prefs.shape(Prefs.SHAPES[i]));
+            t = text(tr("With a shape of its own the device stays a phone or a tablet, however big the window is, and its picture is always as sharp as the window. Games get another shape when they open next."), 13, 0xff5b6b8a, "sans-serif");
+            t.setPadding(dp(20), 0, dp(20), dp(8));
+            l.addView(t);
+        }
         section(l, tr("Device"));
         row(l, tr("Language and time"), tr("Language, region, time zone and clock. Until you choose something, they are the same as on this computer."), false, null, () -> startActivity(new android.content.Intent().setClassName("android", "tinydroid.Place")));
         section(l, tr("Status bar"));
@@ -87,6 +99,23 @@ public class Settings extends Activity {
             l.addView(n);
         }
         setContentView(root);
+        int[] at = b == null ? null : b.getIntArray("at");
+        if (at != null) s.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                s.getViewTreeObserver().removeOnPreDrawListener(this);
+                s.scrollTo(0, l.getChildAt(Math.min(at[0], l.getChildCount() - 1)).getTop() + dp(at[1]));
+                return true;
+            }
+        });
+    }
+    private ScrollView page;
+    /** Where it was scrolled to: the part at the top, and how much of it was gone. With another shape of the screen everything has another height. */
+    @Override protected void onSaveInstanceState(Bundle b) {
+        super.onSaveInstanceState(b);
+        LinearLayout l = (LinearLayout) page.getChildAt(0);
+        int y = page.getScrollY(), i = 0;
+        while (i + 1 < l.getChildCount() && l.getChildAt(i).getBottom() <= y) i++;
+        b.putIntArray("at", new int[] { i, (int) ((y - l.getChildAt(i).getTop()) / getResources().getDisplayMetrics().density) });
     }
     private static String size(long n) { return String.format(Locale.getDefault(), n < 10 << 20 ? "%.1f MB" : "%.0f MB", n / 1048576f); }
     /** Material 3 style: a label, then one rounded card holding the rows below it. */
@@ -101,14 +130,8 @@ public class Settings extends Activity {
     private interface Is { boolean on(); }
     /** A line to tap: a circle for one of several, a square for on and off. */
     private void row(LinearLayout l, String name, String about, boolean one, Is is, Runnable set) {
-        LinearLayout r = new LinearLayout(this);
-        r.setGravity(Gravity.CENTER_VERTICAL); r.setPadding(dp(20), dp(10), dp(20), dp(10));
+        LinearLayout r = line(text(name, 16, Browse.INK, "sans-serif"), text(about, 13, 0xff5b6b8a, "sans-serif"));
         r.setBackground(new RippleDrawable(ColorStateList.valueOf(0x1f1f57c3), null, new ColorDrawable(-1)));
-        LinearLayout c = new LinearLayout(this);
-        c.setOrientation(LinearLayout.VERTICAL);
-        c.addView(text(name, 16, Browse.INK, "sans-serif"));
-        c.addView(text(about, 13, 0xff5b6b8a, "sans-serif"));
-        r.addView(c, new LinearLayout.LayoutParams(0, -2, 1));
         View m = new View(this) {
             final Paint p = new Paint(1);
             @Override protected void onDraw(Canvas g) {
@@ -128,6 +151,55 @@ public class Settings extends Activity {
         r.setOnClickListener(v -> { set.run(); for (Runnable q : marks) q.run(); });
         (cur != null ? cur : l).addView(r);
     }
+    /** What it is called, and below that what it is */
+    private LinearLayout line(TextView name, TextView about) {
+        LinearLayout r = new LinearLayout(this), c = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL); r.setPadding(dp(20), dp(10), dp(20), dp(10));
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.addView(name);
+        c.addView(about);
+        r.addView(c, new LinearLayout.LayoutParams(0, -2, 1));
+        return r;
+    }
+    /** One of many: the line shows what was chosen, and a tap opens the list. */
+    private void drop(String[] name, String[] about, IntSupplier which, IntConsumer set) {
+        TextView n = text("", 16, Browse.INK, "sans-serif"), a = text("", 13, 0xff5b6b8a, "sans-serif");
+        LinearLayout r = line(n, a);
+        r.setBackground(new RippleDrawable(ColorStateList.valueOf(0x1f1f57c3), null, new ColorDrawable(-1)));
+        r.addView(new View(this) {
+            final Paint p = new Paint(1);
+            @Override protected void onDraw(Canvas g) {
+                float x = getWidth() / 2f, y = getHeight() / 2f, k = dp(5);
+                p.setColor(0xff5b6b8a); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(2));
+                g.drawLines(new float[] { x - k, y - k / 2, x, y + k / 2, x, y + k / 2, x + k, y - k / 2 }, p);
+            }
+        }, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        Runnable now = () -> { int i = which.getAsInt(); n.setText(name[i]); a.setText(about[i]); r.setContentDescription(name[i]); };
+        now.run(); marks.add(now);
+        r.setOnClickListener(v -> {
+            ListPopupWindow w = list = new ListPopupWindow(this);
+            GradientDrawable g = new GradientDrawable(); g.setColor(Color.WHITE); g.setCornerRadius(dp(16));
+            w.setBackgroundDrawable(g); w.setAnchorView(v); w.setWidth(v.getWidth()); w.setModal(true);
+            w.setAdapter(new ArrayAdapter<String>(this, 0, name) {
+                @Override public View getView(int i, View old, ViewGroup in) {
+                    boolean on = i == which.getAsInt();
+                    LinearLayout x = line(text(name[i], 16, on ? Browse.BLUE : Browse.INK, on ? "sans-serif-medium" : "sans-serif"), text(about[i], 13, 0xff5b6b8a, "sans-serif"));
+                    x.setBackgroundColor(on ? Browse.LIGHT : 0);
+                    return x;
+                }
+            });
+            w.setOnItemClickListener((p, x, i, id) -> { w.dismiss(); set.accept(i); for (Runnable q : marks) q.run(); });
+            w.show();
+            w.getListView().setDivider(null);
+            // (the one that is marked would have corners of its own)
+            w.getListView().setBackground(g); w.getListView().setClipToOutline(true);
+            w.setSelection(which.getAsInt());
+        });
+        cur.addView(r);
+    }
+    /** The one that is open, if there is one: it goes with the page, which begins anew with another shape of the window. */
+    private ListPopupWindow list;
+    @Override protected void onDestroy() { if (list != null) list.dismiss(); super.onDestroy(); }
 
     /** Something that moves all the time at the same speed: whoever looks at it sees the difference. */
     private class Track extends View implements Choreographer.FrameCallback {

@@ -77,7 +77,9 @@ public final class Prefs {
     /** May this app go on in the background? (PowerManager.isIgnoringBatteryOptimizations) */
     static boolean stays(String pkg) { return get("background." + pkg, "0").equals("1"); }
     static void stays(boolean on) { put(own("background"), on ? "1" : null); }
-    static void held(int r) { put(own("rotate"), r == 0 ? null : "" + r); }
+    static void held(int r) { put(rotate(), r == 0 ? null : "" + r); }
+    /** A device in the shape of a tablet lies as it was made: a quarter of a turn makes it stand there, and nowhere else. */
+    private static String rotate() { return own(Sys.display()[5] == 3 && Atm.wide() ? "rotate-tablet" : "rotate"); }
     /** From the window. The first time it says how one gets out again. */
     static void full(String v) {
         boolean on = !v.equals("0");
@@ -105,6 +107,20 @@ public final class Prefs {
     /** When this app opens next, somebody wants to say what the keys do there (KeyPage). */
     static void keys(String pkg) { put("edit-keys", pkg); }
 
+    // ---- the shape of the device ----
+    /** Longer side by shorter side (core/src/fw/view.rs has the same ones); the first: that of the window, whatever that is */
+    public static final String[] SHAPES = { "window", "16:9", "18:9", "19.5:9", "20:9", "21:9", "16:10", "3:2", "4:3", "10:9" };
+    public static String shape() { return get("shape", "window"); }
+    /** From the settings, the menu of the window. Without a window that the device is as big as, there is nothing to choose; and a game gets it when it opens next. */
+    public static void shape(String v) {
+        if (v.equals(shape())) return;
+        put("shape", v.equals("window") ? null : v);
+        if (playing) { Sys.host("toast 4000 " + tr("Applies from the next app you open.")); return; }
+        Wm.user = 0; held(0);
+        Atm.get().shape(v);
+    }
+    /** Is the device as big as its window allows? */
+    public static boolean shapes() { return Sys.display()[5] != 0; }
     // ---- mode for games: no limit for memory, smooth pictures ----
     public static final String[] GAME = { "auto", "on", "off" };
     /** What was chosen: always, never, or for whatever is a game */
@@ -159,6 +175,8 @@ public final class Prefs {
         if (on == playing) return;
         playing = on;
         Sys.game(on);
+        // (before its first picture a game gets another screen)
+        Boot.turned();
         apply();
         Wm.get().game();
         Sys.host("game " + (on ? 1 : 0));
@@ -167,13 +185,16 @@ public final class Prefs {
     /** The app is known: what was chosen for it, and what it needs. */
     static void begin() {
         String s = android.os.SystemProperties.get("tinydroid.rotate", "");
-        try { Wm.user = Integer.parseInt(s.isEmpty() ? get(own("rotate"), "0") : s) & 3; } catch (NumberFormatException e) { }
+        boolean tablet = s.isEmpty() && Sys.display()[5] == 3 && Atm.wide();
+        try { Wm.user = Integer.parseInt(s.isEmpty() ? get(rotate(), "0") : s) & 3; } catch (NumberFormatException e) { }
         if (get(own("full"), "0").equals("1")) Sys.host("full 1");
         // (another one may have opened instead)
         String e = get("edit-keys", ""); keys(null);
         if (e.equals(Pm.get().app.packageName)) KeyEditor.soon(100);
         unity = !Pm.get().home() && Pm.get().unity();
         decide();
+        // it lies already if the window does
+        if (Atm.wide() && !tablet) Wm.user &= 2;
     }
     private static boolean unity;
     /** How fast the screen is, for the ears of the app. Unity starts a picture after so many beats: the rate of the screen by the one that the game

@@ -264,8 +264,10 @@ public abstract class Wm extends IWindowManager.Stub {
         int was = user, r = s.isEmpty() ? Sys.display()[4] & 1 ^ 1 : Integer.parseInt(s) & 3;
         user = r;
         Atm.get().follow();
-        if (s.isEmpty() && Sys.display()[4] != r) { user = was; Sys.host("toast 3000 " + (r == 1 ? tr("This app only works in portrait") : tr("This app only works in landscape"))); return; }
-        Prefs.held(r);
+        int[] d = Sys.display();
+        if (s.isEmpty() && d[4] != r) { user = was; Sys.host("toast 3000 " + (d[0] <= d[1] ? tr("This app only works in portrait") : tr("This app only works in landscape"))); return; }
+        // the next window may have another shape: what counts then is whether the device lay
+        Prefs.held(d[5] != 3 && Atm.wide() ? d[0] > d[1] ? 1 : 0 : r);
     }
     private static IBinder owner(Win w) { while (w.parent != null) w = w.parent; return w.a.token; }
     /** The device is held another way. The windows of this activity get their new places, or without one those that belong to none. */

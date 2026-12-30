@@ -164,6 +164,8 @@ extern "system" {
     pub fn GetClipboardData(f: u32) -> H;
     pub fn IsIconic(w: H) -> i32;
     pub fn IsZoomed(w: H) -> i32;
+    pub fn GetWindowPlacement(w: H, p: *mut i32) -> i32;
+    pub fn SetWindowPlacement(w: H, p: *const i32) -> i32;
     pub fn IsWindow(w: H) -> i32;
     pub fn CreatePopupMenu() -> H;
     pub fn AppendMenuW(m: H, f: u32, id: usize, s: *const u16) -> i32;
