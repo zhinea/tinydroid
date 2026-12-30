@@ -99,7 +99,7 @@ pub const F_COMMENTS: u32 = 4;
 pub const F_MULTI: u32 = 8;
 pub const F_DOTALL: u32 = 32;
 
-struct P<'a> { s: &'a [u32], i: usize, fl: u32, groups: usize, names: Vec<(String, usize)> }
+struct P<'a> { s: &'a [u32], i: usize, fl: u32, groups: usize, names: Vec<(String, usize)>, deep: usize }
 type R<T> = Result<T, (String, i32)>;
 // What a pattern can have wrong, in the words of Android (PatternNative.cpp)
 const SYNTAX: &str = "Syntax error in regexp pattern";
@@ -118,6 +118,8 @@ fn is_space(c: u32) -> bool { matches!(c, 9..=13 | 32 | 0x85) || c >= 128 && mat
 
 impl<'a> P<'a> {
     fn e<T>(&self, m: &str) -> R<T> { Err((m.to_string(), self.i as i32)) }
+    /// Groups and classes nest as deep as the pattern says, and the compiler walks the tree the same way: past this, a pattern is refused instead of the stack running out
+    fn deeper(&mut self) -> R<()> { self.deep += 1; if self.deep > 200 { self.e(SYNTAX) } else { Ok(()) } }
     fn peek(&self) -> Option<u32> { self.s.get(self.i).copied() }
     fn is(&self, t: &str) -> bool { t.chars().enumerate().all(|(k, c)| self.s.get(self.i + k) == Some(&(c as u32))) }
     fn eat(&mut self, t: &str) -> bool { if self.is(t) { self.i += t.chars().count(); true } else { false } }
@@ -157,7 +159,10 @@ impl<'a> P<'a> {
     fn lit(&self, c: u32) -> One { if self.fl & F_ICASE != 0 { let f = fold(c); if f != c || upper(c) != c || lower(c) != c { return One::ChI(f); } } One::Ch(c) }
     fn num(&mut self) -> Option<u32> { let s = self.i; let mut n = 0u32; while let Some(c) = self.peek() { if (48..58).contains(&c) { n = n.saturating_mul(10).saturating_add(c - 48); self.i += 1 } else { break } } if self.i > s { Some(n) } else { None } }
     fn quant(&mut self, mut a: N) -> R<N> {
+        let mut n = 0;
         loop {
+            // quantifiers on quantifiers nest in the tree as deep as they are written
+            n += 1; if n > 200 { return self.e(SYNTAX); }
             self.skip_ws();
             let (lo, hi) = match self.peek().and_then(char::from_u32) {
                 Some('*') => { self.i += 1; (0, u32::MAX) }
@@ -192,7 +197,8 @@ impl<'a> P<'a> {
             _ => N::One(self.lit(c)),
         })
     }
-    fn group(&mut self) -> R<N> {
+    fn group(&mut self) -> R<N> { self.deeper()?; let r = self.grouped(); self.deep -= 1; r }
+    fn grouped(&mut self) -> R<N> {
         let fl = self.fl;
         let r;
         if self.eat("?") {
@@ -302,7 +308,8 @@ impl<'a> P<'a> {
     }
     /// What is between [ and ], in the grammar of ICU: && leaves what both sides have, -- what only the left one has. One & or - alone does
     /// the same between two sets, and is a character anywhere else
-    fn class(&mut self) -> R<Cs> {
+    fn class(&mut self) -> R<Cs> { self.deeper()?; let r = self.classed(); self.deep -= 1; r }
+    fn classed(&mut self) -> R<Cs> {
         if let Some(s) = self.posix()? { return Ok(s); }
         let neg = self.eat("^");
         let mut v: Vec<Cs> = Vec::new();
@@ -491,7 +498,7 @@ pub struct Pattern { pat: Box<[u16]>, flags: u32, re: std::cell::RefCell<Option<
 impl Pattern {
     pub fn new(pat: &[u16], flags: u32) -> R<Pattern> {
         let s: Vec<u32> = char::decode_utf16(pat.iter().copied()).map(|r| match r { Ok(c) => c as u32, Err(e) => e.unpaired_surrogate() as u32 }).collect();
-        let mut p = P { s: &s, i: 0, fl: flags, groups: 0, names: vec![] };
+        let mut p = P { s: &s, i: 0, fl: flags, groups: 0, names: vec![], deep: 0 };
         p.alt()?;
         if p.i < s.len() { return p.e(PAREN); }
         Ok(Pattern { pat: pat.into(), flags, re: Default::default() })
@@ -527,7 +534,7 @@ pub struct Matcher {
 impl Regex {
     pub fn new(pat: &[u16], flags: u32) -> R<Regex> {
         let s: Vec<u32> = char::decode_utf16(pat.iter().copied()).map(|r| match r { Ok(c) => c as u32, Err(e) => e.unpaired_surrogate() as u32 }).collect();
-        let mut p = P { s: &s, i: 0, fl: flags, groups: 0, names: vec![] };
+        let mut p = P { s: &s, i: 0, fl: flags, groups: 0, names: vec![], deep: 0 };
         let n = p.alt()?;
         if p.i < s.len() { return p.e(PAREN); }
         let mut c = C { p: vec![], reps: 0 };
@@ -915,6 +922,15 @@ mod t {
         }
         println!("{asked} questions, {wrong} answers differ, {ends} only in whether the end was hit, {newer} in what Unicode says of some characters; {more} patterns that ICU refuses");
         assert!(wrong == 0 && ends * 100 < asked);
+    }
+    /// A pattern that nests deeper than the stack is refused, not fatal
+    #[test]
+    fn deep() {
+        for p in ["(".repeat(10000), "[".repeat(10000), format!("a{}", "*".repeat(10000))] {
+            assert!(Pattern::new(&p.encode_utf16().collect::<Vec<_>>(), 0).is_err(), "{}", &p[..8]);
+        }
+        let p = format!("{}a{}", "(".repeat(50), ")".repeat(50));
+        assert!(Pattern::new(&p.encode_utf16().collect::<Vec<_>>(), 0).is_ok());
     }
     /// Apps and their logs know the words of Android for what a pattern has wrong
     #[test]
