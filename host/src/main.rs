@@ -390,7 +390,8 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
     // (a program, or another app of the same device, comes later than that)
     if o.age == 0. && !o.program { old::adopt(&o.data); }
     // language, time zone and clock are those of this computer, unless somebody has chosen others for the device or just for this time
-    o.cfg.here(os::languages(), os::zone(), os::hours(), &disk::text(format!("{}/data/system/prefs", o.data)).unwrap_or_default());
+    // (`--locale` is the language of the computer for this run, so "Same as the computer" in the settings comes back to it)
+    o.cfg.here(o.speaks.clone().unwrap_or_else(os::languages), os::zone(), os::hours(), &disk::text(format!("{}/data/system/prefs", o.data)).unwrap_or_default());
     if let Some(l) = &o.speaks { o.cfg.locale = l.clone(); }
     // the settings of the device can say so, too
     if chosen(&o.data, "safe=1") { disk::SAFE.store(true, std::sync::atomic::Ordering::Relaxed); }
