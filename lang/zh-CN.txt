@@ -1130,10 +1130,10 @@ Another key
 其他按键
 
 Press the key that is to be another one.
-请按下要充当其他按键的按键。
+请按下你实际要用的键。
 
 {0}: press the key that the app gets instead.
-{0}：请按下应用实际收到的按键。
+{0}：请按下要发送给应用的键。
 
 {0} is used already. Replace it?
 {0} 已被使用。要替换吗？
