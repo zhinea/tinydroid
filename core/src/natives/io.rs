@@ -78,6 +78,8 @@ pub fn filled(vm: &mut Vm, b: &[u8]) -> Result<i32, i32> {
 pub fn shared_size(vm: &mut Vm, fd: i32) -> Option<u64> { vm.ext.files.ashmem(fd)?; vm.ext.files.length(fd).ok() }
 /// From now on only this can be done with it.
 pub fn shared_prot(vm: &mut Vm, fd: i32, prot: i32) -> Result<(), i32> { vm.ext.files.get(fd)?; vm.ext.files.ashmem(fd).ok_or(25)?.protect(prot) }
+/// What may still be done with it; -1 if this is no such memory. Without it Chrome hears 0 for memory it may read and write, and stops (#55).
+pub fn shared_prot_get(vm: &mut Vm, fd: i32) -> i32 { vm.ext.files.ashmem(fd).map_or(-1, |m| m.prot.get()) }
 pub fn new_fd(vm: &mut Vm, fd: i32) -> Ref {
     let c = vm.boot("Ljava/io/FileDescriptor;");
     let o = vm.heap.new_obj(c);

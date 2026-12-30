@@ -1470,7 +1470,9 @@ mod tests {
         let g = f.ashmem(d).unwrap();
         assert_eq!((place(&mut f, d, 1, 1), f.fs.truncate(g.h, 5000), f.length(d), f.fstat(d).unwrap().size), (Err(EINVAL), Ok(()), Ok(5000), 0));
         assert_eq!((place(&mut f, d, 3, 8192), place(&mut f, d, 3, 8193), g.mapped.get(), f.write(d, b"x", None), f.truncate(d, 1), f.seals(d, None)), (Ok(()), Err(EINVAL), true, Err(EINVAL), Err(EINVAL), Err(EINVAL)));
+        assert_eq!(g.prot.get(), 7);
         assert_eq!((g.protect(1), g.protect(3), place(&mut f, d, 3, 10), place(&mut f, d, 1, 10), g.protect(0), g.protect(1), place(&mut f, d, 1, 10)), (Ok(()), Err(EINVAL), Err(EPERM), Ok(()), Ok(()), Err(EINVAL), Err(EPERM)));
+        assert_eq!(g.prot.get(), 0);
         let (s, w) = (f.fstat(d).unwrap(), f.stat("/dev/ashmem", true).unwrap());
         assert_eq!((s.mode, s.dev(), f.stat("/dev/null", true).unwrap().dev(), f.fstat(1).unwrap().dev()), (w.mode, w.dev(), 0x103, 0x103));
         drop(g);

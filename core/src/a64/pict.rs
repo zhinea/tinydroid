@@ -7,7 +7,7 @@ use crate::fw::hard::{hard, Hard, RGBA, YUV};
 use crate::fw::view::SurfRc;
 use crate::gfx::image;
 use crate::gfx::paint::*;
-use crate::natives::io::{fd_int, shared, shared_prot, shared_size};
+use crate::natives::io::{fd_int, shared, shared_prot, shared_prot_get, shared_size};
 use crate::vm::*;
 use std::rc::Rc;
 
@@ -72,6 +72,7 @@ pub fn functions(r: &mut dyn Table) {
     r.f("ASharedMemory_create", |vm, c| { let n = x!(c, 1); if n == 0 { return no(22); } match shared(vm, &unsafe { cstr(x!(c, 0)) }, n) { Ok(fd) => Ok(fd as u64), Err(_) => no(1) } });
     r.f("ASharedMemory_getSize", |vm, c| Ok(shared_size(vm, x!(c, 0) as i32).unwrap_or(0)));
     r.f("ASharedMemory_setProt", |vm, c| if shared_prot(vm, x!(c, 0) as i32, x!(c, 1) as i32).is_ok() { Ok(0) } else { no(1) });
+    r.f("ASharedMemory_getProtectionFlags", |vm, c| Ok(shared_prot_get(vm, x!(c, 0) as i32) as u32 as u64));
     r.f("ASharedMemory_dupFromJava", |vm, c| { let o = deref(vm, c, x!(c, 1)); if o == 0 { return no(1); } let f = vm.get_field(o, "mFileDescriptor") as crate::heap::Ref; let fd = fd_int(vm, f); match vm.ext.files.get(fd) { Ok(f) => Ok(vm.ext.files.add_fd(f) as u64), Err(e) => no(e) } });
 
     // ---- ASurfaceTexture ----
