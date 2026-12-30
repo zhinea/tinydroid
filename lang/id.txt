@@ -971,7 +971,7 @@ Berkas tidak bisa disalin ke {0}
 
 # (a button that brings the keyboard)
 Keyboard
-Ketik
+Papan ketik
 
 Rotate
 Putar
@@ -1043,7 +1043,7 @@ Tinydroid can't start.
 Tinydroid tidak bisa mulai.
 
 There is no file {0}.
-Tidak ada file {0}.
+Tidak ada berkas {0}.
 
 The folder "image" is missing. It belongs next to {0}.
 Folder "image" tidak ada di samping {0}.
