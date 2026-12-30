@@ -217,6 +217,8 @@ const HELP: &str = "  --serve PORT     show the screen at http://localhost:PORT
   --log 2..7       least important message to print";
 struct Opt { link: Option<String>, speaks: Option<String>, console: bool, #[cfg(windows)] window: bool, #[cfg(windows)] from: isize, #[cfg(windows)] died: Option<String>, #[cfg(windows)] rose: Option<(u32, u32)>, nopack: bool, program: bool, adb: Option<u16>, afds: Option<String>, serve: Option<u16>, fds: Option<String>, proxy: Option<String>, apk: String, apps: Vec<String>, open: Option<String>, age: f64, share: String, script: String, cfg: Config, trace: u32, sys: String, data: String, dex: String, quiet: i32, stats: bool }
 /// The kinds of --trace, by name
+/// A number behind an option, or the program ends saying which option wanted one: a typo is no panic
+fn num<T: std::str::FromStr>(o: &str, v: &str) -> T { match v.parse() { Ok(n) => n, Err(_) => { eprintln!("{o} wants a number, not {v:?}\n{FIRST}{HELP}"); std::process::exit(2); } } }
 fn traces(v: &str) -> u32 { v.split(',').map(|t| match t { "class" => T_CLASS, "call" => T_CALL, "exc" => T_EXC, "native" => T_NATIVE, "gc" => T_GC, "thread" => T_THREAD, "jni" => T_JNI, "svc" => T_SVC, "step" => T_STEP, "slow" => T_SLOW, _ => 0 }).fold(0, |x, y| x | y) }
 fn main() {
     // a panic that nobody waits for ends all of it, whichever thread it is in
@@ -239,7 +241,7 @@ fn main() {
         let v = a.get(i + 1).cloned().unwrap_or_default();
         i += 2;
         match a[i - 2].as_str() {
-            "--size" => { let (w, h) = v.split_once('x').unwrap(); o.cfg.w = w.parse().unwrap(); o.cfg.h = h.parse().unwrap(); }
+            "--size" => { let (w, h) = v.split_once('x').unwrap_or((v.as_str(), "")); o.cfg.w = num("--size", w); o.cfg.h = num("--size", h); }
             "--program" => { o.program = true; i -= 1; }
             "--no-pack" => { o.nopack = true; i -= 1; }
             "--no-jit" => { jit = false; i -= 1; }
@@ -262,7 +264,7 @@ fn main() {
             #[cfg(windows)]
             "--offline" => { off = true; i -= 1; }
             "--no-stats" | "--no-telemetry" => { tally::off(); i -= 1; }
-            "--dpi" => o.cfg.dpi = v.parse().unwrap(),
+            "--dpi" => o.cfg.dpi = num("--dpi", &v),
             "--fps" => o.cfg.props.push(("tinydroid.fps".into(), v.parse::<u32>().unwrap_or(0).to_string())),
             "--console" => { o.console = true; i -= 1; }
             "--game" | "--no-game" => { o.cfg.props.push(("tinydroid.game".into(), if a[i - 2] == "--game" { "on" } else { "off" }.into())); i -= 1; }
@@ -274,19 +276,19 @@ fn main() {
             "--share" => o.share = v,
             // these are for tests, and a package does not know them
             "--dex" if cfg!(feature = "trace") => o.dex = v,
-            "--log" => o.quiet = v.parse().unwrap(),
+            "--log" => o.quiet = num("--log", &v),
             "--locale" => o.speaks = Some(v),
             "--sim" => o.cfg.sim = if v == "none" { String::new() } else { v.to_lowercase() },
-            "--budget" => o.cfg.budget_mb = v.parse().unwrap(),
+            "--budget" => o.cfg.budget_mb = num("--budget", &v),
             "--app" => o.apps.push(v),
             "--open" => o.open = Some(v),
             // it comes from outside: whatever stands behind it is a part of it and no option
             "--link" => { o.link = Some(a[i - 1..].join(" ")); break; }
-            "--age" => o.age = v.parse().unwrap(),
+            "--age" => o.age = num("--age", &v),
             "--net" => { o.cfg.net = true; i -= 1; }
             // (what an app under development or a test asks for; what the device says about itself is not to be chosen)
             "--prop" => { let (k, x) = v.split_once('=').unwrap_or((&v, "")); if !k.starts_with("debug.") && !k.starts_with("log.") { eprintln!("--prop sets debug.* and log.*, and nothing else"); std::process::exit(2); } o.cfg.props.push((k.into(), x.into())); }
-            "--serve" => o.serve = Some(v.parse().unwrap()),
+            "--serve" => o.serve = Some(num("--serve", &v)),
             "--fds" => o.fds = Some(v),
             "--proxy" => o.proxy = Some(v),
             "--565" => { o.cfg.rgb565 = true; i -= 1; }
