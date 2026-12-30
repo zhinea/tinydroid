@@ -2,7 +2,7 @@
 # garbage.sh [class...]: how long the collector stops everything (tests/garbage): S5 S15 S30 keep so many MB alive and change them as fast as it goes, B30 does it for
 # a picture every 16 ms, T30 beside a thread that makes 200 MB more, P20 makes one text of 20 MB out of the other. A line for each: the shortest run of N (3), with its number of collections, their time and the longest; the sums must be the same.
 # From outside: BIN, P, SYS, O (logs), TINYDROID_GC and TINYDROID_STEPS (marking in steps all the time, and a check at each end)
-cd "$(dirname "$0")/.."; . tools/dev/env.sh; [ -n "$P" ] && BIN=target/$P/tinydroid; O=${O:-target/garbage}; mkdir -p $O; J=tests/garbage/Main.java
+cd "$(dirname "$0")/../.."; . tools/dev/env.sh; [ -n "$P" ] && BIN=target/$P/tinydroid; O=${O:-target/garbage}; mkdir -p $O; J=tests/garbage/Main.java
 [ $O/classes.dex -nt $J ] || { rm -rf $O/c; mkdir -p $O/c; javac -J-Xshare:auto -nowarn --release 8 -Xlint:none -g -d $O/c $J && java -cp $TOOLS/android-15/lib/d8.jar com.android.tools.r8.D8 --min-api 23 --lib $TOOLS/android-11/android.jar --output $O $(find $O/c -name '*.class') || exit 2; }
 bad=0
 for c in "${@:-S5 S15 S30 B30 T30 P20}"; do for c in $c; do

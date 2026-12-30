@@ -7,7 +7,7 @@
 # read once, and pages of a feed that are packed long before they go: how much garbage stays), index (an array with 150,000 elements, one of
 # which changes with each picture: how long the small collections take, with so little memory that it is packed).
 # One line for each: `jank`, and what the ledger says about slow pictures. From outside: BIN, SYS, O (where logs and pictures go), Z (size), DPI, MS (how long), ARGS
-cd "$(dirname "$0")/.."; BIN=${BIN:-target/${P:-quick}/tinydroid}; SYS=${SYS:-image}; O=${O:-target/feed}; mkdir -p $O; A=$O/feed.apk
+cd "$(dirname "$0")/../.."; BIN=${BIN:-target/${P:-quick}/tinydroid}; SYS=${SYS:-image}; O=${O:-target/feed}; mkdir -p $O; A=$O/feed.apk
 [ -f $A ] && [ -z "$(find tests/feed tests/apk.sh -newer $A -type f)" ] || bash tests/apk.sh tests/feed $A > $O/apk.log 2>&1 || { cat $O/apk.log; exit 1; }
 up="swipe 240 640 240 200 250; wait 700"; down="swipe 240 250 240 700 250; wait 700"; all=(shimmer compose feed spinner slow photo cold sleep lock pictures album touch barn index); D=$(mktemp -d); bad=0
 for n in "${@:-${all[@]}}"; do

@@ -51,7 +51,7 @@ Nothing here has a date.
 - When regions of the Java heap are emptied, the search for references opens every packed page. Marking does without that already (`core/src/moves.rs`, `visits.rs`).
 - Photos from WebP files stay in memory, because decoding one again takes too long for a frame, 40 ms for a large one. Those from JPEG files give their pixels back (`core/src/gfx/image.rs`, `paint.rs`).
 - The tables about classes at the first start of a large app, before it is known which ones are used (`core/src/near.rs`).
-- Late pictures in heavy apps, in general: `tests/smooth.sh`, and `tools/dev/late.py`.
+- Late pictures in heavy apps, in general: `tests/perf/smooth.sh`, and `tools/dev/late.py`.
 
 ## Android's compatibility tests
 

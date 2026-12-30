@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""memory-compare.py old[,old2] new[,new2]: what tests/memory.py has measured of two versions (folders with results.json), means of the rounds, as a table in Markdown; those that differ most come first"""
+"""memory-compare.py old[,old2] new[,new2]: what tests/perf/memory.py has measured of two versions (folders with results.json), means of the rounds, as a table in Markdown; those that differ most come first"""
 import json, statistics as s, sys
 A, B = ([{r['name']: r for r in json.load(open(d + '/results.json')) if not r.get('missing')} for d in x.split(',')] for x in sys.argv[1:3])
 K = dict(rss='used', rss_max='peak', rest_rss='at rest', private='used, own', private_max='peak, own', rest_private='at rest, own', cpu='cpu s', first='first s', disk='wrote', pictures='pictures')

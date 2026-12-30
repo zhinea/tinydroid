@@ -242,7 +242,7 @@ The emulator ran on Linux with KVM and without a window, as a Pixel with 1.5 GB.
 
 An app that is being used takes more than one that waits: compare 25 MB from the first table with 6 MB from the second. Native code, photos and videos are what makes the difference.
 
-To measure yourself, build Tinydroid and run `python3 tests/memory.py`, or `tools/limit.sh`, which sets a hard limit that also counts the pages of files.
+To measure yourself, build Tinydroid and run `python3 tests/perf/memory.py`, or `tools/limit.sh`, which sets a hard limit that also counts the pages of files.
 
 ## Limitations
 

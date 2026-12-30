@@ -13,7 +13,7 @@ import java.util.*;
  * a native thread waits in epoll and deciphers packets (0.3 to 1 ms each, 450 a second), two others get half a ms of work for each packet and sleep on a futex
  * until then, and two threads of Java have 0.6 ms of work every 6 ms. Nobody computes for long, all of them together need what one processor has. Extras: "work"
  * ms of the main thread besides the list, "packets" how many a second, "seconds" how long, "port": the port of a server outside the app,
- * "await" 1: each picture needs something that the two native threads make, behind all that they have to do already. tests/busy.sh prints what is said here.
+ * "await" 1: each picture needs something that the two native threads make, behind all that they have to do already. tests/perf/busy.sh prints what is said here.
  */
 public class Burst extends Activity implements Choreographer.FrameCallback {
     static native int measure(); static native void start(int port); static native void done(); static native void await(); static native void results(long[] to);

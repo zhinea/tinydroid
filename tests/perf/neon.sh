@@ -2,7 +2,7 @@
 # neon.sh [what...]: decoders of apps, native code with vector instructions: how long they take for a picture. av1 (dav1d), av1x4 (the same with four threads), tenbit (AV1 with
 # 10 bits), grain (AV1 with film grain), h264 (openh264), webp. feed (feed10, feedx4): four players of AV1 that take turns, with the memory (MB, without files) at most, on the average, and when they rest. Their sources come from the archive of Ubuntu, once, and are built for Android here; the clips, 120 pictures of 720x1280, are made of photos with ffmpeg.
 # The same sources in plain C for this computer say what has to come out. From outside: BIN, SYS, O (logs), N (passes), MORE (commands for the script), ARGS
-cd "$(dirname "$0")/.."; . tools/dev/env.sh; O=${O:-target/neon}; W=$PWD/target/neon.src; S=$TOOLS/neon; A=target/neon.apk; mkdir -p $O $W $S; L=$SYS/system/lib64
+cd "$(dirname "$0")/../.."; . tools/dev/env.sh; O=${O:-target/neon}; W=$PWD/target/neon.src; S=$TOOLS/neon; A=target/neon.apk; mkdir -p $O $W $S; L=$SYS/system/lib64
 sources() {
   local u f p
   for u in universe/d/dav1d/dav1d_1.4.1.orig.tar.xz universe/o/openh264/openh264_2.4.1+dfsg.orig.tar.xz main/libw/libwebp/libwebp_1.3.2.orig.tar.gz; do
@@ -40,7 +40,7 @@ build() {
   if [ $1 = arm ]; then mkdir -p $W/app/lib/arm64-v8a; clang --target=aarch64-linux-android30 -shared -nostdlib -fuse-ld=lld -Wl,-z,defs -Wl,--gc-sections -Wl,-soname,libneon.so -o $W/app/lib/arm64-v8a/libneon.so $(cut -d' ' -f1 $T/list | sed "s#^#$T/#") $L/libc.so $L/libm.so $L/liblog.so
   else clang++ -o $W/right $(cut -d' ' -f1 $T/list | sed "s#^#$T/#") -lpthread -lm; fi
 }
-if [ ! -f $A ] || [ -n "$(find tests/neon tests/neon.sh -newer $A -type f)" ]; then
+if [ ! -f $A ] || [ -n "$(find tests/neon tests/perf/neon.sh -newer $A -type f)" ]; then
   { (sources) && (clips); } > $O/build.log 2>&1 && { build arm > $O/arm.log 2>&1 & a=$!; build x86 > $O/x86.log 2>&1 && wait $a; } || { tail -qn 12 $O/build.log $O/arm.log $O/x86.log | cut -c1-300; exit 1; }
   cp -r tests/neon/AndroidManifest.xml tests/neon/src $W/app/; mkdir -p $W/app/assets; cp $S/clip/{clip,tenbit,grain}.ivf $S/clip/{clip.264,photo.webp} $W/app/assets/
   $W/right 1 1 $W/app/assets/* > $W/right.txt && bash tests/apk.sh $W/app $A > $O/apk.log 2>&1 && [ -f $A ] || { cat $O/apk.log; exit 1; }

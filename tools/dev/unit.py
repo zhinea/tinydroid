@@ -1,6 +1,6 @@
 # unit.py <library.so> <folder> [n | function]: which functions of a native library take the time in translated code, how many instructions of this machine stand for
 # one of ARM64 there, and, with a function's name, both side by side with the samples. The folder: TINYDROID_UNITS=<folder> and the script commands "cpu on" and "cpu off".
-# The library has to have its symbols (tests/neon.sh: target/neon.src/app/lib/arm64-v8a/libneon.so). Needs llvm-nm and llvm-objdump.
+# The library has to have its symbols (tests/perf/neon.sh: target/neon.src/app/lib/arm64-v8a/libneon.so). Needs llvm-nm and llvm-objdump.
 import sys, subprocess, collections, bisect, glob, re
 so, d = sys.argv[1], sys.argv[2]; what = sys.argv[3] if len(sys.argv) > 3 else '40'
 tool = lambda n: (glob.glob(f'/usr/bin/{n}') + sorted(glob.glob(f'/usr/bin/{n}-*')))[0]

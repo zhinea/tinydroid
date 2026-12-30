@@ -2,7 +2,7 @@
 # slow.sh [ms]: files that take 8 ms to open (or TINYDROID_SLOW), one new one after the other, from Java, java.nio, SQLite, native code, and from twelve threads at once
 # (tests/slow): how long does the main thread wait for its turn? First with nobody who opens them on the side, as it was before host/src/ahead.rs, then with
 # helpers. And no file may stay open. `ms`: how long each of the six goes on. From outside: BIN, SYS, O (logs), HANDS (which TINYDROID_HANDS), ARGS
-cd "$(dirname "$0")/.."; BIN=${BIN:-target/${P:-quick}/tinydroid}; SYS=${SYS:-image}; O=${O:-target/slow}; mkdir -p $O; A=$O/slow.apk; W=${TINYDROID_SLOW:-8}; bad=0
+cd "$(dirname "$0")/../.."; BIN=${BIN:-target/${P:-quick}/tinydroid}; SYS=${SYS:-image}; O=${O:-target/slow}; mkdir -p $O; A=$O/slow.apk; W=${TINYDROID_SLOW:-8}; bad=0
 [ -f $A ] && [ -z "$(find tests/slow tests/apk.sh -newer $A -type f)" ] || bash tests/apk.sh tests/slow $A > $O/apk.log 2>&1 || { cat $O/apk.log; exit 1; }
 for w in "$W!" "$W"; do
   D=$(mktemp -d); l=$O/slow${w//[0-9]}.log

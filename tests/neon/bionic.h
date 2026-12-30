@@ -1,4 +1,4 @@
-// What the decoders of tests/neon.sh want to know about the C library of Android. There are no headers of it here, only the library itself in the image; neon.sh
+// What the decoders of tests/perf/neon.sh want to know about the C library of Android. There are no headers of it here, only the library itself in the image; neon.sh
 // puts this file in the place of all of them.
 #ifndef BIONIC
 #define BIONIC

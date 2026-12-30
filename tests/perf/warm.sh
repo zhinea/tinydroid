@@ -1,9 +1,9 @@
 #!/bin/bash
 # warm.sh [app...]: how much worse the first touch after a start is than the later ones: the work for each picture in the first, the second and the tenth fling, and what
 # the translator of Java did in each. The app is started RUNS times (2) with the same data: what one start learns helps the next. The clock is that of smooth.sh.
-# large and area are made by large/make.py: a lot of Java for each row, that of 12 kinds and of 60, which is more than there is room for.
+# large and area are made by tests/large/make.py: a lot of Java for each row, that of 12 kinds and of 60, which is more than there is room for.
 # From outside: P or BIN, SYS, W (prepared data; an app is taken through its first pages once), O (logs)
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 BIN=${BIN:-target/${P:-quick}/tinydroid}; SYS=${SYS:-image}; W=${W:-/tmp/warm/d}; O=${O:-/tmp/warm/out}; U=target/feed.apk; mkdir -p $W $O
 B=target/large.apk
 [ $B -nt tests/large/make.py ] && [ $B -nt tests/apk.sh ] || { rm -rf target/large; python3 tests/large/make.py target/large && bash tests/apk.sh target/large $B; } > $O/apk.log 2>&1 || { cat $O/apk.log; exit 1; }

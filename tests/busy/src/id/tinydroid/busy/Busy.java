@@ -15,7 +15,7 @@ import java.util.zip.*;
 /**
  * The main thread has some work for each beat of the screen, ten other threads always have work, and one with little priority now and then has a lock that main wants.
  * How long does main wait, and how far do the others get? Extras: "work" ms of work for each beat, "photo" 1: one of the ten decodes a big picture, "quiet" 1: without
- * the ten, "seconds" how long. tests/busy.sh prints what is said here.
+ * the ten, "seconds" how long. tests/perf/busy.sh prints what is said here.
  */
 public class Busy extends Activity implements Choreographer.FrameCallback {
     static final int N = 10, ALL = -1, NONE = -2;

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Memory of real apps: one command, one table. Run it before every release.
 
-  python3 tests/memory.py [-b target/quick/tinydroid] [-s image] [-o out] [-u 60] [-r 120] [names...]     the home screen and the apps of tools/dev/fdroid.sh
-  python3 tests/memory.py -g 1 2 3 4 [-u 20 -r 12]          the apps of tools/dev/apps.sh, by group, and tests/feed ("feed": its scenes)
-  python3 tests/memory.py --compare old/results.json new/results.json
+  python3 tests/perf/memory.py [-b target/quick/tinydroid] [-s image] [-o out] [-u 60] [-r 120] [names...]     the home screen and the apps of tools/dev/fdroid.sh
+  python3 tests/perf/memory.py -g 1 2 3 4 [-u 20 -r 12]          the apps of tools/dev/apps.sh, by group, and tests/feed ("feed": its scenes)
+  python3 tests/perf/memory.py --compare old/results.json new/results.json
 
 With --starts 3 each app is opened that often on the same device, a line for each start (the second one is `package 2`): the first start of an app does work that later ones do not.
 With MEMORY_DATA=<folder> an app of these groups begins with a copy of <folder>/<package>, if that is there: what earlier starts have learned counts, too.
@@ -36,7 +36,7 @@ def groups(names, out):
     d, r = os.environ.get('APPS_DIR', os.path.expanduser('~/apps')), collections.OrderedDict()
     for g in names:
         if g == 'feed':
-            apk = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + '/target/feed/feed.apk'
+            apk = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) + '/target/feed/feed.apk'
             for k, n in enumerate(('shimmer', 'compose', 'feed', 'spinner', 'slow', 'photo')):
                 r['feed-' + n] = dict(apk=apk, first=3000, pause=300, args=['--size', '480x854', '--dpi', '213', '--open', f'/data/app/base.apk intent:#Intent;action=android.intent.action.MAIN;component=id.tinydroid.feed/.Feed;S.scene={k};end'], small=True)
         for f in sorted(glob.glob(f'{d}/{g}/*.apk')): r[os.path.basename(f)[:-4]] = dict(apk=f, first=8000, pkg=os.path.basename(f)[:-4], data=os.path.join(os.environ.get('MEMORY_DATA', '/nowhere'), os.path.basename(f)[:-4]))
@@ -163,7 +163,7 @@ def compare(a, b):
         if n in B: y = B[n]; print(f"{n[-24:]:24} " + ' '.join(f"{x[k]:{w}.{d}f} > {y[k]:{w}.{d}f}" for k, w, d in (('rss', 6, 1), ('rss_max', 5, 0), ('private', 6, 1), ('rest_rss', 5, 1), ('cpu', 5, 1), ('pictures', 4, 0), ('video', 4, 0))))
 
 def main():
-    p = argparse.ArgumentParser(); R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    p = argparse.ArgumentParser(); R = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     p.add_argument('-b', '--bin', default=R + '/target/quick/tinydroid'); p.add_argument('-s', '--sys', default=os.environ.get('SYS', R + '/image')); p.add_argument('-o', '--out', default='/tmp/memory')
     p.add_argument('-u', '--use', type=int, default=60); p.add_argument('-r', '--rest', type=int, default=120); p.add_argument('-t', '--tmp', default=None)
     p.add_argument('-m', '--more', default='', help='more options for tinydroid'); p.add_argument('-J', '--roam', type=int, default=0, help='not swipes but anything (tests/roam.sh), with this number'); p.add_argument('-g', '--groups', nargs='+', default=[]); p.add_argument('--starts', type=int, default=1); p.add_argument('--compare', nargs=2); p.add_argument('names', nargs='*')

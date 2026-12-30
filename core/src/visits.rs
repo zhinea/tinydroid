@@ -17,7 +17,7 @@ use crate::heap::*;
 
 /// In the list of a page: only the rest of an object from the page before waits there
 const REST: u32 = u32::MAX;
-/// Neighbours refer to each other: so many unpacked pages are kept while marking goes on. Without them each page is unpacked 2.6 times (tests/feed.sh barn), with 16 once; 512 are no better
+/// Neighbours refer to each other: so many unpacked pages are kept while marking goes on. Without them each page is unpacked 2.6 times (tests/perf/feed.sh barn), with 16 once; 512 are no better
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const KEPT: usize = 32;
 #[derive(Default)]

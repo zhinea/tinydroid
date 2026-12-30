@@ -1,7 +1,7 @@
 #!/bin/bash
 # gallery.sh [photos] [films] | old: the media store with 2000 photos and 200 films: how long a gallery waits for the first question of all, the first of a process, the
 # next ones, and the one after a new file; memory before, while and 10 s after; what goes to the disk. Needs ffmpeg. From outside: BIN, SYS, O (logs)
-cd "$(dirname "$0")/.."; BIN=${BIN:-target/${P:-quick}/tinydroid}; SYS=${SYS:-image}; O=${O:-target/gallery}; mkdir -p $O; A=$O/gallery.apk; N=${1:-2000}; V=${2:-200}
+cd "$(dirname "$0")/../.."; BIN=${BIN:-target/${P:-quick}/tinydroid}; SYS=${SYS:-image}; O=${O:-target/gallery}; mkdir -p $O; A=$O/gallery.apk; N=${1:-2000}; V=${2:-200}
 [ -f $A ] && [ -z "$(find tests/gallery tests/apk.sh -newer $A -type f)" ] || bash tests/apk.sh tests/gallery $A > $O/apk.log 2>&1 || { cat $O/apk.log; exit 1; }
 [ -f $O/v.mp4 ] || {
   ffmpeg -loglevel error -y -f lavfi -i "testsrc2=s=4000x3000:r=1" -frames:v 1 -q:v 4 $O/p.jpg

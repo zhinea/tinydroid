@@ -2,7 +2,7 @@
 # video.sh [kind...]: feeds with videos (tests/video): cards (a list of cards), page (pages as high as the screen), surface (pages in SurfaceViews), simple (pages with
 # MediaPlayer), still (one 720p clip, nobody touches anything), calm (the same with MediaPlayer), scroll (the list, always in motion), load (the same with a photo between two videos and 80 MB of Java objects, half of them never needed again), fast (300 pages one after the other, so that decoders end in the middle of their work), leave (something
 # else in front and back, then to the home screen and opened again). For each: what the app saw and heard, the work for each picture, memory. From outside: BIN, SYS, O (logs, pictures), Z (size), DPI, ARGS, CLIPS (the first letters of the clips; ijkl are H.265)
-cd "$(dirname "$0")/.."; BIN=${BIN:-target/${P:-quick}/tinydroid}; SYS=${SYS:-image}; O=${O:-target/video}; W=target/video.src; mkdir -p $O; A=target/video.apk
+cd "$(dirname "$0")/../.."; BIN=${BIN:-target/${P:-quick}/tinydroid}; SYS=${SYS:-image}; O=${O:-target/video}; W=target/video.src; mkdir -p $O; A=target/video.apk
 # clip <name> <profile> <kbit> <channels> <more> <what else>: H.264, or H.265 if there is no profile; name-width-height-fps-ms. Its pictures have their number in the first line, and a blue corner
 coded() { [ $1 = hevc ] && echo "-c:v libx265 -tag:v hvc1 -preset fast -x265-params log-level=none:pools=2:info=0" || echo "-c:v libx264 -threads 2 -preset fast -profile:v $1"; }
 clip() {
@@ -15,7 +15,7 @@ clip() {
   # it ends in the middle: its tables speak of more than there is
   [ "$6" != cut ] || truncate -s $(($(stat -c %s $W/assets/$n.mp4) * 6 / 10)) $W/assets/$n.mp4
 }
-if [ ! -f $A ] || [ -n "$(find tests/video tests/video.sh -newer $A -type f)" ]; then
+if [ ! -f $A ] || [ -n "$(find tests/video tests/perf/video.sh -newer $A -type f)" ]; then
   mkdir -p $W/assets; cp -r tests/video/. $W/
   if [ ! -f $W/assets/made ] || [ "$(cat $W/assets/made)" != "$(declare -f clip coded | md5sum)" ]; then
     rm -f $W/assets/*; clip a-480-854-30-6000 baseline 900 2 & clip b-540-960-30-5000 main 1200 1 & clip c-720-1280-30-6000 high 2000 2 & clip d-720-1280-60-4000 high 3000 2 & wait

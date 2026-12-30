@@ -9,7 +9,7 @@ import android.provider.MediaStore;
 import android.util.Log;
 import java.io.*;
 
-/** What a gallery asks the media store, and how long it waits for that: see tests/gallery.sh. Everything on the main thread, as in the worst app. */
+/** What a gallery asks the media store, and how long it waits for that: see tests/perf/gallery.sh. Everything on the main thread, as in the worst app. */
 public class Gallery extends Activity {
     static final Uri FILES = MediaStore.Files.getContentUri("external");
     static final String[] GRID = { "_id", "_display_name", "mime_type", "date_added", "date_modified", "datetaken", "width", "height", "orientation", "duration", "bucket_id", "bucket_display_name", "_size" };

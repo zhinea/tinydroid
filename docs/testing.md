@@ -157,30 +157,30 @@ These print numbers. Run them alone, and compare them with an older program on t
 
 | Script | What it measures |
 |---|---|
-| `tests/feed.sh [scene]` | a made-up feed in Views and in Compose: work for each picture, evenness, memory |
-| `tests/video.sh [scene]` | feeds with videos: lost pictures, sound, memory |
-| `tests/pictures.sh [kind]` | a list that moves while pictures are decoded |
-| `tests/busy.sh [scene]` | the main thread beside threads that are always busy |
-| `tests/slow.sh` | how long the main thread waits for slow files |
-| `tests/garbage.sh` | pauses of the garbage collector with 5, 15 and 30 MB of objects |
-| `tests/gallery.sh` | the media store with 2000 photos and 200 videos |
-| `tests/neon.sh [what]` | video decoders that apps bring along, and whether their pictures are right |
-| `tests/tables.sh` | tables about classes |
-| `tests/warm.sh` | the first touch after a start against the tenth |
-| `tests/smooth.sh` | lists in our own apps and on the home screen: how many frames come late |
-| `tests/memory.py`, `tests/startup.py` | memory, start times and disk writes of many apps, and `tests/memory-compare.py`, which compares two versions |
-| `tests/emulator.sh app.apk` | the same app in the emulator of Android Studio, for the table in [usage.md](usage.md#measurements); needs KVM and the Android SDK, and downloads 2 GB |
+| `tests/perf/feed.sh [scene]` | a made-up feed in Views and in Compose: work for each picture, evenness, memory |
+| `tests/perf/video.sh [scene]` | feeds with videos: lost pictures, sound, memory |
+| `tests/perf/pictures.sh [kind]` | a list that moves while pictures are decoded |
+| `tests/perf/busy.sh [scene]` | the main thread beside threads that are always busy |
+| `tests/perf/slow.sh` | how long the main thread waits for slow files |
+| `tests/perf/garbage.sh` | pauses of the garbage collector with 5, 15 and 30 MB of objects |
+| `tests/perf/gallery.sh` | the media store with 2000 photos and 200 videos |
+| `tests/perf/neon.sh [what]` | video decoders that apps bring along, and whether their pictures are right |
+| `tests/perf/tables.sh` | tables about classes |
+| `tests/perf/warm.sh` | the first touch after a start against the tenth |
+| `tests/perf/smooth.sh` | lists in our own apps and on the home screen: how many frames come late |
+| `tests/perf/memory.py`, `tests/perf/startup.py` | memory, start times and disk writes of many apps, and `tests/perf/memory-compare.py`, which compares two versions |
+| `tests/perf/emulator.sh app.apk` | the same app in the emulator of Android Studio, for the table in [usage.md](usage.md#measurements); needs KVM and the Android SDK, and downloads 2 GB |
 | `tools/limit.sh MB COMMAND` | whether something still runs with a hard limit that includes the pages of files; needs root and cgroup v1 |
 
 The first lines of each script say which scenes there are and what the numbers mean.
 
 For OpenGL without a graphics card, `TINYDROID_GL=gpu,direct,window,nodraw` leaves out the drawing and shows what everything else takes. `tools/gl/harness` runs our own renderer on scenes and recordings, and compares two versions of it.
 
-Memory is what this project is about. A change that takes more of it needs a reason, and `python3 tests/memory.py` before and after belongs into the pull request if it touches the runtime.
+Memory is what this project is about. A change that takes more of it needs a reason, and `python3 tests/perf/memory.py` before and after belongs into the pull request if it touches the runtime.
 
 ## Finding out why
 
-- Late pictures: build with `CARGO_PROFILE_QUICK_DEBUG=1`, run `tests/smooth.sh`, then `tools/dev/late.py` splits the time of each late picture into kinds such as packed pages, interpreted Java, classes and photos.
+- Late pictures: build with `CARGO_PROFILE_QUICK_DEBUG=1`, run `tests/perf/smooth.sh`, then `tools/dev/late.py` splits the time of each late picture into kinds such as packed pages, interpreted Java, classes and photos.
 - Time in general: `TINYDROID_CPU=/tmp/cpu.txt` with the script commands `cpu on` and `cpu off`, then `tools/dev/cpusym.py`.
 - Wrong results of translated Java: the variables in [architecture.md](architecture.md#the-translator) narrow it down to one instruction.
 - Wrong results of translated ARM64: try `--no-jit`. If that helps, `jit/test.rs` compares single instructions and random programs.

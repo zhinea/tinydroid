@@ -3,7 +3,7 @@
 # device goes only while it works (TINYDROID_CLOCK=work), so it is all the same what else this computer does, and waiting takes no time.
 # The home screen and our own apps (tests/feed, tests/large), one line for each; with RUNS=3 the best of three. From outside: P (profile) or BIN, SYS (image),
 # W (where the data lies: an app is started once before it is measured), O (logs), XARGS.
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 BIN=${BIN:-target/${P:-release}/tinydroid}; SYS=${SYS:-image}; W=${W:-/tmp/smooth/d}; O=${O:-/tmp/smooth/out}; U=target/feed.apk; B=target/large.apk
 mkdir -p $W $O
 [ -f $U ] && [ -z "$(find tests/feed tests/apk.sh -newer $U -type f)" ] || bash tests/apk.sh tests/feed $U > $O/apk.log 2>&1 || { cat $O/apk.log; exit 1; }

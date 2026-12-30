@@ -5,7 +5,7 @@
 # is scrolled while native threads work in short bursts), outside30 (the packets come from a server outside of the app), wait30 (main waits for one of the native threads
 # in each picture). From outside: HANDS (which TINYDROID_HANDS), EXTRA ("S.work=13;": more for
 # the main thread), BIN, SYS, O (logs), S (seconds), ARGS
-cd "$(dirname "$0")/.."; BIN=${BIN:-target/${P:-quick}/tinydroid}; SYS=${SYS:-image}; O=${O:-target/busy}; mkdir -p $O; A=${APK:-target/busy.apk}; S=${S:-12}
+cd "$(dirname "$0")/../.."; BIN=${BIN:-target/${P:-quick}/tinydroid}; SYS=${SYS:-image}; O=${O:-target/busy}; mkdir -p $O; A=${APK:-target/busy.apk}; S=${S:-12}
 [ -f $A ] && [ -z "$(find tests/busy tests/apk.sh -newer $A -type f)" ] || bash tests/apk.sh tests/busy $A > $O/apk.log 2>&1 || { cat $O/apk.log; exit 1; }
 one() {
   local n=$1 x D=$(mktemp -d); case $n in quiet) x="S.quiet=1";; plain) x="S.work=4";; photo) x="S.photo=1";; full) x="S.work=20";; *) echo "$n: no such scene" > $O/$n.txt; return;; esac

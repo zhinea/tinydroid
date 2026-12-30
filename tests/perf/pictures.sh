@@ -1,7 +1,7 @@
 #!/bin/bash
 # pictures.sh [kind...]: how even a list of pictures moves while two threads decode them (tests/pictures): jpeg, large (photos of 12 megapixels, shown small), png,
 # webp, mixed (all of them), save (they are written again, too). From outside: BIN, SYS, O (where logs and pictures go), Z (size), DPI, ARGS
-cd "$(dirname "$0")/.."; BIN=${BIN:-target/${P:-quick}/tinydroid}; SYS=${SYS:-image}; O=${O:-target/pictures}; mkdir -p $O; A=target/pictures.apk
+cd "$(dirname "$0")/../.."; BIN=${BIN:-target/${P:-quick}/tinydroid}; SYS=${SYS:-image}; O=${O:-target/pictures}; mkdir -p $O; A=target/pictures.apk
 [ -f $A ] && [ -z "$(find tests/pictures tests/apk.sh -newer $A -type f)" ] || bash tests/apk.sh tests/pictures $A > $O/apk.log 2>&1 || { cat $O/apk.log; exit 1; }
 all=(jpeg large png webp mixed save); bad=0; D=target/pictures.data
 # run <kind> <log>: and the most memory that it ever had

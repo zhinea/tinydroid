@@ -7,7 +7,7 @@ import android.view.*;
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
-/** Other threads open one new file after the other while the main thread has a little work for each beat of the screen: how long does it wait for its turn? tests/slow.sh prints what is said here. */
+/** Other threads open one new file after the other while the main thread has a little work for each beat of the screen: how long does it wait for its turn? tests/perf/slow.sh prints what is said here. */
 public class Slow extends Activity implements Choreographer.FrameCallback {
     static final String[] NAMES = { "plain", "java", "nio", "sqlite", "native", "busy" };
     static native int openNative(String p);

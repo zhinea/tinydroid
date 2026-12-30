@@ -107,7 +107,7 @@ All code starts in the interpreter (`cpu.rs`, `simd.rs`, `fast.rs`). In a browse
 - A unit is a group of blocks that have been passed through before, at most 384 instructions, so that a loop does not leave the processor registers. Condition flags are computed only if somebody reads them. Targets that are known only at run time are looked up in a table without leaving translated code. An instruction that has no translation calls its function in the interpreter.
 - "Often" begins at 60 times and doubles with every 256 KB of code, up to 480. The space is a ring of 3 MB (64 MB for games); when it is full, the oldest 384 KB go, and what is still in use soon comes back.
 - The code lies in memory that is mapped twice, once for writing and once for executing. If the system refuses that, everything is interpreted.
-- Nearly all vector instructions have a translation (`jit/vec.rs`), and some pairs that often come together are done at once. `tests/neon.sh` measures real decoders.
+- Nearly all vector instructions have a translation (`jit/vec.rs`), and some pairs that often come together are done at once. `tests/perf/neon.sh` measures real decoders.
 - The result is the same as the interpreter's, bit for bit. `jit/test.rs` compares the two with random programs, and the interpreter was compared with QEMU. NaN values differ between Arm and x86, but every such case makes x86 report "invalid"; that report becomes a fault, and the interpreter repeats the instruction (`fpu.rs`).
 
 ### The kernel that is not there
@@ -143,7 +143,7 @@ The Java heap, windows and services have no locks, because one thread owns them 
 - Long native methods such as decoding a picture, compressing or a digest are handed to up to two helpers (`ship`, `back`). Only the Java thread that asked for it waits. A job owns everything that it uses: no references into the Java heap, no `Rc`, no `Vm`.
 - `TINYDROID_HANDS=1` never uses a second hand, `<n>!` uses n at every opportunity, for tests. The console command `cores` changes it while the device runs, and the script command `jit` prints what each hand did.
 
-On Windows a virus scanner reads a file that is new to it before anybody gets it, which takes 5 to 25 ms. Once two files in a row were slow to open, a helper opens them on the side (`host/src/ahead.rs`). `TINYDROID_SLOW=<ms>` makes new files slow, to try this on Linux (`tests/slow.sh`).
+On Windows a virus scanner reads a file that is new to it before anybody gets it, which takes 5 to 25 ms. Once two files in a row were slow to open, a helper opens them on the side (`host/src/ahead.rs`). `TINYDROID_SLOW=<ms>` makes new files slow, to try this on Linux (`tests/perf/slow.sh`).
 
 ## Memory
 
@@ -175,7 +175,7 @@ Objects lie in regions of 64 KiB (`heap.rs`). New ones are collected often and q
 - An array with more than 3070 references has a card for each few elements (`heap::LONG`).
 - When the device is quiet, what is alive in the emptiest regions is moved together, region by region, in steps of 1 ms (`moves.rs`). A finger that arrives in the middle waits for one step at most.
 
-`tests/garbage.sh` measures the pauses, `tests/feed.sh` has scenes with a lot of garbage.
+`tests/perf/garbage.sh` measures the pauses, `tests/perf/feed.sh` has scenes with a lot of garbage.
 
 ### Pictures
 
@@ -200,7 +200,7 @@ An app that needs more than the budget is asked to give back its caches (`Keeper
 
 An honest number for memory includes the pages of files. RSS alone can look small while the kernel holds hundreds of megabytes on behalf of an app; `tools/limit.sh` runs the program with a limit that counts them.
 
-`python3 tests/memory.py` opens apps, uses them, leaves them alone and prints one table with what the memory consisted of. Run it before and after a change that may cost memory.
+`python3 tests/perf/memory.py` opens apps, uses them, leaves them alone and prints one table with what the memory consisted of. Run it before and after a change that may cost memory.
 
 ## What is on the screen
 
@@ -240,7 +240,7 @@ The unit tests in `gfx/moves.rs` do the same with random trees; `TINYDROID_SEEDS
 - Layers, gradients and small photos are done four pixels at a time with SSE2, or eight with AVX2 (`gfx/canvas.rs`, `gfx/paint.rs`, `gfx/wide.rs`). Both give the same numbers as the plain code.
 - A frame that would take one thread more than 1.2 ms is painted by the main thread together with up to three helpers (`Crew::wanted`, `gl/pool.rs`). The main thread writes down finished commands (`Tape` in `fw/view.rs`), and all of them paint strips from that list, which is only read. Only the main thread touches an `Rc`, a `RefCell` or a cache. The helpers leave after 3 seconds without work.
 
-Milliseconds of work for one frame in `tests/feed.sh`, with two sheets as on Windows:
+Milliseconds of work for one frame in `tests/perf/feed.sh`, with two sheets as on Windows:
 
 | Scene | 480x854 | 720x1280 |
 |---|---|---|
@@ -249,7 +249,7 @@ Milliseconds of work for one frame in `tests/feed.sh`, with two sheets as on Win
 | a feed that is scrolled | 0.31 | 0.51 |
 | a spinner | 0.17 | 0.19 |
 
-`tests/smooth.sh` flings lists and prints the work for each picture. The clock of the device goes only while its process works (`TINYDROID_CLOCK=work`), so other programs on the same computer do not change the numbers. `jank on` and `jank off` in a script measure any part.
+`tests/perf/smooth.sh` flings lists and prints the work for each picture. The clock of the device goes only while its process works (`TINYDROID_CLOCK=work`), so other programs on the same computer do not change the numbers. `jank on` and `jank off` in a script measure any part.
 
 ### Text and languages
 
