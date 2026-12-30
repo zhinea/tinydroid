@@ -255,7 +255,10 @@ if CommandLine.arguments.contains("--test") {
     print("Frame tests OK"); exit(0)
 }
 app.setActivationPolicy(.regular)
-let window = NSWindow(contentRect:NSRect(x:0,y:0,width:820,height:480),styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
+// A phone stands up: the window opens as tall as the screen allows, with the shape of a phone
+let vis = NSScreen.main?.visibleFrame ?? NSRect(x:0,y:0,width:820,height:660)
+let wh = min(1050, (vis.height * 0.85).rounded())
+let window = NSWindow(contentRect:NSRect(x:0,y:0,width:(wh * 0.45).rounded(),height:wh),styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
 window.title = "Tinydroid · Connecting…"
 window.contentView = screen
 window.delegate = screen
