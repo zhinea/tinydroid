@@ -676,7 +676,13 @@ impl Shaper {
     fn find(&mut self, r: &mut Run, face: &Face, want: u16, lang: u8, c: u32) -> Option<(usize, u16)> {
         let c = if matches!(c, 0xd800..=0xdfff) { 0xfffd } else { c };
         if let Some(f) = r.fonts.first() { let g = f.0.glyph(c); if g != 0 { return Some((0, g)); } }
-        for fam in &face.fams { let (f, b, it) = fam.pick(want, face.italic); let g = f.glyph(c); if g != 0 { return put(r, f, b, it).map_or(Some((0, 0)), |i| Some((i, g))); } }
+        let mut fams = face.fams.iter().map(|fam| fam.pick(want, face.italic)).enumerate().filter(|(_, f)| f.0.glyph(c) != 0);
+        if let Some((n, mut f)) = fams.next() {
+            // a font of this computer that stands in for the one of a script may have faces and flags in black and white, but they are pictures in colours (Emoji_Presentation)
+            if n > 0 && !f.0.is_color() && crate::uchar::has(c, 58, 1) { if let Some(x) = fams.find(|x| x.1.0.is_color()) { f = x.1; } }
+            let g = f.0.glyph(c);
+            return put(r, f.0, f.1, f.2).map_or(Some((0, 0)), |i| Some((i, g)));
+        }
         if let Some(f) = self.fall(c, lang) { let g = f.glyph(c); let b = want >= 600 && !f.is_color(); return put(r, f, b, false).map_or(Some((0, 0)), |i| Some((i, g))); }
         // nobody has it: the box of the first font
         (!r.fonts.is_empty()).then_some((0, 0))

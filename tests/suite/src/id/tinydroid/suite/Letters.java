@@ -121,6 +121,8 @@ public class Letters {
             // Turkish keeps the dot of its i beside an f
             if (same(p, "fi", p, "f\u200ci")) throw new AssertionError("fi is two glyphs"); eq(same(paint("tr"), "fi", p, "f\u200ci"), true);
             if (!p.hasGlyph("\ud83d\udc4d")) return;
+            // other fonts of the computer have faces in black and white, and as wide as they like
+            eq(p.measureText("\ud83d\ude00"), p.measureText("\ud83d\udc4d"));
             StringBuilder no = new StringBuilder();
             for (String e : new String[] {"\ud83d\udc4d\ud83c\udffd", "\ud83c\uddee\ud83c\udde9", "\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67", "1\ufe0f\u20e3"}) {
                 if (!p.hasGlyph(e)) { no.append(' ').append(Integer.toHexString(e.codePointAt(0))); continue; }
