@@ -25,6 +25,6 @@ public class Phone extends Activity {
         PackageManager p = getPackageManager();
         StringBuilder f = new StringBuilder();
         for (String s : new String[] { PackageManager.FEATURE_LEANBACK, PackageManager.FEATURE_TELEVISION, PackageManager.FEATURE_TOUCHSCREEN, PackageManager.FEATURE_FAKETOUCH }) f.append(p.hasSystemFeature(s) ? 1 : 0);
-        Log.i("tv", "page: " + getClass().getSimpleName() + " mode " + getSystemService(UiModeManager.class).getCurrentModeType() + " " + (c.uiMode & Configuration.UI_MODE_TYPE_MASK) + " touch " + c.touchscreen + " keys " + c.navigation + " features " + f + " width " + c.screenWidthDp);
+        Log.i("tv", "page: " + getClass().getSimpleName() + " mode " + getSystemService(UiModeManager.class).getCurrentModeType() + " " + (c.uiMode & Configuration.UI_MODE_TYPE_MASK) + " touch " + c.touchscreen + " keys " + c.navigation + " features " + f + " width " + c.screenWidthDp + " of " + getPackageName());
     }
 }

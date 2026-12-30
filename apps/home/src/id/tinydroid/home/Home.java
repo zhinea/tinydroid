@@ -25,6 +25,8 @@ public class Home extends Activity {
     final List<Apps.App> apps = new ArrayList<>();
     final Map<String, Bitmap> icons = new HashMap<>();
     int waiting, seen;
+    /** The app that the keys have come to: the choice stays with it when others come or go. */
+    String chosen = "";
     Grid grid;
     TextView clock, date, used;
     Gauge gauge;
@@ -166,18 +168,30 @@ public class Home extends Activity {
     /** Four columns of apps, drawn by one view. */
     class Grid extends ScrollView {
         final Cells c;
-        Grid(Context x) { super(x); setVerticalScrollBarEnabled(false); c = new Cells(x); addView(c, new FrameLayout.LayoutParams(-1, -2)); }
-        void fill() { c.requestLayout(); c.invalidate(); }
+        // (the focus is for what is in it)
+        Grid(Context x) { super(x); setFocusable(false); setVerticalScrollBarEnabled(false); c = new Cells(x); addView(c, new FrameLayout.LayoutParams(-1, -2)); }
+        void fill() { c.find(); c.requestLayout(); c.invalidate(); }
     }
     class Cells extends View {
         final Paint p = new Paint(3), t = new Paint(1), s = new Paint(1);
         final Rect src = new Rect(); final RectF dst = new RectF();
         final int H = dp(100); int down = -1;
+        /** Where the keys are. Only somebody who uses them sees the frame around it. */
+        int at;
         final Runnable hold = new Runnable() { public void run() { if (down >= 0 && down < apps.size()) { int k = down; down = -1; invalidate(); menu(apps.get(k)); } } };
-        Cells(Context x) { super(x); t.setTextSize(dp(12.5f)); t.setColor(0xff17233d); t.setTextAlign(Paint.Align.CENTER); s.setTextSize(dp(11)); s.setColor(0xff5b6b8a); s.setTextAlign(Paint.Align.CENTER); setContentDescription(tr("Apps")); }
+        Cells(Context x) { super(x); setFocusable(true); setDefaultFocusHighlightEnabled(false); t.setTextSize(dp(12.5f)); t.setColor(0xff17233d); t.setTextAlign(Paint.Align.CENTER); s.setTextSize(dp(11)); s.setColor(0xff5b6b8a); s.setTextAlign(Paint.Align.CENTER); setContentDescription(tr("Apps")); }
         /** The first one is on the right where one reads from there. */
         private boolean back() { return getLayoutDirection() == LAYOUT_DIRECTION_RTL; }
         int count() { return apps.size() + waiting + 1; }
+        String id(Apps.App a) { return a.pkg + "/" + a.main; }
+        void choose(int i) { at = i; chosen = i < apps.size() ? id(apps.get(i)) : "+"; }
+        /** Where is it now? If it is gone, the one that has taken its place is next. */
+        void find() {
+            at = chosen.isEmpty() ? 0 : Math.min(chosen.equals("+") ? count() : at, count() - 1);
+            for (int i = 0; i < apps.size(); i++) if (id(apps.get(i)).equals(chosen)) at = i;
+        }
+        void show() { requestRectangleOnScreen(new Rect(0, at / 4 * H, getWidth(), at / 4 * H + H)); }
+        void go(int i) { choose(i); if (i < apps.size()) open(apps.get(i)); else if (i == count() - 1) Sys.host("pick"); }
         @Override protected void onMeasure(int w, int hh) { setMeasuredDimension(MeasureSpec.getSize(w), (count() + 3) / 4 * H + dp(8)); }
         @Override protected void onDraw(Canvas c) {
             int w = getWidth() / 4, i56 = dp(56);
@@ -185,6 +199,7 @@ public class Home extends Activity {
                 int x = (back() ? 3 - i % 4 : i % 4) * w, y = i / 4 * H, cx = x + w / 2, top = y + dp(8);
                 dst.set(cx - i56 / 2f, top, cx + i56 / 2f, top + i56);
                 if (i == down) { p.setColor(0x14000000); c.drawRoundRect(x + dp(2), y + dp(2), x + w - dp(2), y + H - dp(4), dp(14), dp(14), p); }
+                if (i == at && isFocused()) { p.setColor(Browse.BLUE); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(3)); c.drawRoundRect(x + dp(2), y + dp(2), x + w - dp(2), y + H - dp(1), dp(14), dp(14), p); p.setStyle(Paint.Style.FILL); }
                 String n, m = "";
                 if (i < apps.size()) {
                     Apps.App a = apps.get(i);
@@ -233,10 +248,39 @@ public class Home extends Activity {
             int i = (int) (e.getY() / H) * 4 + Math.min(3, (int) ((back() ? getWidth() - 1 - e.getX() : e.getX()) * 4 / getWidth()));
             switch (e.getAction()) {
                 case MotionEvent.ACTION_DOWN: down = i < count() ? i : -1; h.postDelayed(hold, ViewConfiguration.getLongPressTimeout()); invalidate(); return true;
-                case MotionEvent.ACTION_UP: h.removeCallbacks(hold); if (down == i && i >= 0) { if (i < apps.size()) open(apps.get(i)); else if (i == count() - 1) Sys.host("pick"); } down = -1; invalidate(); return true;
+                case MotionEvent.ACTION_UP: h.removeCallbacks(hold); if (down == i && i >= 0) go(i); down = -1; invalidate(); return true;
                 case MotionEvent.ACTION_CANCEL: h.removeCallbacks(hold); down = -1; invalidate(); return true;
             }
             return true;
+        }
+        /** The arrows go from one to the next, and Enter is a finger: short to open, long for the menu. */
+        @Override public boolean onKeyDown(int k, KeyEvent e) {
+            int n = count(), to;
+            switch (k) {
+                case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER: case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                    if (e.getRepeatCount() == 0) { down = at; h.postDelayed(hold, ViewConfiguration.getLongPressTimeout()); invalidate(); }
+                    return true;
+                case KeyEvent.KEYCODE_MENU: if (at < apps.size()) menu(apps.get(at)); return true;
+                case KeyEvent.KEYCODE_DPAD_UP: to = at - 4; break;
+                // (the last row may be shorter)
+                case KeyEvent.KEYCODE_DPAD_DOWN: to = at / 4 < (n - 1) / 4 ? Math.min(at + 4, n - 1) : n; break;
+                case KeyEvent.KEYCODE_DPAD_LEFT: case KeyEvent.KEYCODE_DPAD_RIGHT: to = k == KeyEvent.KEYCODE_DPAD_RIGHT != back() ? at + 1 : at - 1; if (to / 4 != at / 4) to = n; break;
+                default: return super.onKeyDown(k, e);
+            }
+            if (to < 0 || to >= n) return false;
+            choose(to); show(); invalidate();
+            return true;
+        }
+        @Override public boolean onKeyUp(int k, KeyEvent e) {
+            if (k != KeyEvent.KEYCODE_DPAD_CENTER && k != KeyEvent.KEYCODE_ENTER && k != KeyEvent.KEYCODE_NUMPAD_ENTER) return super.onKeyUp(k, e);
+            int i = down; h.removeCallbacks(hold); down = -1; invalidate();
+            if (i >= 0 && i < count() && !e.isCanceled()) go(i);
+            return true;
+        }
+        @Override protected void onFocusChanged(boolean on, int d, Rect r) {
+            super.onFocusChanged(on, d, r);
+            if (on) post(this::show); else { h.removeCallbacks(hold); down = -1; }
+            invalidate();
         }
     }
     static class Gauge extends View {
