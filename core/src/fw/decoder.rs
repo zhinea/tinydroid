@@ -102,6 +102,8 @@ pub fn register(n: &mut Nats) {
             if !image::fits(w, h) { return err("Ljava/lang/OutOfMemoryError;", format!("OOM allocating Bitmap with dimensions {w} x {h}")); }
             let s = (d.i.w / w.max(1)).min(d.i.h / h.max(1)).max(1);
             let (crop, np) = (if a.r(6) != 0 { Some(recti(vm, a.r(6))) } else { None }, d.i.npatch.as_ref().filter(|_| !post).map(|n| np_device(n)));
+            // the crop is a picture of its own, so it has the same bound as the target above: without it a small picture and a large crop ask for gigabytes
+            if let Some(c) = crop { if !crop_fits(c) { return err("Ljava/lang/OutOfMemoryError;", format!("OOM allocating Bitmap with dimensions {} x {}", c.r as i64 - c.l as i64, c.b as i64 - c.t as i64)); } }
             let thin = !mask && a.z(10);
             let deep = !mask && !thin && (a.z(14) || d.i.deep);
             let small = vm.ext.fw.bmp565 && !mask && !free && !post && matches!(a.i(8), 0 | 3);
@@ -179,6 +181,8 @@ pub fn register(n: &mut Nats) {
 pub fn space_of(vm: &Vm, id: u8) -> Space { if id >= 100 { vm.ext.fw.spaces.get(id as usize - 100).cloned().unwrap_or(Space::of(0)) } else { Space::of(id) } }
 /// The number for the native side of a ColorSpace.Rgb; 0 is none
 pub fn space_at(vm: &mut Vm, h: i64) -> u8 { if h == 0 { space::SRGB } else { let s = unsafe { &*(h as usize as *const Space) }.clone(); number_of(vm, &s) } }
+/// Whether a crop rectangle is a picture that may be made. Counted in 64 bits, because the sides of a rectangle can stand far apart.
+fn crop_fits(c: IRect) -> bool { let (w, h) = (c.r as i64 - c.l as i64, c.b as i64 - c.t as i64); w > 0 && h > 0 && w * h * 4 <= 200 << 20 }
 fn part(b: &Bmp, c: IRect) -> Bmp {
     let o = Bmp::new(c.w(), c.h(), b.fmt);
     o.opaque.set(b.opaque.get());
@@ -188,3 +192,16 @@ fn part(b: &Bmp, c: IRect) -> Bmp {
 }
 /// A grey picture as a mask: how bright it is, is how much is there
 pub fn gray(b: &Bmp) -> Bmp { let o = Bmp::new(b.w, b.h, Fmt::A8); { let (s, mut d) = (b.px.borrow(), o.px.borrow_mut()); for y in 0..b.h { for x in 0..b.w { let p = b.get(&s, x, y); o.set(&mut d, x, y, (p >> 8 & 255) << 24); } } } o }
+
+#[cfg(test)]
+mod t {
+    use super::{crop_fits, IRect};
+    #[test]
+    fn crop() {
+        assert!(crop_fits(IRect::new(0, 0, 100, 100)));
+        assert!(crop_fits(IRect::new(-100, -100, 100, 100)));
+        assert!(!crop_fits(IRect::new(0, 0, 100000, 100000)));
+        assert!(!crop_fits(IRect::new(100, 100, 0, 0)));
+        assert!(!crop_fits(IRect::new(i32::MIN, 0, i32::MAX, 10)));
+    }
+}
