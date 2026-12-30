@@ -60,6 +60,8 @@ public class Home extends Activity {
         sheet.setPadding(dp(12), dp(lies ? 34 : 18), dp(12), 0);
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.BOTTOM);
+        // the text beside the number may need two lines: put on one line with the first of them, the number would go out at the top
+        row.setBaselineAligned(false);
         row.setPadding(dp(12), 0, dp(12), 0);
         used = text(24, 0xff0b2a6f, "sans-serif-medium");
         TextView of = text(14, 0xff4a5a78, "sans-serif");
