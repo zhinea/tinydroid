@@ -107,7 +107,7 @@ pub fn play(pcm: &[i16]) {
 }
 /// Is there a speaker? How many pieces it was given, and how many of them it still has.
 #[allow(static_mut_refs)]
-pub fn state() -> Option<(usize, usize)> { if STEP.load(SeqCst) == 1 { return Some((0, 0)); } unsafe { OUT.as_ref().map(|o| (COUNT, (0..N).filter(|i| !o.free(*i)).count())) } }
+pub fn state() -> Option<(usize, usize)> { let st = STEP.load(SeqCst); if st == 0 || st == 3 { return None; } unsafe { if st == 1 || OUT.is_none() { return Some((0, 0)); } OUT.as_ref().map(|o| (COUNT, (0..N).filter(|i| !o.free(*i)).count())) } }
 /// This process ends: Windows closes everything, but nothing is to be heard any more.
 #[allow(static_mut_refs)]
 pub fn stop() { unsafe { if let Some(o) = OUT.take() { o.stop(); } } }
