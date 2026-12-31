@@ -201,7 +201,7 @@ const HELP: &str = "  --serve PORT     show the screen at http://localhost:PORT
   --no-stats       send no statistics in this run (docs/privacy.md); --no-telemetry is the same
   --share DIR      a folder of this computer that apps see as /sdcard/Computer
   --sim CC         a SIM card from this country, e.g. id or my, to try apps with (default: no card)
-  --adb [PORT]     let adb of this computer connect to port 5555 or another one; --no-adb: do not
+  --adb [PORT]     let adb connect on 5555, a specified port, or an available port (0); --no-adb: do not
   --budget MB      give file pages back and pack unused memory above this (default 50)
   --no-pack        never pack memory
   --no-jit         never translate native code of apps, only interpret it (as TINYDROID_JIT=0 does)
@@ -312,6 +312,10 @@ fn main() {
     let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())).unwrap_or_default();
     let home = [exe.clone(), exe.join("../.."), ".".into()].into_iter().find(|d| d.join("image/system").exists()).unwrap_or(exe);
     let at = |p: &str| home.join(p).to_string_lossy().into_owned();
+    #[cfg(windows)]
+    let default_data = o.data.is_empty();
+    #[cfg(windows)]
+    let apk_window;
     if o.data.is_empty() { o.data = at("storage"); }
     #[cfg(windows)]
     {
@@ -319,7 +323,9 @@ fn main() {
         if let Some(d) = pick { std::process::exit(os::window::helper(&d, o.from, &o.apps)); }
         if let Some(d) = probe { std::process::exit(os::check::probe(&d)); }
         o.window = o.serve.is_none() && raw.is_empty() && !o.program && !a.iter().any(|x| x == "--script");
-        if !o.window { os::console(); } else { o.cfg.net = !off; if o.adb.is_none() { o.adb = Some(5555); } }
+        apk_window = o.window && default_data && check.is_none() && o.link.is_none() && o.open.is_none() && o.apps.is_empty()
+            && std::path::Path::new(&o.apk).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("apk"));
+        if !o.window { os::console(); } else { o.cfg.net = !off; o.adb.get_or_insert(if apk_window { 0 } else { 5555 }); }
     }
     #[cfg(target_os = "linux")]
     {
@@ -348,7 +354,13 @@ fn main() {
         std::process::exit(2);
     }
     if o.sys.is_empty() { o.sys = at("image"); }
-    one::claim(&mut o, !raw.is_empty() || a.iter().any(|x| x == "--script"));
+    #[cfg(windows)]
+    if let Err(e) = window_data(&mut o, default_data, apk_window) {
+        eprintln!("{}: {e}", o.data);
+        if o.window { os::window::say(&[tr!("Tinydroid can't start."), &e.to_string()]); }
+        std::process::exit(1);
+    }
+    one::claim(&mut o, !raw.is_empty() || a.iter().any(|x| x == "--script"), #[cfg(windows)] apk_window);
     let mended = if o.dex.is_empty() && !o.program { own::mend(&o.sys) } else { None };
     if let Some((_, Err(e))) = &mended {
         // in English where it goes to a terminal or a log
@@ -519,7 +531,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
     stress(&mut m, &o.data);
     // adb: connections go through the change to another app
     let kept = o.afds.as_deref().and_then(|k| adb::Adb::resume(k, &mut m));
-    let mut adb: Option<adb::Adb> = kept.or_else(|| { let p = o.adb?; match adb::Adb::new(p, &mut m) { Ok(a) => { if o.age == 0. { adb::Adb::hello(p); } Some(a) } Err(e) => { eprintln!("{e}"); None } } });
+    let mut adb: Option<adb::Adb> = kept.or_else(|| { let p = o.adb?; match adb::Adb::new(p, &mut m) { Ok(a) => { if p == 0 { eprintln!("adb: listening on 127.0.0.1:{}", a.port()); } if o.age == 0. || p == 0 { adb::Adb::hello(a.port()); } Some(a) } Err(e) => { eprintln!("{e}"); None } } });
     m.open(&guest)?;
     let cmds: Vec<String> = o.script.split(';').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).flat_map(roam::parts).collect();
     let at = std::cell::Cell::new(0usize);
@@ -913,30 +925,41 @@ fn sharp(o: &Opt, data: &str) -> Option<(i32, i32, i32)> {
     let slow = slow("heavy").into_iter().chain(os::battery().and_then(|_| slow("heavy-battery"))).min();
     match slow { Some(n) if most.0 >= n => os::window::less(n), _ => Some(most) }
 }
-/// Before anything is read: which folder, and which size?
+#[cfg(windows)]
+fn window_data(o: &mut Opt, default_data: bool, apk_window: bool) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    // The path identifies a test device even when a new build replaces the APK at that path.
+    let key = if apk_window {
+        let apk = std::fs::canonicalize(&o.apk)?.as_os_str().encode_wide().collect::<Vec<_>>();
+        Some(ahead::key(&apk))
+    } else { None };
+    let directory = |base: String| match key { Some(k) => format!("{base}-apks/{k:016x}"), None => base };
+    o.data = directory(std::mem::take(&mut o.data));
+    // Choose the actual directory before taking its claim. Explicit paths must not converge on the fallback.
+    if default_data && o.window {
+        let can = |d: &str| std::fs::create_dir_all(format!("{d}/data/cache")).is_ok() && std::fs::write(format!("{d}/data/cache/.w"), "").is_ok();
+        if !(0..8).any(|k| { if k > 0 { std::thread::sleep(std::time::Duration::from_millis(60)); } can(&o.data) }) { if let Ok(l) = std::env::var("LOCALAPPDATA") { o.data = directory(os::window::elsewhere(&l)); } }
+    }
+    std::fs::create_dir_all(&o.data)?;
+    o.data = std::path::absolute(&o.data)?.to_string_lossy().into_owned();
+    os::one::scope(&o.data)
+}
+/// Before opening the window: choose its size and take the window from the outgoing process.
 #[cfg(windows)]
 fn window_first(o: &mut Opt) -> Result<(), String> {
     use os::window as w;
     w::aware();
     w::inherit(o.from);
-    // whoever hands its window over has chosen the folder already: an app must not look for itself in another one
-    let same = if o.from != 0 { std::env::var("TINYDROID_DATA").ok().filter(|d| std::path::Path::new(d).is_dir()) } else { None };
-    if let Some(d) = same { o.data = d; } else {
-        // a folder that belongs to all users cannot be written to. One that somebody looks at just now (a scanner for viruses) can, a moment later
-        let can = |d: &str| std::fs::create_dir_all(format!("{d}/data/cache")).is_ok() && std::fs::write(format!("{d}/data/cache/.w"), "").is_ok();
-        if !(0..8).any(|k| { if k > 0 { std::thread::sleep(std::time::Duration::from_millis(60)); } can(&o.data) }) { if let Ok(l) = std::env::var("LOCALAPPDATA") { o.data = w::elsewhere(&l); } }
-    }
     std::fs::create_dir_all(format!("{}/data/cache", o.data)).map_err(|e| format!("{}: {e}", o.data))?;
-    let d = std::path::absolute(&o.data).map_err(|e| e.to_string())?.to_string_lossy().into_owned();
-    std::env::set_var("TINYDROID_DATA", &d);
-    if o.link.is_some() { o.data = d.clone(); }
+    std::env::set_var("TINYDROID_DATA", &o.data);
     if !linked(o) { std::process::exit(0); }
+    let d = &o.data;
     os::log_to(&format!("{d}\\tinydroid.log"), o.open.as_deref().filter(|x| !x.is_empty()).unwrap_or("the home screen"));
     os::guard();
     if o.quiet == 4 { o.quiet = 5; }
     if o.cfg.net { o.cfg.net = disk::text(format!("{d}\\network")).map_or(true, |s| s.trim() != "0"); }
     if !std::env::args().any(|a| a == "--size" || a == "--tv") { let (x, y, z) = w::fit(); o.cfg.w = x; o.cfg.h = y; if !std::env::args().any(|a| a == "--dpi") { o.cfg.dpi = z; } }
-    if let Some((x, y, z)) = sharp(o, &d) { o.cfg.w = x; o.cfg.h = y; o.cfg.dpi = z; }
+    if let Some((x, y, z)) = sharp(o, d) { o.cfg.w = x; o.cfg.h = y; o.cfg.dpi = z; }
     w::open(o.cfg.w, o.cfg.h, o.cfg.net);
     w::dots(o.cfg.dpi);
     Ok(())
@@ -981,7 +1004,12 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
     if let Some((code, at)) = o.died.as_ref().map(|c| (u32::from_str_radix(c, 16).unwrap_or(0), 0)).or(o.rose) { tally::broke(code, at); }
     let mut talk = if o.console { console::Talk::new(&mut m, o.from) } else { None };
     // what this process was started with, without what was for it alone
-    let same = || { let (mut v, mut a) = (vec![], std::env::args().skip(1)); while let Some(x) = a.next() { if ["--open", "--age", "--from", "--adb-fds", "--died", "--rose"].contains(&x.as_str()) { a.next(); } else if x == "--link" { break; } else { v.push(x); } } v };
+    let same = || {
+        let (mut v, mut a) = (vec!["--data".to_string(), o.data.clone()], std::env::args().skip(1));
+        while let Some(x) = a.next() { if ["--data", "--open", "--age", "--from", "--adb-fds", "--died", "--rose"].contains(&x.as_str()) { a.next(); } else if x == "--link" { break; } else { v.push(x); } }
+        if o.adb == Some(0) && !v.iter().any(|s| s == "--adb") { v.extend(["--adb".into(), "0".into()]); }
+        v
+    };
     {
         let old = ["--age".to_string(), t0.elapsed().as_secs_f64().max(1.).to_string()];
         let app = [&["--open".to_string(), guest.clone()], &old[..], &same()].concat();

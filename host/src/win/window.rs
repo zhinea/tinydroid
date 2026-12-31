@@ -39,7 +39,6 @@ static mut S: State = State {
 };
 #[allow(static_mut_refs)]
 fn s() -> &'static mut State { unsafe { &mut S } }
-pub const CLASS: &str = "Tinydroid";
 const STYLE: u32 = 0x02cf_0000; // a normal window; what lies in it is left alone (gl.rs)
 const DARK: u32 = 0x1c0f0a; // colours are 0xBBGGRR here
 const LIGHT: u32 = 0xffe7db;
@@ -96,7 +95,7 @@ pub fn inherit(old: H) { if unsafe { IsWindow(old) } != 0 { s().old = old; } }
 pub fn open(w: i32, h: i32, net: bool) {
     unsafe {
         let inst = GetModuleHandleW(std::ptr::null());
-        let name = wide(CLASS);
+        let name = one::class();
         let icon = LoadIconW(inst, 1);
         let c = WndClass { size: std::mem::size_of::<WndClass>() as u32, style: 0, f: message, cx: 0, wx: 0, inst, icon, cursor: LoadCursorW(0, 32512), back: 0, menu: 0, name: name.as_ptr(), small: icon };
         RegisterClassExW(&c);

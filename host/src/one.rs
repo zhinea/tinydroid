@@ -1,6 +1,5 @@
-//! One device on this computer, whoever starts it, and from whichever folder, copy or version of the program. It has a claim that the system keeps for a living process and lets go of when
-//! that ends, however it ends (os::one). There is no file that somebody could delete, and no option, variable or setting for it: who wants two devices has to change this program. A claim says
-//! nothing about another system on the same computer, so there is no device in a virtual machine (real.rs).
+//! The host's device claim is per data directory on Windows and per computer on Linux.
+//! The system releases it when the process ends. The host checks the environment separately (real.rs).
 use crate::{link, os, real, Opt};
 use std::sync::atomic::*;
 use std::time::{Duration, Instant};
@@ -16,7 +15,7 @@ pub const TAKEN: i32 = 3;
 /// Try to get it, for so long
 fn within(most: Duration) -> Claim { let t = Instant::now(); loop { match os::one::claim() { Claim::Taken if t.elapsed() < most => std::thread::sleep(Duration::from_millis(20)), c => return c } } }
 /// Before anything is read or written: this process is the device from now on, or it ends here. `turn`: a script has started it, and it waits until the others are done.
-pub fn claim(o: &mut Opt, turn: bool) {
+pub fn claim(o: &mut Opt, turn: bool, #[cfg(windows)] focus_only: bool) {
     // a program of an app needs none: it is a part of the device that has started it, and of nobody else's
     if o.program { if !os::one::child() { eprintln!("--program: no app has started this"); std::process::exit(TAKEN); } return; }
     // where this system is not the only one on the computer, no claim says anything about the others
@@ -42,7 +41,9 @@ pub fn claim(o: &mut Opt, turn: bool) {
     let check = std::env::args().any(|a| a == "--check");
     #[cfg(windows)]
     if o.window && !check && !matches!(c, Claim::Unknown(_)) {
-        let files: Vec<String> = Some(&o.apk).filter(|a| !a.is_empty()).into_iter().chain(&o.apps).map(|a| std::path::absolute(a).map_or(a.clone(), |p| p.to_string_lossy().into_owned())).collect();
+        let files: Vec<String> = if focus_only { Vec::new() } else {
+            Some(&o.apk).filter(|a| !a.is_empty()).into_iter().chain(&o.apps).map(|a| std::path::absolute(a).map_or(a.clone(), |p| p.to_string_lossy().into_owned())).collect()
+        };
         if let Some(code) = os::one::meet(matches!(c, Claim::New), &files) { std::process::exit(code); }
         c = Claim::New;
     }
@@ -52,7 +53,13 @@ pub fn claim(o: &mut Opt, turn: bool) {
     if let Claim::New | Claim::Heir = c { (o.age, o.fds, o.afds) = (0., None, None); #[cfg(windows)] { (o.from, o.died, o.rose) = (0, None, None); } return; }
     // in English where it goes to a terminal or a log
     let why = |tr: fn(&'static str) -> &'static str| match &c {
+        #[cfg(windows)]
+        Claim::Unknown(e) => lang::fill(tr("Tinydroid can't secure this data directory: {0}"), &[e]),
+        #[cfg(windows)]
+        _ => tr("Tinydroid is already using this data directory.").to_string(),
+        #[cfg(unix)]
         Claim::Unknown(e) => lang::fill(tr("Tinydroid can't make sure that it is the only one on this computer: {0}"), &[e]),
+        #[cfg(unix)]
         _ => tr("Tinydroid is already running on this computer. A computer can only run one.").to_string(),
     };
     // (Windows does not say it. And only a process that does not have it may ask)
@@ -65,8 +72,7 @@ pub fn claim(o: &mut Opt, turn: bool) {
     if o.window { os::window::say(&[&why(lang::find), if check { tr!("Close that one first, then check again.") } else { "" }]); }
     std::process::exit(TAKEN)
 }
-/// In every turn of the device, and every few seconds it does something: is the claim still there? There are tools that take such things away from a running program, to get a second one
-/// beside it. If somebody else has it now, this device is one too many: it saves and ends.
+/// If a device loses its claim while running, it saves and ends.
 pub fn look(m: &mut Machine) {
     static BEGIN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
     static NEXT: AtomicU64 = AtomicU64::new(EVERY);
@@ -75,7 +81,7 @@ pub fn look(m: &mut Machine) {
     if now < NEXT.load(Ordering::Relaxed) { return; }
     NEXT.store(now + EVERY, Ordering::Relaxed);
     if os::one::look() { return; }
-    eprintln!("This Tinydroid ends, because it can no longer make sure that it is the only one on this computer.");
+    eprintln!("This Tinydroid ends because it has lost its device claim.");
     tinydroid_core::hands::halt();
     crate::leave(m);
     #[cfg(windows)]

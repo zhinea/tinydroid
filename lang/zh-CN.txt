@@ -1002,11 +1002,14 @@ Put the .apk file into {0}/data/app
 Tinydroid is already running on this computer. A computer can only run one.
 Tinydroid 已在此电脑上运行。每台电脑只能同时运行一个 Tinydroid。
 
-Tinydroid is already running on this computer, as administrator. A computer can only run one.
-Tinydroid 已在此电脑上以管理员身份运行。每台电脑只能同时运行一个 Tinydroid。
+Tinydroid is already using this data directory.
+Tinydroid 已在使用此数据目录。
 
-Tinydroid is already running on this computer: without a window, for another user or in a sandbox. A computer can only run one.
-Tinydroid 已在此电脑上运行，可能未显示窗口、由其他用户启动或在沙盒中运行。每台电脑只能同时运行一个 Tinydroid。
+Tinydroid is already using this data directory as administrator.
+Tinydroid 已在以管理员身份使用此数据目录。
+
+Tinydroid can't secure this data directory: {0}
+Tinydroid 无法锁定此数据目录：{0}
 
 Tinydroid can't make sure that it is the only one on this computer: {0}
 Tinydroid 无法确认此电脑上是否还有其他 Tinydroid 在运行：{0}

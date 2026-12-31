@@ -1002,11 +1002,14 @@ Taruh berkas .apk di {0}/data/app
 Tinydroid is already running on this computer. A computer can only run one.
 Tinydroid sudah berjalan di komputer ini. Satu komputer hanya bisa menjalankan satu.
 
-Tinydroid is already running on this computer, as administrator. A computer can only run one.
-Tinydroid sudah berjalan di komputer ini, sebagai administrator. Satu komputer hanya bisa menjalankan satu.
+Tinydroid is already using this data directory.
+Tinydroid sudah menggunakan folder data ini.
 
-Tinydroid is already running on this computer: without a window, for another user or in a sandbox. A computer can only run one.
-Tinydroid sudah berjalan di komputer ini, tanpa jendela, pada pengguna lain atau di dalam sandbox. Satu komputer hanya bisa menjalankan satu.
+Tinydroid is already using this data directory as administrator.
+Tinydroid sudah menggunakan folder data ini sebagai administrator.
+
+Tinydroid can't secure this data directory: {0}
+Tinydroid tidak bisa mengunci folder data ini: {0}
 
 Tinydroid can't make sure that it is the only one on this computer: {0}
 Tinydroid tidak bisa memastikan bahwa ia satu-satunya di komputer ini: {0}

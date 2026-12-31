@@ -170,7 +170,6 @@ impl All {
     fn start_with(&self, args: &[&str], out: &str, env: &[(&str, &str)]) -> std::io::Result<Child> {
         let f = std::fs::File::create(out)?;
         let c = Command::new(me()).args(args).arg("--no-stats").env_remove("TINYDROID_PID").envs(env.iter().copied()).stdin(Stdio::null()).stdout(f.try_clone()?).stderr(f).spawn()?;
-        super::one::give(c.as_raw_handle() as H);
         unsafe { AssignProcessToJobObject(self.job, c.as_raw_handle() as H); }
         Ok(c)
     }
@@ -338,9 +337,9 @@ impl Adb {
 struct Found { pid: u32, w: H }
 unsafe extern "system" fn found(w: H, p: isize) -> i32 {
     let f = &mut *(p as *mut Found);
-    let (mut pid, mut b) = (0, [0u16; 32]);
+    let (mut pid, mut b) = (0, [0u16; 64]);
     GetWindowThreadProcessId(w, &mut pid);
-    if pid == f.pid && IsWindowVisible(w) != 0 { GetClassNameW(w, b.as_mut_ptr(), 32); if text(&b) == "Tinydroid" { f.w = w; return 0; } }
+    if pid == f.pid && IsWindowVisible(w) != 0 { GetClassNameW(w, b.as_mut_ptr(), b.len() as i32); if text(&b).starts_with(super::one::CLASS_PREFIX) { f.w = w; return 0; } }
     1
 }
 struct Tour { log: String, port: u16, a: Adb, w: H, pid: u32, old: H }
@@ -615,7 +614,7 @@ pub fn run(sys: &str, data: &str, file: &str) -> i32 {
         return 2;
     }
     super::console();
-    // the devices that it starts have the claim, one after the other; it only sees to it that nobody else gets it in between
+    // The test devices take the claims for their own directories.
     super::one::let_go();
     // what crashes ends at once, without a question to whoever sits there; the processes that are started get this, too
     unsafe { SetErrorMode(3); }
