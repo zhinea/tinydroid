@@ -47,9 +47,13 @@ For an AppKit window on Intel Macs, build the release binary above, put the Andr
 
     xcrun swiftc -O tools/IntelWindow.swift -o target/release/TinyDroidWindow
     target/release/TinyDroidWindow --test
-    tools/appkit.sh --size 540x960 --no-stats
+    tools/appkit.sh --net --no-stats
 
-The launcher uses `storage/` for app data. It shares pixels with the window through a private 16 MiB mapping and uses a loopback WebSocket for input, audio and frame notifications. Close the window to stop the server. Press Escape to go back, Command-1 for Home and Command-T to rotate. "Open APK" on the home screen asks for a file, and files can be dropped on the window, with one app at most: an app is installed and opens, anything else goes to the Download folder of the device.
+The launcher uses `storage/` for app data. It shares pixels with the window through a private 16 MiB mapping and uses a loopback WebSocket for input, audio and frame notifications. Close the window to stop the server: an app in front gets the time to save. Without `--size` the screen is 720x1600. A second start brings the open window to the front.
+
+The buttons below the picture are Back (Escape or the right mouse button), Home (Command-1), Open APK (Command-O), Network, a menu with the frame rate and the game mode, Rotate (Command-T) and Full screen (Command-F or F11). In full screen they come when the mouse touches the lower edge. Network is remembered, and can be switched only when the launcher got `--net`. F10 or Command-P shows the frame rate, Command-V pastes, and Command-K or Ctrl+Shift+F9 opens the keys of a game. Where nobody writes text, letters and digits are keys that can be held.
+
+ "Open APK" on the home screen asks for a file, and files can be dropped on the window, with one app at most: an app is installed and opens, anything else goes to the Download folder of the device.
 
 Only one viewer is connected at a time, and an open page of `--serve` takes the connection from the window. Close the page, then press Command-R in the window to connect it again.
 
