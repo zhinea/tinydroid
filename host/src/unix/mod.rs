@@ -9,8 +9,16 @@ pub mod link;
 pub mod mem;
 pub mod one;
 pub mod page;
+#[cfg(target_os = "linux")]
+pub mod screen;
 pub mod sock;
+#[cfg(target_os = "linux")]
+mod sound;
 pub mod sys;
+#[cfg(target_os = "linux")]
+mod window;
+#[cfg(target_os = "linux")]
+mod x11;
 pub use both::*;
 use std::os::fd::AsRawFd;
 

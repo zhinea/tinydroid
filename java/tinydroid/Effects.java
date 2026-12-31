@@ -267,6 +267,9 @@ final class Effects {
         if (!p.attrs.containsKey("a_texcoord")) used.add(bind(p, "a_texcoord", two(p.from)));
         for (Map.Entry<String, Attr> a : p.attrs.entrySet()) used.add(bind(p, a.getKey(), a.getValue()));
         GLES20.glDrawArrays(p.mode, 0, p.count);
+        // the picture is in the output texture when this returns, whoever looks at it next and however they look: a recorded
+        // draw that is only carried out when something else is bound was read back blank or as the picture before it
+        GLES20.glFlush();
         for (int at : used) if (at >= 0) GLES20.glDisableVertexAttribArray(at);
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
         return fine("drawing");

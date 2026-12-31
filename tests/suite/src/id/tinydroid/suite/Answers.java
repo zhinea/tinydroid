@@ -146,6 +146,10 @@ class Answers {
             Stays.me = null; s.runOnUiThread(() -> s.startActivityForResult(new Intent(s, Stays.class), 91)); Phonebook.until(s, () -> Stays.me != null && Stays.me.hasWindowFocus());
             s.runOnUiThread(() -> s.finishActivity(90)); Thread.sleep(100); eq(Stays.me.isFinishing(), false);
             s.runOnUiThread(() -> s.finishActivity(91)); Phonebook.until(s, () -> Stays.me.isDestroyed() && s.hasWindowFocus() && Touch.windows().size() == 1);
+            // an activity cleared away from above whoever waits for it answers cancelled, it does not leave him waiting
+            Suite.results.clear(); Stays.me = null; s.runOnUiThread(() -> s.startActivityForResult(new Intent(s, Stays.class), 92)); Phonebook.until(s, () -> Stays.me != null && Stays.me.hasWindowFocus());
+            s.runOnUiThread(() -> s.startActivity(new Intent(s, Suite.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)));
+            eq(Suite.results.poll(5, TimeUnit.SECONDS), "92 0"); Phonebook.until(s, () -> Stays.me.isDestroyed() && s.hasWindowFocus() && Touch.windows().size() == 1);
             s.getSystemService(LauncherApps.class).startAppDetailsActivity(s.getComponentName(), android.os.Process.myUserHandle(), null, null);
             Activity[] a = { null }; Phonebook.until(s, () -> { for (View v : Touch.windows()) { TextView t = v.hasWindowFocus() ? find(v, TextView.class) : null; for (Context c = t == null ? null : t.getContext(); c instanceof ContextWrapper; c = ((ContextWrapper) c).getBaseContext()) if (c instanceof Activity && c != s) a[0] = (Activity) c; } return a[0] != null; });
             s.runOnUiThread(() -> a[0].finish()); Phonebook.until(s, () -> s.hasWindowFocus() && Touch.windows().size() == 1);

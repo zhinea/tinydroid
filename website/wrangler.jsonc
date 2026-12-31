@@ -1,0 +1,10 @@
+// Cloudflare Workers, only as a host for the files in dist: there is no Worker script. The headers are in dist/_headers.
+{
+  "name": "tinydroid-website",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "html_handling": "drop-trailing-slash",
+    "not_found_handling": "404-page"
+  }
+}

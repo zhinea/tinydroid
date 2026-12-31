@@ -934,7 +934,7 @@ pub fn helper(d: &str, owner: H, files: &[String]) -> i32 {
         let c = far("ole32.dll", c"CoInitializeEx");
         if c != 0 { let c: unsafe extern "system" fn(usize, u32) -> i32 = unsafe { std::mem::transmute(c) }; unsafe { c(0, 2 | 4); } }
         let mut b = vec![0u16; 32768];
-        let (filter, head) = (wide(&format!("{} (*.apk, *.xapk, *.apks, *.apkm, *.zip)\0*.apk;*.xapk;*.apks;*.apkm;*.zip\0{}\0*.*\0", tr!("Android apps"), tr!("All files"))), wide(tr!("Open APK")));
+        let (filter, head) = (wide(&format!("{} (*.apk, *.xapk, *.apks, *.apkm, *.apk+, *.zip)\0*.apk;*.xapk;*.apks;*.apkm;*.apk+;*.zip\0{}\0*.*\0", tr!("Android apps"), tr!("All files"))), wide(tr!("Open APK")));
         let mut o: Dialog = unsafe { std::mem::zeroed() };
         o.size = std::mem::size_of::<Dialog>() as u32;
         o.owner = owner;

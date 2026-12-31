@@ -33,7 +33,7 @@ Nothing here has a date.
 | Dark colours by force (`forceDarkAllowed`) | `core/src/fw/view.rs` |
 | "Always" in the question which app opens something | `java/tinydroid/Atm.java` |
 | `window.opener` in a WebView, and input inside frames from other sites | `java/tinydroid/WebPage.java`, `host/src/web.rs` |
-| A window on Linux, instead of a page in the browser | `host/src/unix/` |
+| Input methods (Chinese, Japanese, Korean) in the window on Linux, and pictures of games that go from the graphics card straight into it | `host/src/unix/window.rs` |
 | A system image that is built from the sources of AOSP ([why](building.md#licences)) | `tools/mkimage.py` |
 
 ## Wrong, and not understood yet

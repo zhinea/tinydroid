@@ -57,7 +57,7 @@ final class Gl {
                 // nobody has given this one a size or a filter
                 int[] n = new int[1]; glGenTextures(1, n, 0); int to = n[0]; x.apply(from, 32, 32, to); x.release(); eq(glGetError(), 0);
                 glBindTexture(GL_TEXTURE_2D, to); glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, n, 0); eq(n[0], GL_LINEAR);
-                glBindFramebuffer(GL_FRAMEBUFFER, fbo[0]); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, to, 0); int l = pixel(4, 9), r = pixel(27, 9); glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                glBindFramebuffer(GL_FRAMEBUFFER, fbo[0]); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, to, 0); glFinish(); int l = pixel(4, 9), r = pixel(27, 9); glBindFramebuffer(GL_FRAMEBUFFER, 0);
                 if ((Integer) a[1] != 0) { near(l, (Integer) a[1], 3); near(r, (Integer) a[2], 3); } else if (l >>> 24 < 0x20 || (r >>> 8 & 255) < 0x80) throw new AssertionError("fixed: " + Integer.toHexString(l) + " " + Integer.toHexString(r));
             }
             e.release();

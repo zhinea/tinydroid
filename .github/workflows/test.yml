@@ -25,11 +25,13 @@ jobs:
           - { id: c, groups: suite2 stats away split link services kept-damaged fuzz }
           - { id: d, groups: suite3 kill damaged patch gc }
           - { id: e, groups: kept }
+          - { id: f, groups: window }
           - { arm: true, id: a, groups: lang one suite jit }
           - { arm: true, id: b, groups: adb plain keys tv }
           - { arm: true, id: c, groups: suite2 stats away split link services kept-damaged fuzz }
           - { arm: true, id: d, groups: suite3 kill damaged patch gc }
           - { arm: true, id: e, groups: kept }
+          - { arm: true, id: f, groups: window }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Google has aapt2 and zipalign only for x86-64: on ARM64 the system runs them with qemu, and they need the C library that belongs to them. Its adb is for x86-64 as well
@@ -40,7 +42,7 @@ jobs:
           sudo dpkg --add-architecture amd64
           echo "MORE=qemu-user-static libc6:amd64 libstdc++6:amd64 libgcc-s1:amd64 zlib1g:amd64 libnss3 libatk-bridge2.0-0t64 libcups2t64 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2t64 libpango-1.0-0 libcairo2" >> $GITHUB_ENV
           echo "ADB=/usr/bin/adb" >> $GITHUB_ENV
-      - run: A="sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20"; $A update -q && $A install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip ffmpeg adb $MORE
+      - run: A="sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20"; $A update -q && $A install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip ffmpeg adb xvfb openbox xdotool x11-utils x11-apps $MORE
       # Android's system image out of Google's public package, and the build tools: 700 MB to download, so they are kept
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: android
@@ -122,8 +124,7 @@ jobs:
       # (the tests with an image need tools that are only for Linux to make their apps)
       - run: cargo build --locked --profile quick -p tinydroid
       - run: cargo test --locked --profile quick -p tinydroid-core -p tinydroid
-      - if: matrix.on == 'macos-15-intel'
-        run: xcrun swiftc -O tools/IntelWindow.swift -o target/TinyDroidWindow && target/TinyDroidWindow --test
+      - run: xcrun swiftc -O host/mac/Tinydroid.swift -o target/Tinydroid && target/Tinydroid --test
       - if: github.event_name == 'push' && !cancelled()
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

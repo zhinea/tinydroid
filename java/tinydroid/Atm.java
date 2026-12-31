@@ -447,9 +447,12 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         else if (t != null && single && t.info.name.equals(info.name)) old = t;
         else if ((f & Intent.FLAG_ACTIVITY_CLEAR_TOP) != 0 || info.launchMode >= ActivityInfo.LAUNCH_SINGLE_TASK) for (Act a : stack) if (!a.finishing && a.info.name.equals(info.name)) old = a;
         if (old != null) {
-            for (int k = stack.size() - 1; stack.get(k) != old; k--) { Act a = stack.get(k); if (!a.finishing) { a.finishing = true; if (a != resumed) destroy(a); } }
-            if (!single && info.launchMode == ActivityInfo.LAUNCH_MULTIPLE && (f & Intent.FLAG_ACTIVITY_SINGLE_TOP) == 0) { old.finishing = true; if (old != resumed) destroy(old); }
-            else {
+            java.util.List<Act> cleared = new ArrayList<>();
+            for (int k = stack.size() - 1; stack.get(k) != old; k--) { Act a = stack.get(k); if (!a.finishing) { a.finishing = true; cleared.add(a); } }
+            boolean replace = !single && info.launchMode == ActivityInfo.LAUNCH_MULTIPLE && (f & Intent.FLAG_ACTIVITY_SINGLE_TOP) == 0;
+            if (replace) { old.finishing = true; cleared.add(old); }
+            for (Act a : cleared) { settle(a); if (a != resumed) destroy(a); }
+            if (!replace) {
                 ClientTransaction x = tx(old);
                 x.addCallback(NewIntentItem.obtain(Collections.singletonList(new ReferrerIntent(i, info.packageName)), old == resumed));
                 old.intent = i;
@@ -654,11 +657,15 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         Sys.host("open " + Boot.file);
         return true;
     }
+    /** Whoever waits for an activity that is cleared away hears that it was cancelled, unless he is going away himself. */
+    private void settle(Act a) { if (a.to != null && !a.to.finishing) result(a.to, a.req, 0, null, a.who); a.to = null; }
     /** Ends this activity and those right below it that belong together; what it has just started stays. */
     public synchronized boolean finishActivityAffinity(IBinder t) {
         Act c = of(t);
         if (c == null) return false;
-        for (int k = stack.indexOf(c); k >= 0; k--) { Act a = stack.get(k); if (!java.util.Objects.equals(a.info.taskAffinity, c.info.taskAffinity)) break; if (!a.finishing) { a.finishing = true; if (a != resumed && a != pausing) destroy(a); } }
+        java.util.List<Act> cleared = new ArrayList<>();
+        for (int k = stack.indexOf(c); k >= 0; k--) { Act a = stack.get(k); if (!java.util.Objects.equals(a.info.taskAffinity, c.info.taskAffinity)) break; if (!a.finishing) { a.finishing = true; cleared.add(a); } }
+        for (Act a : cleared) { settle(a); if (a != resumed && a != pausing) destroy(a); }
         next();
         return true;
     }

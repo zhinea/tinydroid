@@ -1533,7 +1533,8 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
             // a collector that stops the world sends them all the time
             static SAID: [std::sync::atomic::AtomicU8; 65] = [const { std::sync::atomic::AtomicU8::new(0) }; 65];
             let much = SAID.get(sig as usize).map_or(false, |s| s.fetch_update(std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed, |v| (v < 3).then_some(v + 1)).is_err());
-            vm.log(if much { 3 } else { 5 }, "native", &format!("signal {sig} to {who}, handler {:x?}", h.map(|h| h[0])));
+            // (and the profiler that is in every debug build of Dart sends SIGPROF: `flutter run` shows each line, and those of the app would drown)
+            if !much || sig != 27 { vm.log(if much { 3 } else { 5 }, "native", &format!("signal {sig} to {who}, handler {:x?}", h.map(|h| h[0]))); }
             let to = if nr == 129 { super::signal::any(vm, c.tid, sig as u32) } else if who == super::child::me(vm) as u64 { vm.main_tid } else { who as u32 };
             if sig < 65 && super::signal::send(vm, c.tid, to, sig as u32) { ok!(0) }
             // (abort of a program that is alone says more, below)

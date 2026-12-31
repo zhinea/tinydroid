@@ -10,7 +10,6 @@ impl Frame {
         let len = meta.len() as usize;
         let ptr = unsafe { libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED, file.as_raw_fd(), 0) };
         if ptr == libc::MAP_FAILED { return None; }
-        eprintln!("AppKit: shared framebuffer ready");
         Some(Self { ptr: ptr.cast(), len })
     }
     pub fn write(&mut self, (w,h): (i32,i32), part: &IRect, px: &[u8], stride: usize) -> bool {

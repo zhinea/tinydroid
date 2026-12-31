@@ -118,6 +118,8 @@ impl Config {
     fn letters(&self) -> [u8; 4] {
         if self.script[0] != 0 { return self.script; }
         *match (&self.lang, &self.country) {
+            // the made-up languages with which developers test their apps ("[Ñéŵ çĥåţ one two]"): Android gives them letters of their own, so that nobody gets them who has not asked
+            (b"en", b"XA") => b"~~~A", (b"ar", b"XB") => b"~~~B",
             (_, b"PK") if &self.lang == b"pa" => b"Arab", (b"zh", b"TW" | b"HK" | b"MO") => b"Hant", (b"zh", _) => b"Hans", (b"ja", _) => b"Jpan", (b"ko", _) => b"Kore",
             (b"ar" | b"fa" | b"ur" | b"ps" | b"sd" | b"ug", _) => b"Arab", (b"ru" | b"uk" | b"bg" | b"sr" | b"mk" | b"be" | b"kk" | b"ky" | b"mn" | b"tg" | b"tt", _) => b"Cyrl",
             (b"he" | b"iw" | b"yi" | b"ji", _) => b"Hebr", (b"el", _) => b"Grek", (b"hi" | b"mr" | b"ne" | b"sa", _) => b"Deva", (b"bn" | b"as", _) => b"Beng", (b"ta", _) => b"Taml", (b"te", _) => b"Telu",
@@ -607,6 +609,7 @@ mod tests {
             (c(b"en", no, b"Shaw"), c(b"en", b"US", any), false), (c(b"en", no, any), c(b"en", b"US", b"Shaw"), false), (c(b"en", no, any), c(b"en", b"US", b"Latn"), true),
             (c(b"sr", no, b"Latn"), c(b"sr", b"RS", any), false), (c(b"sr", no, b"Cyrl"), c(b"sr", b"RS", any), true), (c(b"zh", no, b"Hant"), c(b"zh", b"TW", any), true),
             (c(b"zh", no, b"Hans"), c(b"zh", b"TW", any), false), (c(no, no, any), c(b"zh", b"TW", any), true), (c(b"en", no, any), c(b"en", b"US", any), true),
+            (c(b"en", b"XA", any), c(b"en", b"ID", any), false), (c(b"en", b"XA", any), c(b"en", b"XA", any), true), (c(b"ar", b"XB", any), c(b"ar", b"EG", any), false),
         ] { assert_eq!(have.matches(&want), ok, "{have:?} for {want:?}"); }
     }
     #[test]

@@ -31,7 +31,7 @@ It is experimental. Most of the open-source apps we tried work, some do not: see
 
 ## Get it
 
-Tinydroid is free for personal use. Business use needs a [paid license](#license).
+Tinydroid is free for personal use and for developers who work alone, also for apps that they sell. Companies need a [paid license](#license).
 
 **Windows** (64-bit, Windows 10 1803 or newer): download the ZIP from [Releases](https://github.com/zhinea/tinydroid/releases), unpack it, run `tinydroid-v<version>.exe` and drag an APK into the window. The program is not signed, so Windows may warn that the publisher is unknown, and Windows Defender may flag the download. [Why, and how to check](docs/usage.md#a-virus-warning).
 
@@ -39,9 +39,9 @@ Tinydroid is free for personal use. Business use needs a [paid license](#license
 
     ./tinydroid --serve 8080 --net
 
-and open http://localhost:8080.
+and open http://localhost:8080. Versions after 0.11.5 also have a window: run `./tinydroid` and drag an APK into it. [More about it](docs/usage.md#linux)
 
-**macOS** (Apple silicon and Intel): there is no package, [build it](docs/building.md#on-macos). Use the browser or, on Intel Macs, the optional AppKit window.
+**macOS** (Apple silicon and Intel): there is no package, [build it](docs/building.md#on-macos). The result is an app with a window: drag an APK into it. [More about it](docs/usage.md#macos)
 
 **Browser**: the same runtime as WebAssembly, slower, without a JIT. See [building.md](docs/building.md).
 
@@ -94,9 +94,20 @@ A report about an app that fails, or a repair, helps just as much.
 
 ## License
 
-Tinydroid is free for personal and other noncommercial use, under the [PolyForm Noncommercial License 1.0.0](LICENSE).
+Tinydroid is under the [PolyForm Noncommercial License 1.0.0](LICENSE), with one more permission for developers who work alone.
 
-**Business use needs a paid license.** Write to [fadla@biome.id](mailto:fadla@biome.id).
+**Free:**
+
+- Personal and other noncommercial use.
+- Individual developers who work alone may use Tinydroid to develop and test their own apps, also if those apps cost money or earn some. The license itself does not say this, so it is given here and in [NOTICE](NOTICE) in addition.
+- Charities, schools, universities, public research and the other organizations that the [license](LICENSE) names under "Noncommercial Organizations".
+
+**A paid license is needed** if
+
+- a company uses Tinydroid, whether the app that it works on is free or paid, or
+- Tinydroid becomes a part or a feature of another product.
+
+For a paid license, or if you are not sure what holds for you, write to [fadla@biome.id](mailto:fadla@biome.id).
 
 Android's system files and some libraries belong to others and have their own licenses, listed in [NOTICE](NOTICE).
 

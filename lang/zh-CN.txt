@@ -225,13 +225,13 @@ Send statistics
 发送统计信息
 
 Once a day: how well Tinydroid ran, which apps crashed, and what kind of computer it runs on.
-每天发送一次，包括运行是否流畅、哪些应用发生了崩溃，以及电脑的类型。
+每天发送一次统计报告，内容包括 Tinydroid 的运行情况、哪些应用发生了崩溃，以及从此电脑收集的操作系统和硬件信息。
 
 Tinydroid sends statistics
 Tinydroid 会发送统计信息
 
 Once a day Tinydroid reports how well it ran, which apps crashed, and what kind of computer it runs on. This helps us fix problems.
-Tinydroid 每天发送一次报告，包括运行是否流畅、哪些应用发生了崩溃，以及电脑的类型。这有助于我们修复问题。
+Tinydroid 每天发送一次报告，内容包括自身的运行情况、哪些应用崩溃了，以及从此电脑收集的操作系统和硬件信息。这有助于我们修复问题。
 
 What is sent, and how to turn it off
 发送哪些内容，以及如何关闭
@@ -860,6 +860,9 @@ The graphics card isn't used this time, because Tinydroid stopped unexpectedly l
 {0} has stopped: {1}.
 {0} 已停止运行：{1}。
 
+{0} can't run here: it is protected by Google Play, and that protection does not work in Tinydroid.
+{0} 无法在此运行：它受 Google Play 保护，而该保护机制在 Tinydroid 中无法工作。
+
 # (such a why)
 it closed itself (code {0})
 应用自行退出（代码 {0}）
@@ -1115,7 +1118,7 @@ Press the key that is to do something here.
 请按下要在此处使用的按键。
 
 Press a key, or click a circle to delete it.
-按下一个按键，或点击圆圈将其删除。
+请按一个键，或点击圆圈将其删除。
 
 {0}: click the place that it touches, or drag for a swipe.
 {0}：点击要触摸的位置，或拖动来设置滑动。
@@ -1130,13 +1133,13 @@ Another key
 其他按键
 
 Press the key that is to be another one.
-请按下要充当其他按键的按键。
+请按下你实际要用的键。
 
 {0}: press the key that the app gets instead.
-{0}：请按下应用实际收到的按键。
+{0}：请按下要发送给应用的键。
 
 {0} is used already. Replace it?
-{0} 已被使用。要替换吗？
+{0} 已被占用。要替换吗？
 
 Space
 空格

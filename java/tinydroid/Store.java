@@ -76,7 +76,7 @@ public final class Store {
             case "tar": return "application/x-tar";
             case "7z": return "application/x-7z-compressed";
             case "rar": return "application/rar";
-            case "apk": case "xapk": case "apks": case "apkm": return "application/vnd.android.package-archive";
+            case "apk": case "xapk": case "apks": case "apkm": case "apk+": return "application/vnd.android.package-archive";
             case "doc": return "application/msword";
             case "docx": return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
             case "xls": return "application/vnd.ms-excel";

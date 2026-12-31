@@ -43,13 +43,12 @@ On Apple silicon and Intel Macs, Rust and the command line tools of Xcode are en
 
 For optional GPU rendering, set `TINYDROID_ANGLE_DIR` to the absolute directory containing the matching macOS builds of `libEGL.dylib` and `libGLESv2.dylib` from ANGLE. Use libraries you trust. Add `--gl gpu` to request OpenGL ES through Metal. Without the libraries the CPU draws the picture.
 
-For an AppKit window on Intel Macs, build the release binary above, put the Android image in `image/` at the repository root, and run these commands from that root with port 8080 free.
+For an app with a window of its own, on both kinds of Macs:
 
-    xcrun swiftc -O tools/IntelWindow.swift -o target/release/TinyDroidWindow
-    target/release/TinyDroidWindow --test
-    tools/appkit.sh --size 540x960 --no-stats
+    tools/app.sh image                        # target/Tinydroid.app, with the folder image in it
+    open target/Tinydroid.app
 
-The launcher uses `storage/` for app data. It shares pixels with the window through a private 16 MiB mapping and uses a loopback WebSocket for input, audio and frame notifications. Close the window to stop the server. Press Escape to go back, Command-1 for Home and Command-T to rotate.
+It is not signed with a certificate of Apple, so [other Macs ask](usage.md#macos) before they open it. `tools/dist-mac.sh` makes a [package](#packages) of it. Without a folder `image` the script builds the app without one, and the app looks for it in `~/Library/Application Support/Tinydroid/image`. [usage.md](usage.md#macos) says how to use the app, and [architecture.md](architecture.md#macos) how it works. Its texts are in English only.
 
 Only one viewer is connected at a time, and an open page of `--serve` takes the connection from the window. Close the page, then press Command-R in the window to connect it again.
 
@@ -63,6 +62,8 @@ What is different there, and why, is in [architecture.md](architecture.md#macos)
 | `java/`, `apps/home/` | `tools/dev/java.sh`, which puts the result into `image/` |
 | `tests/<app>/` | nothing, the scripts build their apps with `tests/apk.sh` |
 | `tools/mkimage.py` | the image: by hand as [below](#the-system-image), or delete `image/` and run `tools/dev/setup.sh`, which fetches the package again; then `tools/dev/java.sh` |
+
+The `Makefile` has short names for these commands and those of [testing.md](testing.md): `make` lists them.
 
 The profile `quick` is for work: a few per cent slower than a release, and much faster to build.
 
@@ -107,8 +108,9 @@ Behind the address of the page, `?level=2` puts every message into its log, and 
 
     tools/dist.sh image tinydroid-linux-x86_64.tar.xz
     tools/dist-win.sh image tinydroid-windows-x86_64.zip
+    tools/dist-mac.sh image tinydroid-macos-arm64.dmg      # on a Mac, for its own kind of processor
 
-Both need `tools/dev/java.sh` before. They build the program without the test switches, start a development build once to make the index of all classes, and pack the program with the image, `LICENSE` and `NOTICE`. Beside the package they put `openjdk-classes-src.tar.gz`, the source code of the classes in the image that come from OpenJDK (`tools/licences.sh`). The GPL wants it offered at the same place, so it has to go wherever the package goes. A program from these scripts also has the Java part in it, so that it can repair the `image/` of another version when somebody updates by copying only the program (`host/src/own.rs`).
+All need `tools/dev/java.sh` before. They build the program without the test switches, start a development build once to make the index of all classes, and pack the program with the image, `LICENSE` and `NOTICE`. Beside the package the first two put `openjdk-classes-src.tar.gz`, the source code of the classes in the image that come from OpenJDK (`tools/licences.sh`). The GPL wants it offered at the same place, so it has to go wherever the package goes. A program from these scripts also has the Java part in it, so that it can repair the `image/` of another version when somebody updates by copying only the program (`host/src/own.rs`).
 
 Before you give a package to others, read the next section, [NOTICE](../NOTICE) and the [license](../LICENSE), which does not allow business use.
 

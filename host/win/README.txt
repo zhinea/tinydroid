@@ -7,7 +7,7 @@ Getting started
 1. Unpack the whole ZIP into one folder. Do not run it from inside the ZIP.
 2. Start tinydroid.exe. If Windows shows "Windows protected your PC", choose
    "More info", then "Run anyway": the program is not signed.
-3. Drag an app into the window: .apk, .xapk, .apks, .apkm, or a .zip with
+3. Drag an app into the window: .apk, .xapk, .apks, .apkm, .apk+, or a .zip with
    APKs. Native libraries in it have to be for arm64-v8a.
 F-Droid (https://f-droid.org) is a store for open-source apps that works here.
 Google Play is not included.
@@ -48,7 +48,7 @@ If something goes wrong
 
 All options: tinydroid.exe --help
 More: https://github.com/zhinea/tinydroid
-Free for personal use. Business use needs a paid license: fadla@biome.id
+Free for personal use and for developers who work alone. Use by a company needs a paid license: fadla@biome.id
 Licences: LICENSE.txt, NOTICE.txt and image\NOTICE.txt
 
 Android is a trademark of Google LLC. Tinydroid is an independent project and
@@ -66,7 +66,7 @@ Memulai
 2. Jalankan tinydroid.exe. Kalau Windows menampilkan "Windows melindungi PC
    Anda", pilih "Info selengkapnya", lalu "Tetap jalankan": program ini tidak
    ditandatangani.
-3. Seret aplikasi ke jendela: .apk, .xapk, .apks, .apkm, atau .zip berisi APK.
+3. Seret aplikasi ke jendela: .apk, .xapk, .apks, .apkm, .apk+, atau .zip berisi APK.
    Pustaka native di dalamnya harus untuk arm64-v8a.
 F-Droid (https://f-droid.org) adalah toko aplikasi sumber terbuka yang bisa
 dipakai di sini. Google Play tidak disertakan.

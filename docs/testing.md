@@ -41,6 +41,7 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 | `tests/stats.sh target/quick/tinydroid image` | statistics: the home screen says once that they are sent, nothing is written down or goes out before that or when they are off, then once a day, and only what [privacy.md](privacy.md) says; what is told about crashes of all kinds, and that apps cannot read it; with the Windows program under Wine if it is there |
 | `tests/away.sh target/quick/tinydroid image` | apps that go away, come back, or crash |
 | `tests/keys.sh target/quick/tinydroid image` | keys that stand for fingers and for other keys, also those of the pages in a browser, and of the Windows program under Wine if it is there |
+| `tests/window.sh target/quick/tinydroid image` | the window on Linux, on a display that nobody sees: mouse, keyboard, full screen, another app, closing it, and how much memory it takes (needs `xvfb openbox xdotool x11-utils x11-apps`) |
 | `tests/tv.sh target/quick/tinydroid image` | a device that was started as a television, as an app with a page for it sees it |
 | `tests/restart.sh target/quick/tinydroid image` | an app that ends its process and starts itself again |
 | `P=quick tests/kill.sh 5` | what is on the disk after the process was killed |

@@ -311,7 +311,7 @@ A game may use as much memory, as many cores and as many frames as it wants. `Pr
 
 ### Packages
 
-There is no database of packages: `Pm.java` reads manifests straight from the APKs, with the framework's own `PackageParser`. An app that consists of several APKs is a folder `/data/app/<package>` with `base.apk` and `split_*.apk`. `Bundles.java` unpacks archives (.xapk, .apks, .apkm, .zip), chooses the parts that are needed, and puts OBB files into `Android/obb/<package>`.
+There is no database of packages: `Pm.java` reads manifests straight from the APKs, with the framework's own `PackageParser`. An app that consists of several APKs is a folder `/data/app/<package>` with `base.apk` and `split_*.apk`. `Bundles.java` unpacks archives (.xapk, .apks, .apkm, .apk+, .zip), chooses the parts that are needed, and puts OBB files into `Android/obb/<package>`.
 
 `Installer.java` serves `PackageInstaller` sessions. What an app hands in is checked (complete, signature, processor, version), then `Install.java` asks the user. An app hears the truth about who has installed it.
 
@@ -397,6 +397,7 @@ The system image is one pack of blocks of 32 KiB that are compressed separately 
 
 ## When something breaks
 
+- The window on Linux (`host/src/unix/window.rs`) speaks the protocol of X11 over its socket (`x11.rs`), because a library for windows would take more memory than the home screen. The page in the browser and the window have the same interface to the device (`Front` in `serve.rs`). When another app comes, the process replaces itself; the socket and the number of the window go along, so the window stays. The picture lies in memory that the X server reads, too, and its pages go back a second after the last one. Another size than that of the device is made by the server (RENDER).
 - On Windows the app comes back by itself (`remember`, `rise` in `host/src/win/window.rs`). The broken process writes its record, starts the next one and ends. All of that happens without the heap and without locks, because those may be what is broken. An app that did not even run for half a minute goes back to the home screen.
 - If the main loop does not go round for 2 seconds, the place is written to the log; after 10 seconds the user is asked (`watch` in `host/src/win/mod.rs`).
 - If the main thread of an app does not take a touch for 10 seconds, Tinydroid offers to open the app again, as Android does (`Machine::listens`).
@@ -423,4 +424,5 @@ The program for Macs has the same core and both translators. These things are di
 - **The lowest 4 GB of addresses belong to nobody.** Programs that are linked for a fixed address there, such as some that Go makes, do not start.
 - **The claim of the device** is a lock on `/dev/null` (`one.rs`), because there is no `/dev/full`.
 - **Files.** The usual file system of macOS takes `a` and `A` for the same name. An app that has both in one folder finds one of them.
+- **The window** is a program of its own in Swift (`host/mac/Tinydroid.swift`), which starts the device and talks to it through the web socket of `--serve`, on a port that is free. The pixels go through 16 MiB of memory that both have (`frame.rs`). The device ends when the window has gone, however that came about.
 - The optional ANGLE libraries provide OpenGL ES through Metal. Otherwise the core draws everything. The browser receives no addresses from the app.

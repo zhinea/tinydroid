@@ -33,7 +33,7 @@ cp -a $I $S/image; cp $D/image/system/framework/*.dex $S/image/system/framework/
 target/quick/tinydroid --sys $S/image --data $S/storage --no-adb --script "wait 12000" > /dev/null 2>&1
 for x in classes facts; do rm -f $D/image/system/framework/$x-*.idx; cp $(ls -S $S/storage/data/cache/$x-*.idx | head -1) $D/image/system/framework/; done
 mkdir -p $D/image/system/etc/apps; cp $S/storage/data/system/apps/system-app-home.apk.{txt,png} $D/image/system/etc/apps/ 2>/dev/null || true
-mkdir -p $D/storage/data/app; echo "Apps that are put here are installed: .apk, .xapk, .apks and .apkm." | sed 's/$/\r/' > $D/storage/data/app/readme.txt
+mkdir -p $D/storage/data/app; echo "Apps that are put here are installed: .apk, .xapk, .apks, .apkm and .apk+." | sed 's/$/\r/' > $D/storage/data/app/readme.txt
 rm -f $O; (cd $T && python3 - $O <<'P'
 import os, sys, zipfile
 z = zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED, compresslevel=9)

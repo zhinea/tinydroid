@@ -16,6 +16,7 @@ O = "main.1.id.tinydroid.split.obb"
 make(f"{t}/a.xapk", lambda n: n if n != "base.apk" else "id.tinydroid.split.apk", zipfile.ZIP_STORED, obb="Android/obb/id.tinydroid.split/" + O)
 make(f"{t}/b.apks", lambda n: "splits/" + (n[7:].join(["base-", ""]) if n.startswith("config.") else n.replace(".apk", "-master.apk")), zipfile.ZIP_DEFLATED, obb=O)
 make(f"{t}/c.apkm", lambda n: n if n == "base.apk" else "split_" + n, zipfile.ZIP_DEFLATED, obb=O)
+make(f"{t}/g.apk+", lambda n: n if n == "base.apk" else "split_" + n, zipfile.ZIP_DEFLATED, obb=O)
 # everything behind the first 4 GB; the hole before it takes no room on the disk
 with open(f"{t}/d.zip", "wb") as f: f.truncate(4400 << 20)
 make(f"{t}/d.zip", lambda n: "Split/" + n, zipfile.ZIP_STORED, "a", obb=O)
@@ -26,7 +27,7 @@ mkdir $T/folder; for a in base feature assetpack config.xhdpi config.in config.a
 is() { if [ "$2" = "$3" ]; then N=$((N + 1)); else E=$((E + 1)); echo "FAILED: $1: $2"; fi; }
 run() { timeout 60 $M "$@" --sys $S --locale id-ID --log 4 > $T/log 2>&1; }
 good() { is "$1" "$(grep -c 'Split: .*: ok' $T/log) $(grep -a 'Split: .*FAILED\|Crash\|toast' $T/log | cut -c1-200)" "40 "; }
-for a in a.xapk b.apks c.apkm folder d.zip; do rm -rf $T/data; run $T/$a --data $T/data --script "until Split 15000; wait 600"; good $a; done
+for a in a.xapk b.apks c.apkm g.apk+ folder d.zip; do rm -rf $T/data; run $T/$a --data $T/data --script "until Split 15000; wait 600"; good $a; done
 run --data $T/data --open /data/app/id.tinydroid.split --script "until Split 15000; wait 600"; good "again, from the storage"
 is "nothing is left over" "$(ls -A $T/data/data/app)" id.tinydroid.split
 # an archive that lies among the apps is installed and goes

@@ -860,6 +860,9 @@ Kartu grafis tidak dipakai kali ini, karena terakhir kali Tinydroid berhenti di 
 {0} has stopped: {1}.
 {0} telah berhenti: {1}.
 
+{0} can't run here: it is protected by Google Play, and that protection does not work in Tinydroid.
+{0} tidak bisa berjalan di sini: aplikasi ini dilindungi Google Play, dan perlindungan itu tidak berfungsi di Tinydroid.
+
 # (such a why)
 it closed itself (code {0})
 menutup dirinya sendiri (kode {0})

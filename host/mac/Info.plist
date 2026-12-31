@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+	<key>CFBundleIdentifier</key><string>id.tinydroid.mac</string>
+	<key>CFBundleName</key><string>Tinydroid</string>
+	<key>CFBundleExecutable</key><string>Tinydroid</string>
+	<key>CFBundleIconFile</key><string>Tinydroid</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+	<key>CFBundleShortVersionString</key><string>VERSION</string>
+	<key>CFBundleVersion</key><string>VERSION</string>
+	<key>LSMinimumSystemVersion</key><string>12.0</string>
+	<key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
+	<key>LSMultipleInstancesProhibited</key><true/>
+	<key>NSHighResolutionCapable</key><true/>
+	<key>NSPrincipalClass</key><string>NSApplication</string>
+	<key>CFBundleDocumentTypes</key><array><dict>
+		<key>CFBundleTypeName</key><string>Android app</string>
+		<key>CFBundleTypeRole</key><string>Viewer</string>
+		<key>LSHandlerRank</key><string>Alternate</string>
+		<key>LSItemContentTypes</key><array><string>com.android.package-archive</string><string>id.tinydroid.package-set</string></array>
+	</dict></array>
+	<key>UTImportedTypeDeclarations</key><array>
+		<dict>
+			<key>UTTypeIdentifier</key><string>com.android.package-archive</string>
+			<key>UTTypeDescription</key><string>Android app</string>
+			<key>UTTypeConformsTo</key><array><string>public.data</string></array>
+			<key>UTTypeTagSpecification</key><dict>
+				<key>public.filename-extension</key><array><string>apk</string></array>
+				<key>public.mime-type</key><string>application/vnd.android.package-archive</string>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>id.tinydroid.package-set</string>
+			<key>UTTypeDescription</key><string>Android app in several parts</string>
+			<key>UTTypeConformsTo</key><array><string>public.data</string></array>
+			<key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>xapk</string><string>apks</string><string>apkm</string><string>apk+</string></array></dict>
+		</dict>
+	</array>
+</dict></plist>

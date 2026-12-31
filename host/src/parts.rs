@@ -1,11 +1,11 @@
-//! Apps that come in several pieces: archives (.xapk, .apks, .apkm, .zip) and folders with base.apk and split_*.apk.
+//! Apps that come in several pieces: archives (.xapk, .apks, .apkm, .apk+, .zip) and folders with base.apk and split_*.apk.
 //! What is in them is the business of java/tinydroid/Bundles.java; here it is only about recognising them.
 use std::io::{Read, Seek, SeekFrom};
 
 /// Is this an archive with an app in it?
 pub fn archive(p: &std::path::Path) -> bool {
     let e = p.extension().map_or(String::new(), |x| x.to_string_lossy().to_lowercase());
-    match e.as_str() { "xapk" | "apks" | "apkm" => !p.is_dir(), "zip" => zipped(p).unwrap_or(false), _ => false }
+    match e.as_str() { "xapk" | "apks" | "apkm" | "apk+" => !p.is_dir(), "zip" => zipped(p).unwrap_or(false), _ => false }
 }
 /// Does the list of what is in a .zip name an APK, and is it none itself?
 fn zipped(p: &std::path::Path) -> Option<bool> {
@@ -44,4 +44,19 @@ pub fn lend(host: &str, first: &str) -> Vec<(String, String)> {
         return v;
     }
     vec![(format!("/data/app/{first}.{}", if archive(p) { ext.as_str() } else { "apk" }), host.to_string())]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn archives_keep_their_ending() {
+        for e in ["xapk", "apks", "apkm", "apk+", "APK+"] {
+            let p = format!("/nowhere/Some app 1.0.{e}");
+            assert!(archive(std::path::Path::new(&p)), "{e}");
+            assert_eq!(lend(&p, "app"), [(format!("/data/app/app.{}", e.to_lowercase()), p.clone())]);
+        }
+        assert!(!archive(std::path::Path::new("/nowhere/app.apk")));
+        assert_eq!(lend("/nowhere/app.apk", "app")[0].0, "/data/app/app.apk");
+    }
 }

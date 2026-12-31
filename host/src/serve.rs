@@ -20,19 +20,47 @@ pub unsafe fn back<T: FromRawFd>(s: &str) -> Option<T> { Some(T::from_raw_fd(s.p
 #[cfg(windows)]
 pub unsafe fn back<T: FromRawSocket>(s: &str) -> Option<T> { Some(T::from_raw_socket(crate::os::sock::adopt(s.parse().ok()?) as _)) }
 
+/// Where the screen of the device is and somebody who uses it: a page in a browser (here), or a window (unix/screen.rs)
+pub trait Front {
+    /// What the next process needs to go on with it
+    fn keep(&mut self) -> Option<String>;
+    /// Sleep until something happens there or on a socket, at most `ns`.
+    fn sleep(&self, ns: u64, more: Vec<(Sock, bool)>);
+    fn tell(&mut self, s: &str);
+    /// Does somebody want to hear it?
+    fn listening(&self) -> bool;
+    /// 48 kHz stereo
+    fn hear(&mut self, pcm: &[i16]);
+    /// Input in, pixels out.
+    fn pump(&mut self, m: &mut Machine);
+    /// An app that somebody has brought
+    fn opened(&mut self) -> Option<String>;
+    fn ready(&self) -> bool;
+    fn turned(&mut self, w: i32, h: i32);
+    /// Lines of the part `all` of the picture; `more`: another part follows
+    fn show(&mut self, all: &IRect, part: &IRect, px: &[u8], stride: usize, more: bool);
+    fn title(&mut self, _t: &str) {}
+    /// Ask somebody for a file. False: there is no way to
+    fn pick(&mut self) -> bool { false }
+    /// Has somebody closed it?
+    fn closing(&mut self) -> bool { false }
+    /// It is not there any more, and will not come back.
+    fn gone(&self) -> bool { false }
+}
 /// `data`: the storage folder, for files that are dropped on the page. `open`: an app that came that way.
-pub struct Serve { l: TcpListener, c: Option<Client>, pub data: String, pub open: Option<String> }
+pub struct Serve { l: TcpListener, c: Option<Client>, pub data: String, pub open: Option<String>, pub size: (i32, i32), /* the window of the Mac app has gone, and the device goes with it */ close: bool }
 /// A file on its way in: what is there so far, where it goes, and how many bytes are missing
 struct Gift { f: std::fs::File, part: String, dir: String, name: String, left: u64 }
 /// `busy`: so many parts of the picture are on their way to the window; `new`: it has not got any yet; `held`: the keys that are down there;
-/// `long`: what has come of a message that is in pieces
-struct Client { #[cfg(target_os = "macos")] frame: Option<crate::os::frame::Frame>, literal: bool, long: (u8, Vec<u8>), gift: Option<Gift>, s: TcpStream, up: bool, sound: bool, inp: Vec<u8>, out: Vec<u8>, busy: u32, new: bool, held: Vec<i32> }
+/// `long`: what has come of a message that is in pieces; `app`: it is the window of the Mac app (host/mac), which has started this device
+struct Client { #[cfg(target_os = "macos")] frame: Option<crate::os::frame::Frame>, literal: bool, app: bool, long: (u8, Vec<u8>), gift: Option<Gift>, s: TcpStream, up: bool, sound: bool, inp: Vec<u8>, out: Vec<u8>, busy: u32, new: bool, held: Vec<i32> }
 /// So long can a message from the page be. Files come in pieces of 32 KiB, so this is for texts.
 const MOST: usize = 16 << 20;
 fn sha1(d: &[u8]) -> Vec<u8> { let mut h = tinydroid_core::crypto::Hash::new(tinydroid_core::crypto::SHA1); h.update(d); h.finish() }
 fn b64(d: &[u8]) -> String { let a = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; d.chunks(3).map(|c| { let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32; (0..4).map(|i| if i <= c.len() { a[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' }).collect::<String>() }).collect() }
 impl Client {
-    fn new(s: TcpStream, up: bool) -> Client { let _ = s.set_nonblocking(true); let _ = s.set_nodelay(true); Client { #[cfg(target_os = "macos")] frame: None, literal: std::env::var_os("TINYDROID_LITERAL_ROWS").is_some(), long: (0, vec![]), gift: None, s, up, sound: false, inp: vec![], out: vec![], busy: 0, new: true, held: vec![] } }
+    fn new(s: TcpStream, up: bool) -> Client { let _ = s.set_nonblocking(true); let _ = s.set_nodelay(true); Client { #[cfg(target_os = "macos")] frame: None, literal: std::env::var_os("TINYDROID_LITERAL_ROWS").is_some(), app: false, long: (0, vec![]), gift: None, s, up, sound: false, inp: vec![], out: vec![], busy: 0, new: true, held: vec![] } }
+    fn app(&mut self) { self.app = true; #[cfg(target_os = "macos")] { self.frame = crate::os::frame::Frame::open(); } }
     fn send(&mut self, op: u8, d: &[u8]) { self.piece(op, d, true) }
     /// A message can come in pieces: the first one says what it is, the others are 0.
     fn piece(&mut self, op: u8, d: &[u8], last: bool) {
@@ -61,8 +89,7 @@ impl Client {
         if local && q.starts_with("GET /ws ") && get("Origin") == format!("http://{host}") {
             let k = b64(&sha1(format!("{}258EAFA5-E914-47DA-95CA-C5AB0DC85B11", get("Sec-WebSocket-Key")).as_bytes()));
             self.out.extend(format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {k}\r\n\r\n").bytes());
-            #[cfg(target_os = "macos")]
-            if get("X-TinyDroid-Frame") == "1" { self.frame = crate::os::frame::Frame::open(); }
+            if get("X-Tinydroid-App") == "1" { self.app(); }
             self.up = true;
         } else {
             let (st, b) = if local && q.starts_with("GET / ") { ("200 OK", lang::page(include_str!("serve.html"))) } else { ("404 Not Found", String::new()) };
@@ -98,7 +125,7 @@ impl Gift {
         let n: String = name.chars().map(|c| if c < ' ' || "/\\:*?\"<>|".contains(c) { '_' } else { c }).collect();
         let n = n.trim().trim_start_matches('.').to_string();
         if n.is_empty() { return None; }
-        let dir = format!("{data}/{}", if [".apk", ".xapk", ".apks", ".apkm"].iter().any(|x| n.to_lowercase().ends_with(x)) { "data/app" } else { "storage/emulated/0/Download" });
+        let dir = format!("{data}/{}", if [".apk", ".xapk", ".apks", ".apkm", ".apk+"].iter().any(|x| n.to_lowercase().ends_with(x)) { "data/app" } else { "storage/emulated/0/Download" });
         let _ = std::fs::create_dir_all(&dir);
         let part = format!("{dir}/.{n}.part");
         Some(Gift { f: std::fs::File::create(&part).ok()?, part, dir, name: n, left: size })
@@ -116,29 +143,46 @@ impl Gift {
         Some((n, app))
     }
 }
+/// Copy a file of this computer into the device: its name there, and whether it is an app
+#[cfg(target_os = "linux")]
+pub fn take(data: &str, path: &str) -> Option<(String, bool)> {
+    let mut f = std::fs::File::open(path).ok().filter(|f| f.metadata().is_ok_and(|m| m.is_file()))?;
+    let mut g = Gift::new(data, 0, std::path::Path::new(path).file_name()?.to_str()?)?;
+    if std::io::copy(&mut f, &mut g.f).is_err() { g.left = 1; }
+    g.done()
+}
 impl Serve {
-    pub fn new(port: u16) -> Result<Serve, String> { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("port {port}: {e}"))?; let _ = l.set_nonblocking(true); Ok(Serve { l, c: None, data: String::new(), open: None }) }
+    pub fn new(port: u16) -> Result<Serve, String> { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("port {port}: {e}"))?; let _ = l.set_nonblocking(true); Ok(Serve { l, c: None, data: String::new(), open: None, size: (0, 0), close: false }) }
+    /// Where it listens: with port 0 the system has chosen one that is free
+    pub fn port(&self) -> u16 { self.l.local_addr().map_or(0, |a| a.port()) }
+    pub fn resume(s: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::os::sock::alone(raw(&l)); Some(Serve { data: String::new(), open: None, size: (0, 0), close: false, l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); c.sound = v.get(2) == Some(&"1"); if v.get(3) == Some(&"app") { c.app(); } c }) }) } }
+    /// The page is gone, or another one takes its place: nobody says any more that a key comes up there.
+    fn part(&mut self, m: &mut Machine) { for k in self.c.take().map_or(vec![], |c| c.held) { m.key(1, k, 0); } }
+}
+impl Front for Serve {
     /// Descriptors for `resume`, which keep the window connected over the change to another app.
-    pub fn keep(&self) -> Option<String> { let f = |s: Sock| { crate::os::inherit(s); s.to_string() }; let mut s = f(raw(&self.l)); if let Some(c) = &self.c { if c.up && c.out.is_empty() { s += &format!(",{},{}", f(raw(&c.s)), c.sound as i32); #[cfg(target_os = "macos")] if c.frame.is_some() { s += ",shm"; } } } Some(s) }
-    pub fn resume(s: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::os::sock::alone(raw(&l)); Some(Serve { data: String::new(), open: None, l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); c.sound = v.get(2) == Some(&"1"); #[cfg(target_os = "macos")] if v.get(3) == Some(&"shm") { c.frame = crate::os::frame::Frame::open(); } c }) }) } }
+    fn keep(&mut self) -> Option<String> { let f = |s: Sock| { crate::os::inherit(s); s.to_string() }; let mut s = f(raw(&self.l)); if let Some(c) = &self.c { if c.up && c.out.is_empty() { s += &format!(",{},{}", f(raw(&c.s)), c.sound as i32); if c.app { s += ",app"; } } } Some(s) }
+    fn opened(&mut self) -> Option<String> { self.open.take() }
+    /// The app can ask for a file, a page cannot.
+    fn pick(&mut self) -> bool { match &mut self.c { Some(c) if c.app && c.up => { c.send(1, b"pick"); true } _ => false } }
+    fn closing(&mut self) -> bool { std::mem::take(&mut self.close) }
+    fn turned(&mut self, w: i32, h: i32) { self.size = (w, h); }
     /// Sleep until something happens on a socket, at most `ns`.
-    pub fn sleep(&self, ns: u64, more: Vec<(crate::os::sock::Sock, bool)>) {
+    fn sleep(&self, ns: u64, more: Vec<(crate::os::sock::Sock, bool)>) {
         let mut l = more;
         l.push((raw(&self.l), false));
         if let Some(c) = &self.c { l.push((raw(&c.s), !c.out.is_empty())); }
         crate::os::sock::wait(&l, ns);
     }
-    pub fn tell(&mut self, s: &str) { if let Some(c) = &mut self.c { if c.up { c.send(1, s.as_bytes()); } } }
+    fn tell(&mut self, s: &str) { if let Some(c) = &mut self.c { if c.up { c.send(1, s.as_bytes()); } } }
     /// Does somebody want to hear it? Browsers make no sound before the first click.
-    pub fn listening(&self) -> bool { self.c.as_ref().map_or(false, |c| c.up && c.sound) }
+    fn listening(&self) -> bool { self.c.as_ref().map_or(false, |c| c.up && c.sound) }
     /// 48 kHz stereo. Pictures start with their width, sound starts with 0.
-    pub fn hear(&mut self, pcm: &[i16]) {
+    fn hear(&mut self, pcm: &[i16]) {
         if let Some(c) = &mut self.c { if c.out.len() < 400_000 { let mut o = vec![0u8; 4]; o.extend(pcm.iter().flat_map(|v| v.to_le_bytes())); c.send(2, &o); c.flow(); } }
     }
-    /// The page is gone, or another one takes its place: nobody says any more that a key comes up there.
-    fn part(&mut self, m: &mut Machine) { for k in self.c.take().map_or(vec![], |c| c.held) { m.key(1, k, 0); } }
     /// Input in, pixels out.
-    pub fn pump(&mut self, m: &mut Machine) {
+    fn pump(&mut self, m: &mut Machine) {
         while crate::os::sock::knock(raw(&self.l)) {
             let s = match self.l.accept() { Ok(x) => x.0, Err(_) => break };
             // a page load is answered at once and does not take the window away
@@ -166,12 +210,13 @@ impl Serve {
                 ("done", _) => { let r = c.gift.take().and_then(|g| g.done()); match r { Some((n, true)) => self.open = Some(format!("/data/app/{n}")), r => { tinydroid_core::fw::sysui::toast(&mut m.vm, &r.map_or(tr!("The file can't be copied").into(), |x| tr!("Copied to Downloads: {0}", x.0)), 5000); } } }
                 ("ok", _) => c.busy = c.busy.saturating_sub(1), ("sound", _) => c.sound = true, ("turn", _) => m.turn(""), ("meter", _) => m.tell("Ltinydroid/Prefs;", "meter(Ljava/lang/String;)V", ""), ("fps", 1) => m.fps(v[0] as u32), ("t", 3) => m.touch(v[0] as i32, v[1], v[2]), ("w", 5) => m.wheel(v[0], v[1], v[2], v[3], v[4] != 0.), ("k", 3) => { let k = v[1] as i32; c.held.retain(|h| *h != k); if v[0] == 0. { c.held.push(k); } m.key(v[0] as i32, k, v[2] as i32); } ("x", _) => m.text(w.get(1).unwrap_or(&"")), ("c", _) => m.compose(w.get(1).unwrap_or(&"")), _ => {} }
         }
-        if !ok { self.part(m); }
+        if !ok { self.close = c.app; self.part(m); }
     }
     /// One picture on its way at a time: a slow window skips, it does not lag. Nobody there: nothing is drawn.
-    pub fn ready(&self) -> bool { self.c.as_ref().map_or(false, |c| c.up && c.busy == 0 && !c.new && c.out.is_empty()) }
+    fn ready(&self) -> bool { self.c.as_ref().map_or(false, |c| c.up && c.busy == 0 && !c.new && c.out.is_empty()) }
     /// New lines, as runs of equal pixels and of others
-    pub fn show(&mut self, screen: (i32, i32), all: &IRect, part: &IRect, px: &[u8], stride: usize) {
+    fn show(&mut self, all: &IRect, part: &IRect, px: &[u8], stride: usize, _more: bool) {
+        let screen = self.size;
         let c = match &mut self.c { Some(c) => c, None => return };
         let w = part.w() as usize;
         let short = stride < w * 4;
@@ -248,6 +293,20 @@ mod tests {
             assert_eq!(c.next(), None);
         }
         assert!(c.inp.capacity() <= 64 << 10);
+    }
+    #[test]
+    fn who_is_there() {
+        let s = Serve::new(0).unwrap();
+        assert_ne!(s.port(), 0);
+        for (more, up, app) in [("", true, false), ("X-Tinydroid-App: 1\r\n", true, true), ("X-Tinydroid-App: 1\r\nOrigin: http://elsewhere\r\n", false, false)] {
+            let mut c = client();
+            c.up = false;
+            // (the first Origin counts)
+            let own = if up { "Origin: http://127.0.0.1:80\r\n" } else { "" };
+            c.inp = format!("GET /ws HTTP/1.1\r\nHost: 127.0.0.1:80\r\n{own}{more}Sec-WebSocket-Key: x\r\n\r\n").into_bytes();
+            assert!(c.hello());
+            assert_eq!((c.up, c.app), (up, app), "{more}");
+        }
     }
     #[test]
     fn messages_in_pieces() {

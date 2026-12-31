@@ -25,6 +25,8 @@ import java.util.concurrent.locks.ReentrantLock;
 public class Suite extends Activity {
     interface T { void run() throws Exception; }
     final List<String> out = new ArrayList<>();
+    static final BlockingQueue<String> results = new LinkedBlockingQueue<>();
+    @Override protected void onActivityResult(int req, int code, Intent data) { results.add(req + " " + code); }
     static void eq(Object a, Object b) { if (!Objects.equals(a, b)) throw new AssertionError("got " + a + ", want " + b); }
     /** Only tests that have one of these words in their names, with --prop debug.only=one,two */
     static final String[] ONLY = prop("debug.only").isEmpty() ? null : prop("debug.only").split(",");
