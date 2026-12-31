@@ -71,12 +71,12 @@ pub fn context(vm: &mut Vm) -> Option<&'static mut Context> {
     let t = vm.t().id;
     let e = egl(vm);
     if let Some((h, c)) = e.hot { if h == t { return Some(unsafe { &mut *c }); } }
-    let cur = *e.cur.get(&t)?;
-    let c = &mut **e.ctxs.get_mut(&cur.ctx)?;
+    let c = *e.cur.get(&t)?;
     // as on a phone, a frame gets its memory when something is drawn into it, in the size that the window has by then: an app that asks for the size after the device was turned, and draws once, relies on that
-    if let Some(s) = e.surfs.get(&cur.draw) { if surf(&s.rc).fresh() && fit(s) && c.gpu.is_some() { host::attach(c); } }
+    if let Some(s) = e.surfs.get(&c.draw) { if surf(&s.rc).fresh() { fit(s); } }
+    let c: *mut Context = &mut **e.ctxs.get_mut(&c.ctx)?;
     e.hot = Some((t, c));
-    Some(c)
+    Some(unsafe { &mut *c })
 }
 /// A window has another size now: whoever draws there finds out with the next call.
 pub fn resized(vm: &mut Vm) { egl(vm).hot = None; }
@@ -160,8 +160,8 @@ pub fn make_current(vm: &mut Vm, draw: u64, read: u64, ctx: u64) -> u64 {
     sweep(vm);
     1
 }
-/// The window may have another size by now. True: it has, and its memory on the card is gone
-fn fit(s: &Sf) -> bool { let (w, h) = size(s); let q = surf(&s.rc); let new = s.win.is_some() && w > 0 && h > 0 && (w, h) != (q.w, q.h); if new { let (k, n) = (q.keep, q.frames); *q = Surface::new(w, h, q.f, q.z, q.st); q.keep = k; q.frames = n; } new }
+/// The window may have another size by now.
+fn fit(s: &Sf) { let (w, h) = size(s); let q = surf(&s.rc); if s.win.is_some() && w > 0 && h > 0 && (w, h) != (q.w, q.h) { let (k, n) = (q.keep, q.frames); *q = Surface::new(w, h, q.f, q.z, q.st); q.keep = k; q.frames = n; } }
 pub fn query_surface(vm: &mut Vm, h: u64, a: i32) -> Option<i32> {
     let s = match egl(vm).surfs.get(&h) { Some(s) => s, None => { fail(vm, BAD_SURFACE); return None; } };
     let q = surf(&s.rc);
@@ -191,8 +191,9 @@ pub fn swap(vm: &mut Vm, h: u64) -> NRes {
     let shown = match far { Some(c) => host::swap(c, &rc, true), None => q.swap() };
     let solid = win.borrow().opaque() || !q.f.alpha();
     let (w, hh) = (q.w, q.h);
+    fit(s);
     // another size: its memory is new
-    if fit(s) { if let Some(c) = context(vm) { if c.gpu.is_some() { host::attach(c); } } }
+    if (q.w, q.h) != (w, hh) { if let Some(c) = context(vm) { if c.gpu.is_some() { host::attach(c); } } }
     e.frames += 1;
     if crate::gl::rec::on() && surf(&rc).card.is_none() { crate::gl::rec::swap(w, hh); }
     let b = match shown {

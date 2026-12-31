@@ -366,7 +366,7 @@ final class Adb {
                 if (x == null) { o.append("Failure [DELETE_FAILED_INTERNAL_ERROR]\n"); return 1; }
                 if (x.system) { o.append("Failure [DELETE_FAILED_INTERNAL_ERROR: part of the system]\n"); return 1; }
                 boolean front = x.pkg.equals(Pm.get().app.packageName);
-                if (f.contains("-k")) { Apps.rm(new File("/data/app-lib/" + x.pkg)); Apps.forget(x); Apps.rm(new File(x.file)); Pm.get().changed(x.pkg); } else Apps.remove(x);
+                if (f.contains("-k")) { Apps.rm(new File("/data/app-lib/" + x.pkg)); Apps.forget(x); Apps.rm(new File(x.file)); } else Apps.remove(x);
                 o.append("Success\n");
                 if (front || Pm.get().home()) Sys.host("home");
                 return 0;

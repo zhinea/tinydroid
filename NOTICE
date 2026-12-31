@@ -3,7 +3,6 @@ NOTICE
 Tinydroid
 Required Notice: Copyright The Tinydroid Authors (https://github.com/zhinea/tinydroid)
 Required Notice: Tinydroid is free for noncommercial use. Business use needs a paid license: fadla@biome.id
-Required Notice: In addition, individual developers who work alone may use Tinydroid to develop and test their own apps, also apps that are sold or earn money. This does not cover use by a company, or making Tinydroid a part of another product.
 
 Tinydroid is under the PolyForm Noncommercial License 1.0.0. Its text is in the file LICENSE and at
 https://polyformproject.org/licenses/noncommercial/1.0.0. What this file names below belongs to
@@ -177,7 +176,7 @@ that begin with java, host, lang, apps or tools are complete.
     Licence: [Apache-2.0]
 
   Android Open Source Project, single messages: Am, Bundles, Codec, Extract, Jobs, Loud, Meta, Misc,
-    Muxer, Notes, Ops, People, Player, Probe, Queries, Safe, Shortcuts, Small and Vpn in java/tinydroid;
+    Muxer, Notes, Ops, People, Player, Probe, Safe, Shortcuts, Small and Vpn in java/tinydroid;
     loader.rs, natives/mh.rs, natives/dump.rs, fw/audio.rs, fw/device.rs, fw/graphics.rs, fw/view.rs
       Copyright (C) 2005-2020 The Android Open Source Project
     Licence: [Apache-2.0]
@@ -195,7 +194,7 @@ that begin with java, host, lang, apps or tools are complete.
   ICU 66.1: gfx/breaks.rs (rules for boundaries), gfx/words.rs (the way through a text without
     spaces), casing.rs, natives/dates.rs and natives/world.rs (rules of languages), uchar.rs,
     regex.rs (sets and names of properties), collate.rs (weights of letters), natives/bundle.rs and natives/names.rs (reading of
-    ICU's data, list of languages), natives/charset.rs and natives/charset.bin (names and characters of character
+    ICU's data, list of languages), natives/charset.rs and natives/charset.bin (names of character
     sets)
       Copyright (c) 1991-2020 Unicode, Inc. All rights reserved.
       Copyright (c) 1995-2016 International Business Machines Corporation and others. All rights

@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 60
     outputs: { tag: '${{ steps.version.outputs.tag }}' }
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - id: version
         run: |
           tag=v$(sed -n 's/^version = "\(.*\)"/\1/p' host/Cargo.toml | head -1)
@@ -31,12 +31,6 @@ jobs:
       # the key for the statistics (docs/privacy.md); a fork has none, and its packages neither say nor send anything
       - run: bash tools/release.sh out
         env: { TINYDROID_STATS: "${{ secrets.TINYDROID_STATS }}" }
-      - name: what people get does not start here, because this computer is a virtual one
-        run: mkdir try; tar -C try -xf out/tinydroid-$TAG-linux-x86_64.tar.xz; r=0; timeout 60 try/*/tinydroid --serve 0 || r=$?; [ $r = 3 ]
-      # so the check on Windows gets the same program with the feature that lets it start on GitHub (host/Cargo.toml), and nobody else does
-      - run: TINYDROID_OWN=$PWD/target/own.zip cargo zigbuild --release -p tinydroid --no-default-features --features github --target x86_64-pc-windows-gnu
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: for-the-check, path: target/x86_64-pc-windows-gnu/release/tinydroid.exe, retention-days: 1, if-no-files-found: error }
       - name: a draft that nobody sees yet
         run: |
           notes=docs/releases/$TAG.md; [ -f "$notes" ] || { notes=$RUNNER_TEMP/notes; echo "Tinydroid ${TAG#v}" > "$notes"; }
@@ -45,7 +39,7 @@ jobs:
   windows:
     needs: packages
     uses: ./.github/workflows/windows.yml
-    with: { tag: '${{ needs.packages.outputs.tag }}', program: for-the-check }
+    with: { tag: '${{ needs.packages.outputs.tag }}' }
 
   publish:
     needs: [packages, windows]

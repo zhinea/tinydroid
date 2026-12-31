@@ -39,19 +39,8 @@ pub fn deref(vm: &Vm, c: &Ctx, h: u64) -> Ref {
     let i = (h >> 3) as usize;
     match h & 7 { LOCAL => c.locals.get(i).copied().unwrap_or(0), GLOBAL => vm.globals[place(vm, h)], WEAK => { let w = vm.globals[place(vm, h)]; if w == 0 { 0 } else { vm.heap.r32(w, vm.heap.referent_off) } } _ => 0 }
 }
-/// Method ids point at a zeroed record: 48 bytes normally, or 400 (50 qwords, 16-byte aligned) once native code has asked for Executable.artMethod.
-fn mid(vm: &mut Vm, m: MethodId) -> u64 {
-    let p = vm.proc();
-    if let Some(a) = p.mids.get(&m) { return *a; }
-    let sz = if p.art_method != 0 { 400 } else { 48 };
-    let a = g_alloc(sz, 16);
-    if a == 0 { return 0; }
-    unsafe { std::ptr::write_bytes(a as usize as *mut u8, 0, sz as usize); }
-    let x = vm.mth(m);
-    w32(a, 0); w32(a + 4, x.access()); w32(a + 12, x.didx as u32); w32(a + 40, m); w32(a + 44, 0x4d49_4421);
-    p.mids.insert(m, a);
-    a
-}
+/// Method and field ids point at a small record, in case somebody looks inside.
+fn mid(vm: &mut Vm, m: MethodId) -> u64 { let p = vm.proc(); if let Some(a) = p.mids.get(&m) { return *a; } let a = g_alloc(48, 16); unsafe { std::ptr::write_bytes(a as usize as *mut u8, 0, 48); } let x = vm.mth(m); w32(a, 0); w32(a + 4, x.access()); w32(a + 12, x.didx as u32); w32(a + 40, m); w32(a + 44, 0x4d49_4421); p.mids.insert(m, a); a }
 fn mid_of(a: u64) -> Result<MethodId, Trap> { if a < 4096 || a & 15 != 0 || r32(a + 44) != 0x4d49_4421 { return Err(Trap::New("Ljava/lang/InternalError;", format!("JNI call with {a:#x}, which is no jmethodID"))); } Ok(r32(a + 40)) }
 
 pub fn setup(vm: &mut Vm) {
@@ -138,18 +127,6 @@ fn returned(vm: &mut Vm, st: &[u32], r: Result<u64, Ref>) -> NRes {
     }
     Ok(0)
 }
-/// The same after a constructor of String: st = the handle, which stands for the string from now on.
-fn string_made(vm: &mut Vm, st: &[u32], r: Result<u64, Ref>) -> NRes {
-    if let Ok(s) = r {
-        let (h, c) = (st[0] as u64 | (st[1] as u64) << 32, vm.ctx().unwrap());
-        match h & 7 {
-            LOCAL => if let Some(l) = c.locals.get_mut((h >> 3) as usize) { *l = s as u32; },
-            GLOBAL => { let i = place(vm, h); if i != 0 { vm.globals[i] = s as u32; } }
-            _ => {}
-        }
-    }
-    returned(vm, &[b'V' as u32, 0], r)
-}
 fn invoke(m: MethodId, a: &[u32], t: u8, o: Ref) -> NRes { Err(Trap::call(m, a).then(returned, &[t as u32, o], 2).catching().retry()) }
 /// A class of the system that is ready for use, and a new object of it for native code
 pub(super) fn ready(vm: &mut Vm, class: &str) -> Result<ClassId, Trap> { let k = vm.boot(class); let t = vm.t(); vm.ensure_init(t, k)?; Ok(k) }
@@ -164,17 +141,40 @@ fn call(vm: &mut Vm, c: &mut Ctx, t: u8, kind: u8, mode: u8) -> NRes {
         let k = vm.mth(m).class;
         let th = vm.t();
         vm.ensure_init(th, k).map_err(|t| t)?;
+        // String constructors are factory calls in this runtime; native code may call them as static/nonvirtual.
+        if k == vm.k.string && vm.mth(m).flags & MF_CTOR != 0 {
+            let m = crate::natives::lang::string_factory(vm, m);
+            return invoke(m, &a, b'L', 0);
+        }
         return invoke(m, &a, t, 0);
     }
     let o = deref(vm, c, c.cpu.x[1]);
     if o == 0 { return Err(Trap::New("Ljava/lang/NullPointerException;", format!("JNI call on null: {}", vm.mpretty(m)))); }
-    if vm.mth(m).class == vm.k.string && vm.mth(m).flags & MF_CTOR != 0 {
-        // AllocObject and then the constructor: a string can't be filled in later, so the factory makes one, and the reference gets it, as in Android
-        let (m, h) = (crate::natives::lang::string_factory(vm, m), c.cpu.x[1]);
-        return Err(Trap::call(m, &a).then(string_made, &[h as u32, (h >> 32) as u32], 0).catching().retry());
-    }
     a.insert(0, o);
     let m = if kind == 1 { m } else { let oc = vm.heap.class_of(o); vm.select(oc, m) };
+    // Native code sometimes does AllocObject+CallNonvirtualVoidMethod(<init>) on String.
+    // String.<init> is not supported by this runtime (it uses StringFactory), and the placeholder
+    // from AllocObject has no room for the characters: the factory makes the real String, and every
+    // reference to the placeholder is pointed at it, as the interpreter does for `new String(...)`.
+    if vm.mth(m).class == vm.k.string && vm.mth(m).flags & MF_CTOR != 0 {
+        let fm = crate::natives::lang::string_factory(vm, m);
+        let mut fa = a.clone();
+        fa.remove(0);
+        // while the factory runs, the placeholder is a valid empty string, so the collector sizes it right
+        let co = vm.heap.str_count_off;
+        vm.heap.w32(o, co, 0);
+        return Err(Trap::call(fm, &fa).then(|vm, st, r| {
+            let src = match r { Ok(v) => v as u32, Err(e) => return Err(Trap::Throw(e)) };
+            let old = st[1];
+            let there = src != 0 && src != old;
+            if let Some(c) = vm.ctx() {
+                c.cpu.w(0, 0);
+                if there { for s in c.locals.iter_mut() { if *s == old { *s = src; } } }
+            }
+            if there { for g in vm.globals.iter_mut() { if *g == old { *g = src; } } }
+            Ok(0)
+        }, &[t as u32, o], 2).catching().retry());
+    }
     invoke(m, &a, t, 0)
 }
 /// The field that a jfieldID is, if it is one: all that is known about the field is in it
@@ -184,37 +184,17 @@ fn field(vm: &mut Vm, c: &mut Ctx, t: u8, set: bool, st: bool) -> NRes {
     let ty = f.ty();
     if set {
         let v = match t { b'L' => deref(vm, c, c.cpu.x[3]) as u64, b'F' => c.cpu.v[0][0] as u32 as u64, b'D' => c.cpu.v[0][0], b'Z' => (c.cpu.x[3] as u8 != 0) as u64, b'J' => c.cpu.x[3], b'B' => c.cpu.x[3] as i8 as i32 as u32 as u64, b'S' => c.cpu.x[3] as i16 as i32 as u32 as u64, b'C' => c.cpu.x[3] as u16 as u64, _ => c.cpu.x[3] as u32 as u64 };
-        if st { vm.static_set(f, v); return Ok(0); }
-        let o = deref(vm, c, c.cpu.x[1]);
-        if o == 0 { return Err(Trap::New("Ljava/lang/NullPointerException;", "JNI SetField on null".into())); }
-        if t == b'J' && c.cpu.x[2] == vm.proc().art_method {
-            // Only accept ids previously issued by mid(), without dereferencing arbitrary caller values.
-            if let Some(m) = vm.proc().mids.iter().find(|(_, a)| **a == v).map(|(m, _)| *m) {
-                if m < vm.methods.len() { vm.store(o, f.off(), ty, m as u64 + 1); }
-            } else {
-                vm.log(5, "jni", &format!("ignoring SetLongField on Executable.artMethod with unknown id {v:#x}"));
-            }
-            return Ok(0);
-        }
-        vm.store(o, f.off(), ty, v);
+        if st { vm.static_set(f, v); } else { let o = deref(vm, c, c.cpu.x[1]); if o == 0 { return Err(Trap::New("Ljava/lang/NullPointerException;", "JNI SetField on null".into())); } vm.store(o, f.off(), ty, v); }
         return Ok(0);
     }
     let v = if st { vm.static_get(f) } else { let o = deref(vm, c, c.cpu.x[1]); if o == 0 { return Err(Trap::New("Ljava/lang/NullPointerException;", "JNI GetField on null".into())); } vm.load(o, f.off(), ty) };
     if t == b'J' && !st && v != 0 && c.cpu.x[2] == vm.proc().path { crate::fw::graphics::path(v as i64).show(); }
-    if t == b'J' && !st && v != 0 && c.cpu.x[2] == vm.proc().art_method && v - 1 < vm.methods.len() as u64 {
-        return Ok(mid(vm, (v - 1) as MethodId));
-    }
     Ok(match t { b'L' => local(c, v as u32), b'F' | b'D' => { c.cpu.v[0] = [v, 0]; v } b'I' | b'B' | b'S' => v as i32 as i64 as u64, _ => v })
 }
 fn loader_here(vm: &mut Vm, c: &Ctx) -> u32 {
     // the loader of the innermost Java method that called native code
     for f in c.frames.iter().rev() { match &f.kind { FrameKind::Jni(_, m) => return vm.cls(vm.mth(*m).class).loader(), FrameKind::Host(_, st) => if st.len() > 1 && st[0] == 0x4c4f_4144 { return st[1] as u32; } } }
     0
-}
-fn note_field(vm: &mut Vm, k: ClassId, f: Field) {
-    let n = vm.fname(f);
-    if n == b"mNativePath" && vm.cls(k).desc() == b"Landroid/graphics/Path;" { vm.proc().path = f.raw(); }
-    if n == b"artMethod" && !f.is_static() && f.ty() == b'J' && matches!(vm.cls(k).desc(), b"Ljava/lang/reflect/Executable;" | b"Ljava/lang/reflect/Method;" | b"Ljava/lang/reflect/Constructor;") { vm.proc().art_method = f.raw(); }
 }
 fn member(vm: &mut Vm, c: &mut Ctx, st: bool, method: bool) -> NRes {
     let k = cls(vm, c, c.cpu.x[1])?;
@@ -226,7 +206,7 @@ fn member(vm: &mut Vm, c: &mut Ctx, st: bool, method: bool) -> NRes {
         let e = format!("no {} method \"{}.{n}{s}\"", if st { "static" } else { "non-static" }, vm.cls(k).name());
         return raise(vm, c, "Ljava/lang/NoSuchMethodError;", e);
     }
-    match vm.find_field(k, n.as_bytes(), Some(s.as_bytes())) { Some(f) if f.is_static() == st => { note_field(vm, k, f); Ok(f.raw()) } _ => { let e = format!("no \"{s}\" field \"{n}\" in class \"{}\"", vm.cls(k).name()); raise(vm, c, "Ljava/lang/NoSuchFieldError;", e) } }
+    match vm.find_field(k, n.as_bytes(), Some(s.as_bytes())) { Some(f) if f.is_static() == st => { if n == "mNativePath" && vm.cls(k).desc() == b"Landroid/graphics/Path;" { vm.proc().path = f.raw(); } Ok(f.raw()) } _ => { let e = format!("no \"{s}\" field \"{n}\" in class \"{}\"", vm.cls(k).name()); raise(vm, c, "Ljava/lang/NoSuchFieldError;", e) } }
 }
 fn esz(t: u8) -> u32 { match t { b'Z' | b'B' => 0, b'C' | b'S' => 1, b'I' | b'F' => 2, _ => 3 } }
 fn arr(vm: &Vm, c: &Ctx, i: usize) -> Result<Ref, Trap> { let r = deref(vm, c, c.cpu.x[i]); if r == 0 { Err(Trap::New("Ljava/lang/NullPointerException;", "JNI array is null".into())) } else { Ok(r) } }
@@ -343,7 +323,7 @@ pub fn functions(r: &mut dyn Table) {
         Ok(local(c, m))
     });
     r.f("FromReflectedMethod", |vm, c| { let o = deref(vm, c, x!(c, 1)); let m = reflect::method_of(vm, o); Ok(mid(vm, m)) });
-    r.f("FromReflectedField", |vm, c| { let o = deref(vm, c, x!(c, 1)); let f = reflect::field_of(vm, o); note_field(vm, f.class(), f); Ok(f.raw()) });
+    r.f("FromReflectedField", |vm, c| { let o = deref(vm, c, x!(c, 1)); Ok(reflect::field_of(vm, o).raw()) });
     r.f("ToReflectedMethod", |vm, c| { let m = mid_of(x!(c, 2))?; let o = reflect::method_obj(vm, m); Ok(local(c, o)) });
     r.f("ToReflectedField", |vm, c| { let Some(f) = fid(vm, x!(c, 2)) else { return Ok(0) }; let o = reflect::field_obj(vm, f)?; Ok(local(c, o)) });
     r.f("GetSuperclass", |vm, c| { let k = cls(vm, c, x!(c, 1))?; let s = vm.cls(k).sup; if s == NONE || vm.cls(k).is_interface() { return Ok(0); } let m = vm.mirror(s); Ok(local(c, m)) });
@@ -691,7 +671,8 @@ fn opened(vm: &mut Vm, h: u64, st: &[u64]) -> NRes {
         Some(f) => { let j = vm.proc().jvm; super::proc::call(vm, f, &[j, 0], |vm, v, _| {
             let c = vm.ctx().unwrap();
             if c.exc != 0 { let e = std::mem::take(&mut c.exc); return Err(Trap::Throw(e)); }
-            if v as i32 == -1 { return Ok(vm.str_new("JNI_ERR returned from JNI_OnLoad") as u64); }
+            // some libraries only run their checks in JNI_OnLoad (an anti-tamper that cannot like an emulator) and say no, while their methods are exported by name and bind without it: let those load
+            if v as i32 == -1 { vm.log(5, "native", "JNI_OnLoad returned JNI_ERR; its methods may still bind by name, so it loads anyway"); return Ok(0); }
             Ok(0)
         }, &[0x4c4f_4144, st[1]]) }
         None => Ok(0),

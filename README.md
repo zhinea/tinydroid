@@ -31,7 +31,7 @@ It is experimental. Most of the open-source apps we tried work, some do not: see
 
 ## Get it
 
-Tinydroid is free for personal use and for developers who work alone, also for apps that they sell. Companies need a [paid license](#license).
+Tinydroid is free for personal use. Business use needs a [paid license](#license).
 
 **Windows** (64-bit, Windows 10 1803 or newer): download the ZIP from [Releases](https://github.com/zhinea/tinydroid/releases), unpack it, run `tinydroid-v<version>.exe` and drag an APK into the window. The program is not signed, so Windows may warn that the publisher is unknown, and Windows Defender may flag the download. [Why, and how to check](docs/usage.md#a-virus-warning).
 
@@ -39,7 +39,7 @@ Tinydroid is free for personal use and for developers who work alone, also for a
 
     ./tinydroid --serve 8080 --net
 
-and open http://localhost:8080. Versions after 0.11.5 also have a window: run `./tinydroid` and drag an APK into it. [More about it](docs/usage.md#linux)
+and open http://localhost:8080.
 
 **Browser**: the same runtime as WebAssembly, slower, without a JIT. See [building.md](docs/building.md).
 
@@ -69,7 +69,6 @@ The details are in [an architecture document](docs/architecture.md).
 Tinydroid is made for trying and developing apps, so it cannot be used to run a farm of phones. This is part of the source code, not a setting:
 
 - A computer runs one Tinydroid. Starting it again shows the window that is already open.
-- It runs on the computer itself. In a virtual machine, an emulator or a container such as Docker it does not start.
 - `adb` and scripts can tap, type and read the views only in apps that you are developing (debuggable ones).
 - It has no replacement for Google's services, no root, and says honestly that it is Tinydroid. Apps that insist on a certified phone will not run.
 
@@ -93,20 +92,9 @@ A report about an app that fails, or a repair, helps just as much.
 
 ## License
 
-Tinydroid is under the [PolyForm Noncommercial License 1.0.0](LICENSE), with one more permission for developers who work alone.
+Tinydroid is free for personal and other noncommercial use, under the [PolyForm Noncommercial License 1.0.0](LICENSE).
 
-**Free:**
-
-- Personal and other noncommercial use.
-- Individual developers who work alone may use Tinydroid to develop and test their own apps, also if those apps cost money or earn some. The license itself does not say this, so it is given here and in [NOTICE](NOTICE) in addition.
-- Charities, schools, universities, public research and the other organizations that the [license](LICENSE) names under "Noncommercial Organizations".
-
-**A paid license is needed** if
-
-- a company uses Tinydroid, whether the app that it works on is free or paid, or
-- Tinydroid becomes a part or a feature of another product.
-
-For a paid license, or if you are not sure what holds for you, write to [fadla@biome.id](mailto:fadla@biome.id).
+**Business use needs a paid license.** Write to [fadla@biome.id](mailto:fadla@biome.id).
 
 Android's system files and some libraries belong to others and have their own licenses, listed in [NOTICE](NOTICE).
 

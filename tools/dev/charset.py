@@ -1,10 +1,7 @@
 #!/usr/bin/env python3
-"""charset.py <icudt66l.dat> <euc-jp-2007.ucm> <out>: core/src/natives/charset.bin, the characters of old encodings. The names are those of ICU, as on a
-phone (cnvalias.icu; its tables are not in the image), the characters come from Python, and those that Python itself does not carry come from the mapping
-of ICU 66 (euc-jp-2007.ucm; Unicode licence, see NOTICE): the characters after 0x8f of EUC-JP (the third Japanese standard, JIS X 0212), and the
-characters that Windows keeps in the cells of the standard. First a line for each: name|ICU name|kind|offset of the table|aliases, then a zero, then
-the tables; the line jp9 says where the 0x8f characters of EUC-JP lie and which of them one may write."""
-import struct, sys, re
+"""charset.py <icudt66l.dat> <out>: core/src/natives/charset.bin, the characters of old encodings. The names are those of ICU, as on a phone
+(cnvalias.icu; its tables are not in the image), the characters come from Python. First a line for each: name|ICU name|kind|offset of the table|aliases, then a zero, then the tables."""
+import struct, sys
 D = open(sys.argv[1], 'rb').read()
 h = struct.unpack_from('<H', D)[0]; n = struct.unpack_from('<I', D, h)[0]
 toc = [struct.unpack_from('<II', D, h + 4 + i * 8) for i in range(n)]
@@ -32,7 +29,7 @@ def one(b, codec):
     except UnicodeDecodeError: return 0
     return ord(s) if len(s) == 1 and ord(s) < 0x10000 else 0
 def pack(v): return struct.pack('<%dH' % len(v), *v)
-def square(leads, codec): return lambda: pack([one(bytes([l, t]), codec) for l in leads for t in range(0x40, 0xff)])
+def square(leads, codec, fix={}): return lambda: pack([fix.get(l << 8 | t, one(bytes([l, t]), codec)) for l in leads for t in range(0x40, 0xff)])
 def line(kind, alias, off, name=None):
     c = find(alias); j, al = ICU[c]; al = [a for a in al if ',' not in a]; head.append('|'.join([name or j, c, kind, str(off), ','.join(al)]))
 single = ['iso-8859-%d' % i for i in (2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14, 15)] + ['cp125%d' % i for i in range(9)] + ['cp874'] + \
@@ -57,26 +54,12 @@ def gaps():
 add('F', 'gaps', gaps)
 line('B', 'Big5', add('B', 'big5', square(range(0xa1, 0xfa), 'cp950')))
 line('K', 'EUC-KR', add('K', 'kr', square(range(0x81, 0xfe), 'cp949')))
-line('S', 'Shift_JIS', add('S', 'jp', square(list(range(0x81, 0xa0)) + list(range(0xe0, 0xfd)), 'cp932')))
+# Shift_JIS of ICU keeps the characters of the Japanese standard where Windows has others
+jp = {0x8160: 0x301c, 0x8161: 0x2016, 0x817c: 0x2212, 0x8191: 0xa2, 0x8192: 0xa3, 0x81ca: 0xac}
+line('S', 'Shift_JIS', add('S', 'jp', square(list(range(0x81, 0xa0)) + list(range(0xe0, 0xfd)), 'cp932', jp)))
 line('E', 'EUC-JP', at['jp']); line('J', 'ISO-2022-JP', at['jp'])
-def jp(p):  # the mapping of euc-jp-2007: for every byte sequence, its character and its precision, 0 meaning that one may also write it
-    y = {}
-    for l in open(p, encoding='utf-8', errors='replace'):
-        m = re.match(r'<U([0-9A-Fa-f]+)>\s+((?:\x5cx[0-9A-Fa-f]{2})+)\s*\|(\d)', l.strip())
-        if m:
-            b = bytes(int(x, 16) for x in re.findall(r'.x([0-9A-Fa-f]{2})', m.group(2)))
-            c, r = int(m.group(1), 16), int(m.group(3))
-            if b not in y or r < y[b][1]: y[b] = (c, r)
-    return y
-U = jp(sys.argv[2])
-# the characters after 0x8f lie by kuten (both bytes from 0xa1); the marks say which of them Shift_JIS does not have in the wide table already, so that only those take 0x8f when one writes
-add('E', 'jp9', lambda: pack([U.get(bytes([0x8f, 0xa1 + i // 94, 0xa1 + i % 94]), (0, 3))[0] for i in range(94 * 94)]))
-mark = bytearray((94 * 94 + 7) // 8)
-for b, (c, r) in U.items():
-    if len(b) == 3 and b[0] == 0x8f and r == 0: mark[((b[1] - 0xa1) * 94 + b[2] - 0xa1) >> 3] |= 1 << ((b[1] - 0xa1) * 94 + b[2] - 0xa1) % 8
-add('E', 'mark9', lambda: bytes(mark))
 seen = set()
 for i, l in enumerate(head):   # a name belongs to the first who has it
     f = l.split('|'); al = [a for a in f[4].split(',') if a.lower() not in seen]; seen |= {a.lower() for a in al}; f[4] = ','.join(al); head[i] = '|'.join(f)
-h = ('gaps||%s|%d|\n' % ('-', at['gaps']) + 'jp9||-|%d|%d|\n' % (at['jp9'], at['mark9']) + '\n'.join(head)).encode() + b'\0'
-open(sys.argv[3], 'wb').write(h + b'\0' * (len(h) & 1) + out); print(len(head), 'encodings,', len(h), 'bytes of names,', len(out), 'of characters')
+h = ('gaps||%s|%d|\n' % ('-', at['gaps']) + '\n'.join(head)).encode() + b'\0'
+open(sys.argv[2], 'wb').write(h + b'\0' * (len(h) & 1) + out); print(len(head), 'encodings,', len(h), 'bytes of names,', len(out), 'of characters')

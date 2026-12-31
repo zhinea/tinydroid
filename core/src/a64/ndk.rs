@@ -62,10 +62,7 @@ pub fn window_surface(h: u64) -> crate::fw::view::SurfRc { win(h).s.clone() }
 pub struct Held(u64);
 impl Held { pub fn new(h: u64) -> Held { if h != 0 { win(h).refs += 1; } Held(h) } pub fn get(&self) -> u64 { self.0 } }
 impl Drop for Held { fn drop(&mut self) { if self.0 != 0 { window_release(self.0); } } }
-/// How big its next picture is: as the app has chosen (setBuffersGeometry), or else like the window
 pub fn window_size(h: u64) -> (i32, i32) { let w = win(h); let s = w.s.borrow(); (if w.w > 0 { w.w } else { s.w }, if w.h > 0 { w.h } else { s.h }) }
-/// How big the window itself is, whatever was chosen for the pictures: a game that draws smaller ones, which are then made larger, learns from these two numbers how to turn the place of a finger into one of its own
-pub fn window_room(h: u64) -> (i32, i32) { let s = win(h).s.borrow(); (s.w, s.h) }
 
 /// The looper of a thread that has no Java, or that lets native code do the waiting.
 fn poll(vm: &mut Vm, c: &mut Ctx, all: bool) -> NRes {
@@ -113,8 +110,8 @@ pub fn functions(r: &mut dyn Table) {
     r.f("ANativeWindow_fromSurface", |vm, c| Ok(window_of(vm, c, x!(c, 1))));
     r.f("ANativeWindow_acquire", |_, c| { win(x!(c, 0)).refs += 1; Ok(0) });
     r.f("ANativeWindow_release", |_, c| { window_release(x!(c, 0)); Ok(0) });
-    r.f("ANativeWindow_getWidth", |_, c| Ok(window_room(x!(c, 0)).0 as u64));
-    r.f("ANativeWindow_getHeight", |_, c| Ok(window_room(x!(c, 0)).1 as u64));
+    r.f("ANativeWindow_getWidth", |_, c| Ok(window_size(x!(c, 0)).0 as u64));
+    r.f("ANativeWindow_getHeight", |_, c| Ok(window_size(x!(c, 0)).1 as u64));
     r.f("ANativeWindow_getFormat", |_, c| Ok(win(x!(c, 0)).fmt as u64));
     r.f("ANativeWindow_setBuffersGeometry", |_, c| { let w = win(x!(c, 0)); w.w = x!(c, 1) as i32; w.h = x!(c, 2) as i32; match x!(c, 3) as i32 {
         0 => {}

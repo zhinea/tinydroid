@@ -64,8 +64,6 @@ public final class Apps {
     static boolean lent(File f) { return Arrays.asList(android.os.SystemProperties.get("tinydroid.lent").split("/")).contains(f.getName()); }
     /** The languages of the device, in which an app was asked for its name */
     public static String tongues() { return android.os.SystemProperties.get("tinydroid.locales"); }
-    /** Above so many MB memory is packed (--budget). Never 0, because the home screen divides by it. */
-    public static int budget() { return Math.max(1, android.os.SystemProperties.getInt("tinydroid.budget", 50)); }
     static App load(File f) {
         try {
             String[] s = read(known(f.getPath(), ".txt")).split("\n", -1);
@@ -135,9 +133,6 @@ public final class Apps {
     /** An APK or a folder of them (`Bundles.order`) that was checked gets its place among the apps, that of an older version if there is one. `from`: the app that brought it */
     static App place(File apk, String pkg, String from) {
         App old = find(pkg);
-        // who sees it hears that it has come. Another version is news for whoever has brought it, too, whether he sees it or not
-        String by = from != null || old == null ? from : from(old);
-        boolean brought = old != null && Pm.get().app != null && Pm.get().app.packageName.equals(by), saw = old != null && Pm.get().sees(old);
         boolean parts = apk.isDirectory();
         File to = new File(Bundles.IN, parts ? pkg : pkg + ".apk");
         to.getParentFile().mkdirs();
@@ -146,14 +141,13 @@ public final class Apps {
         if (parts) { rm(to); to.mkdirs(); for (String s : Bundles.parts(apk.getPath())) { File f = new File(s); if (!Store.move(f, new File(to, f.getName()))) { rm(to); return null; } } }
         else if (!Store.move(apk, to)) return null;
         to.setLastModified(System.currentTimeMillis());
-        if (old != null && !old.file.equals(to.getPath())) moved(old.file, to.getPath());
         App a = add(to.getPath());
         if (a == null) { rm(to); return null; }
         if (from != null) write(new File(DIR, key(a.file) + ".from"), from.getBytes());
         turn++;
         Pm.get().changed(pkg);
-        if (brought || Pm.get().sees(a)) Am.get().news(Intent.ACTION_PACKAGE_ADDED, pkg, old != null);
-        if (brought || saw) Am.get().news(Intent.ACTION_PACKAGE_REPLACED, pkg, true);
+        Am.get().news(Intent.ACTION_PACKAGE_ADDED, pkg, old != null);
+        if (old != null) Am.get().news(Intent.ACTION_PACKAGE_REPLACED, pkg, true);
         return a;
     }
     /** The app that has really brought this one, as long as it is there. Null for everything else: a file that somebody has opened from outside, adb, the system */
@@ -171,9 +165,8 @@ public final class Apps {
         String why = Bundles.fits(file) ? null : tr("This app only has code for other processors, not for arm64-v8a.");
         for (App a : list()) if (why == null && a.pkg.equals(pkg) && !a.file.equals(file)) {
             if (other(file, a)) { why = tr("Its signature doesn't match the {0} that is already installed.", a.label); break; }
-            rm(state(pkg)); rm(new File("/data/app-lib/" + pkg)); forget(a); moved(a.file, file);
+            rm(state(pkg)); rm(new File("/data/app-lib/" + pkg)); forget(a);
             rm(new File(a.file));
-            Pm.get().changed(pkg);
         }
         if (why == null) return null;
         rm(f);
@@ -233,7 +226,7 @@ public final class Apps {
             File f = new File(file);
             PackageParser.Package p = new PackageParser().parsePackage(f, 0);
             App a = new App();
-            a.file = file; a.main = ""; a.size = Bundles.size(file); a.time = f.lastModified();
+            a.file = file; a.main = ""; a.size = Bundles.size(file);
             // (before its name: should that be another language by then, the app is asked once more)
             String in = tongues();
             Bitmap b = face(a, p, file);
@@ -257,15 +250,11 @@ public final class Apps {
     /** Forget everything an app has stored, and what it has been allowed. */
     public static void clear(App a) { clear(a.pkg); }
     static void clear(String pkg) { for (File f : new File[] { new File("/data/user/0", pkg), new File("/data/user_de/0", pkg), state(pkg), new File(Pm.GRANTS, pkg), new File(Store.ROOT, "Android/data/" + pkg) }) rm(f); }
-    /** A newer file has the place of this one from now on. Somebody may be on the way to the old one at this moment, and gets to the new one instead (`Boot.open`). */
-    private static void moved(String from, String to) { write(new File(DIR, key(from) + ".now"), to.getBytes()); }
-    static String now(String file) { try { return read(new File(DIR, key(file) + ".now")); } catch (IOException e) { return file; } }
     /** What is known about a file is not true any more. */
     static void forget(App a) { lost(a.file); }
     /** What is known about an app that is not there any more, or not as it was */
-    static void lost(String file) { for (String e : new String[] { ".txt", ".png", ".ram", ".end", ".act", ".from", ".now" }) new File(DIR, key(file) + e).delete(); }
+    static void lost(String file) { for (String e : new String[] { ".txt", ".png", ".ram", ".end", ".act", ".from" }) new File(DIR, key(file) + e).delete(); }
     public static void remove(App a) {
-        boolean saw = Pm.get().sees(a), brought = Pm.get().app.packageName.equals(from(a));
         clear(a);
         rm(new File("/data/app-lib/" + a.pkg));
         forget(a);
@@ -276,8 +265,8 @@ public final class Apps {
         turn++;
         Sys.host("removed " + a.file);
         Pm.get().changed(a.pkg);
-        if (saw || brought) Am.get().news(Intent.ACTION_PACKAGE_REMOVED, a.pkg, false);
-        if (saw) Am.get().news(Intent.ACTION_PACKAGE_FULLY_REMOVED, a.pkg, false);
+        Am.get().news(Intent.ACTION_PACKAGE_REMOVED, a.pkg, false);
+        Am.get().news(Intent.ACTION_PACKAGE_FULLY_REMOVED, a.pkg, false);
     }
     static ActivityInfo info(App a) {
         ActivityInfo i = new ActivityInfo();

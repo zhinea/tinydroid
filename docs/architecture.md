@@ -107,7 +107,7 @@ All code starts in the interpreter (`cpu.rs`, `simd.rs`, `fast.rs`). In a browse
 - A unit is a group of blocks that have been passed through before, at most 384 instructions, so that a loop does not leave the processor registers. Condition flags are computed only if somebody reads them. Targets that are known only at run time are looked up in a table without leaving translated code. An instruction that has no translation calls its function in the interpreter.
 - "Often" begins at 60 times and doubles with every 256 KB of code, up to 480. The space is a ring of 3 MB (64 MB for games); when it is full, the oldest 384 KB go, and what is still in use soon comes back.
 - The code lies in memory that is mapped twice, once for writing and once for executing. If the system refuses that, everything is interpreted.
-- Nearly all vector instructions have a translation (`jit/vec.rs`), and some pairs that often come together are done at once. `tests/perf/neon.sh` measures real decoders.
+- Nearly all vector instructions have a translation (`jit/vec.rs`), and some pairs that often come together are done at once. `tests/neon.sh` measures real decoders.
 - The result is the same as the interpreter's, bit for bit. `jit/test.rs` compares the two with random programs, and the interpreter was compared with QEMU. NaN values differ between Arm and x86, but every such case makes x86 report "invalid"; that report becomes a fault, and the interpreter repeats the instruction (`fpu.rs`).
 
 ### The kernel that is not there
@@ -143,7 +143,7 @@ The Java heap, windows and services have no locks, because one thread owns them 
 - Long native methods such as decoding a picture, compressing or a digest are handed to up to two helpers (`ship`, `back`). Only the Java thread that asked for it waits. A job owns everything that it uses: no references into the Java heap, no `Rc`, no `Vm`.
 - `TINYDROID_HANDS=1` never uses a second hand, `<n>!` uses n at every opportunity, for tests. The console command `cores` changes it while the device runs, and the script command `jit` prints what each hand did.
 
-On Windows a virus scanner reads a file that is new to it before anybody gets it, which takes 5 to 25 ms. Once two files in a row were slow to open, a helper opens them on the side (`host/src/ahead.rs`). `TINYDROID_SLOW=<ms>` makes new files slow, to try this on Linux (`tests/perf/slow.sh`).
+On Windows a virus scanner reads a file that is new to it before anybody gets it, which takes 5 to 25 ms. Once two files in a row were slow to open, a helper opens them on the side (`host/src/ahead.rs`). `TINYDROID_SLOW=<ms>` makes new files slow, to try this on Linux (`tests/slow.sh`).
 
 ## Memory
 
@@ -175,7 +175,7 @@ Objects lie in regions of 64 KiB (`heap.rs`). New ones are collected often and q
 - An array with more than 3070 references has a card for each few elements (`heap::LONG`).
 - When the device is quiet, what is alive in the emptiest regions is moved together, region by region, in steps of 1 ms (`moves.rs`). A finger that arrives in the middle waits for one step at most.
 
-`tests/perf/garbage.sh` measures the pauses, `tests/perf/feed.sh` has scenes with a lot of garbage.
+`tests/garbage.sh` measures the pauses, `tests/feed.sh` has scenes with a lot of garbage.
 
 ### Pictures
 
@@ -200,7 +200,7 @@ An app that needs more than the budget is asked to give back its caches (`Keeper
 
 An honest number for memory includes the pages of files. RSS alone can look small while the kernel holds hundreds of megabytes on behalf of an app; `tools/limit.sh` runs the program with a limit that counts them.
 
-`python3 tests/perf/memory.py` opens apps, uses them, leaves them alone and prints one table with what the memory consisted of. Run it before and after a change that may cost memory.
+`python3 tests/memory.py` opens apps, uses them, leaves them alone and prints one table with what the memory consisted of. Run it before and after a change that may cost memory.
 
 ## What is on the screen
 
@@ -240,7 +240,7 @@ The unit tests in `gfx/moves.rs` do the same with random trees; `TINYDROID_SEEDS
 - Layers, gradients and small photos are done four pixels at a time with SSE2, or eight with AVX2 (`gfx/canvas.rs`, `gfx/paint.rs`, `gfx/wide.rs`). Both give the same numbers as the plain code.
 - A frame that would take one thread more than 1.2 ms is painted by the main thread together with up to three helpers (`Crew::wanted`, `gl/pool.rs`). The main thread writes down finished commands (`Tape` in `fw/view.rs`), and all of them paint strips from that list, which is only read. Only the main thread touches an `Rc`, a `RefCell` or a cache. The helpers leave after 3 seconds without work.
 
-Milliseconds of work for one frame in `tests/perf/feed.sh`, with two sheets as on Windows:
+Milliseconds of work for one frame in `tests/feed.sh`, with two sheets as on Windows:
 
 | Scene | 480x854 | 720x1280 |
 |---|---|---|
@@ -249,7 +249,7 @@ Milliseconds of work for one frame in `tests/perf/feed.sh`, with two sheets as o
 | a feed that is scrolled | 0.31 | 0.51 |
 | a spinner | 0.17 | 0.19 |
 
-`tests/perf/smooth.sh` flings lists and prints the work for each picture. The clock of the device goes only while its process works (`TINYDROID_CLOCK=work`), so other programs on the same computer do not change the numbers. `jank on` and `jank off` in a script measure any part.
+`tests/smooth.sh` flings lists and prints the work for each picture. The clock of the device goes only while its process works (`TINYDROID_CLOCK=work`), so other programs on the same computer do not change the numbers. `jank on` and `jank off` in a script measure any part.
 
 ### Text and languages
 
@@ -311,11 +311,9 @@ A game may use as much memory, as many cores and as many frames as it wants. `Pr
 
 ### Packages
 
-There is no database of packages: `Pm.java` reads manifests straight from the APKs, with the framework's own `PackageParser`. An app that consists of several APKs is a folder `/data/app/<package>` with `base.apk` and `split_*.apk`. `Bundles.java` unpacks archives (.xapk, .apks, .apkm, .apk+, .zip), chooses the parts that are needed, and puts OBB files into `Android/obb/<package>`.
+There is no database of packages: `Pm.java` reads manifests straight from the APKs, with the framework's own `PackageParser`. An app that consists of several APKs is a folder `/data/app/<package>` with `base.apk` and `split_*.apk`. `Bundles.java` unpacks archives (.xapk, .apks, .apkm, .zip), chooses the parts that are needed, and puts OBB files into `Android/obb/<package>`.
 
 `Installer.java` serves `PackageInstaller` sessions. What an app hands in is checked (complete, signature, processor, version), then `Install.java` asks the user. An app hears the truth about who has installed it.
-
-`Queries.java` has the rules of Android 11 about which other apps an app sees. `Pm.sees` is the one place that decides. The manifest of the app is read when it asks about others for the first time, or when one comes or goes, and those of the others only if it asks for what they open or for their providers; nothing of that is written down.
 
 When several activities take an intent equally well, `Pm.resolveIntent` answers with `ResolverActivity`, and `Atm` shows the sheet of `Share.java`.
 
@@ -380,7 +378,6 @@ It is the shell of a phone that somebody has bought: no root, and `run-as` only 
 Tinydroid is for one person at a window and for developing apps. Some limits belong to that. They are part of the code, and no option, file, variable or build profile changes them:
 
 - One device per computer (`host/src/one.rs`). A second start brings the first one to the front or ends with a message, whichever user, folder or copy of the program it comes from.
-- A real computer (`host/src/real.rs`). From a virtual machine or a container no program can see what else runs on the computer, so no device starts there. Tinydroid does not look for names, because a virtual machine can have any. It asks for what only a computer has: a thermometer in the processor, and parts that somebody sells.
 - What a program does to an app (taps, keys, text, a random monkey, reading its views) works only while the app in front is debuggable or belongs to Tinydroid (`core/src/robot.rs`). This holds for adb and for scripts in the same way.
 - Keys that stand for fingers (`core/src/keymap.rs`) do so for the keyboard of whoever sits at the window. One press is one finger, and nothing there repeats or waits. What a program sends does not come through there.
 - No root, and no data of other apps through adb, unless they are debuggable.
@@ -400,7 +397,6 @@ The system image is one pack of blocks of 32 KiB that are compressed separately 
 
 ## When something breaks
 
-- The window on Linux (`host/src/unix/window.rs`) speaks the protocol of X11 over its socket (`x11.rs`), because a library for windows would take more memory than the home screen. The page in the browser and the window have the same interface to the device (`Front` in `serve.rs`). When another app comes, the process replaces itself; the socket and the number of the window go along, so the window stays. The picture lies in memory that the X server reads, too, and its pages go back a second after the last one. Another size than that of the device is made by the server (RENDER).
 - On Windows the app comes back by itself (`remember`, `rise` in `host/src/win/window.rs`). The broken process writes its record, starts the next one and ends. All of that happens without the heap and without locks, because those may be what is broken. An app that did not even run for half a minute goes back to the home screen.
 - If the main loop does not go round for 2 seconds, the place is written to the log; after 10 seconds the user is asked (`watch` in `host/src/win/mod.rs`).
 - If the main thread of an app does not take a touch for 10 seconds, Tinydroid offers to open the app again, as Android does (`Machine::listens`).

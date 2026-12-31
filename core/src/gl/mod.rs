@@ -156,7 +156,7 @@ pub enum Shown { Frame(show::Frame), Pixels(Level), Nothing }
 impl Surface {
     pub fn new(w: i32, h: i32, f: F, z: bool, st: bool) -> Surface { Surface { w: w.clamp(1, MAX as i32), h: h.clamp(1, MAX as i32), f, z, st, pass: None, px: None, deep: None, keep: false, frames: 0, card: None } }
     /// Has nothing been drawn since the last frame went away?
-    pub fn fresh(&self) -> bool { self.pass.is_none() && (self.px.is_none() || self.keep) && self.card.as_ref().map_or(true, |b| !b.used) }
+    pub fn fresh(&self) -> bool { self.pass.is_none() && (self.px.is_none() || self.keep) && self.card.is_none() }
     fn begin(&mut self) -> &mut Pass {
         if self.pass.is_none() {
             let mut b = Buf::new(self.f);

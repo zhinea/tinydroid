@@ -88,7 +88,7 @@ pub async fn run(sh: &mut Sh, a: &[String], name: &str, fd: &Fds) -> Option<i32>
             0
         }
         "free" => { let (all, used) = (cx.vm().ext.fw.ram_mb as u64 * 1024, cx.vm().host.resident().0); let (h, u) = if a.iter().any(|x| x == "-h" || x == "-m") { (1024, "M") } else { (1, "") }; let f = |n: u64| if h > 1 { format!("{}{u}", n / h) } else { (n * 1024).to_string() }; say(format!("\t\ttotal        used        free      shared     buffers\nMem:   {:>12}{:>12}{:>12}{:>12}{:>12}\n-/+ buffers/cache:  {:>12}{:>12}\nSwap:  {:>12}{:>12}{:>12}\n", f(all), f(used), f(all.saturating_sub(used)), 0, 0, f(used), f(all.saturating_sub(used)), 0, 0, 0)).await }
-        "logcat" => logcat(cx, a, fd, sh.stays, sh.vars.get("ANDROID_LOG_TAGS").filter(|v| sh.exported.contains("ANDROID_LOG_TAGS")).cloned()).await,
+        "logcat" => logcat(cx, a, fd, sh.stays).await,
         "log" => { let (o, r) = opts(a, "tpb"); let g = |c| o.iter().find(|x| x.0 == c).map(|x| x.1.clone()); let p = g('p').and_then(|p| p.to_lowercase().chars().next().and_then(|c| "vdiwef".find(c))).map_or(4, |i| i as i32 + 2); let t = g('t').unwrap_or("log".into()); cx.vm().log(p, &t, &r.join(" ")); 0 }
         "screencap" => {
             let (o, r) = opts(a, "d");
@@ -423,7 +423,7 @@ async fn input(cx: &Cx, a: &[String], fd: &Fds) -> i32 {
 
 // ---- the log ----
 /// `stays`: when another app comes, this goes on in its process, with the same words and `--go-on`. The log is a new one there, and all of it is news.
-async fn logcat(cx: &Cx, a: &[String], fd: &Fds, stays: bool, env_tags: Option<String>) -> i32 {
+async fn logcat(cx: &Cx, a: &[String], fd: &Fds, stays: bool) -> i32 {
     let (mut dump, mut form, mut last, mut since, mut pid, mut re, mut max, mut silent, mut binary) = (false, Form { kind: "threadtime".into(), more: vec![] }, None, None, None, None, usize::MAX, false, false);
     let (mut spec, mut bufs): (Vec<String>, Vec<String>) = Default::default();
     let mut out = fd.o.clone();
@@ -472,10 +472,7 @@ async fn logcat(cx: &Cx, a: &[String], fd: &Fds, stays: bool, env_tags: Option<S
     // tag:priority; later ones win
     let pr = |c: &str| match c.to_uppercase().chars().next() { Some('D') => 3, Some('I') => 4, Some('W') => 5, Some('E') => 6, Some('F') => 7, Some('S') => 8, _ => 2 };
     let (mut rest, mut tags) = (if silent { 8u8 } else { 2 }, vec![]);
-    // what ANDROID_LOG_TAGS had is the filter when none came on the line, as in Android's logcat, and goes with the reader to the next process
-    let env_tags = env_tags.filter(|e| !e.is_empty() && spec.is_empty() && !silent);
-    for s in spec.iter().chain(env_tags.as_ref()).flat_map(|s| s.split([' ', ','])).filter(|s| !s.is_empty()) { let (t, p) = s.split_once(':').map_or((s, 2), |(t, p)| (t, pr(p))); if t == "*" { rest = p; } else { tags.push((t.to_string(), p)); } }
-    if let Some(t) = env_tags { keep.push(t); }
+    for s in spec.iter().flat_map(|s| s.split([' ', ','])).filter(|s| !s.is_empty()) { let (t, p) = s.split_once(':').map_or((s, 2), |(t, p)| (t, pr(p))); if t == "*" { rest = p; } else { tags.push((t.to_string(), p)); } }
     let main = bufs.is_empty() || bufs.iter().any(|b| matches!(b.as_str(), "main" | "system" | "default" | "all"));
     let crash = bufs.iter().any(|b| b == "crash");
     let mut want = |l: &Line| (main || crash && l.prio >= 6 && matches!(l.tag.as_str(), "AndroidRuntime" | "DEBUG")) && l.prio >= tags.iter().rev().find(|t| t.0 == l.tag).map_or(rest, |t| t.1) && pid.map_or(true, |p| p == PID) && since.map_or(true, |s| l.ms >= s) && re.as_mut().map_or(true, |r| r.hit(l.text.as_bytes()));
@@ -495,8 +492,6 @@ async fn logcat(cx: &Cx, a: &[String], fd: &Fds, stays: bool, env_tags: Option<S
                 if let Some(l) = l { if want(&l) { if !w.put(text(cx, &l, &form)).await { return 0; } n += 1; if n >= max { break; } } }
             }
             None => {
-                // all of it is read, or somebody has cleared the log: from here on, or else the wait below would be over at once, again and again, and nothing else would have a turn
-                at = ring().unwrap().head;
                 if !w.end().await || dump { break; }
                 if cx.leaving() {
                     if max != usize::MAX { keep.extend(["-m".into(), (max - n).to_string()]); }

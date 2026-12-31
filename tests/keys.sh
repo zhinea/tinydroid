@@ -55,7 +55,7 @@ ok "and replaced" "grep -q '^tap 35 0.1389 0.3125$' $K && [ \$(grep -c ' 35 ' $K
 run "$E; tap 100 400; wait 200; views; tap $R; $E"
 ok "a circle that is clicked can be deleted" "grep -q 'Delete G?' $T/log && ! grep -q ' 35 ' $K && [ \$(wc -l < $K) = 3 ]"
 # the page in the settings: it shows the app, its map is switched off and on again there, and from there the app opens with the layer above it. It counts what counts:
-printf 'tap 820 0 0\nkey 42 800\ntap 40 0.5 NaN\ntap 41 1.5 0.5\nkey 42 1000\ntap 3 0.5 0.5\nswipe 4 0 0 1 1\n' >> $K
+printf 'tap 40 0.5 NaN\ntap 41 1.5 0.5\nkey 42 1000\ntap 3 0.5 0.5\nswipe 4 0 0 1 1\n' >> $K
 # (its line is the ninth that can be chosen in the settings)
 page() { $B --sys $I --data $T/d --log 4 --locale en-US --open '/system/app/home.apk intent:#Intent;component=id.tinydroid.home/.Settings;end' --script "until Settings 20000; wait 300; $(printf 'key %d; ' 20 20 20 20 20 20 20 20 20 66) wait 700; $1" > $T/log 2>&1; }
 page views; C=$(grep -a 'W views: .*CheckBox' $T/log | tail -1 | sed -E 's/.* ([0-9]+),([0-9]+) ([0-9]+)x([0-9]+) .*/\1 \2 \3 \4/' | { read x y w h && echo "$((x + w / 2)) $((y + h / 2))"; }); P=$(spot "6 keys")
@@ -64,16 +64,6 @@ page "tap $C; views"; ok "a map is switched off" "grep -qx off $K && grep -q '\"
 page "tap $C; tap $P; wait 300; views"; ok "and on" "! grep -qx off $K && grep -q '\"Copy to another app\" size' $T/log"
 page "tap $P; wait 300; tap $(spot Edit); until KeyEditor 20000; wait 300"
 ok "from there the app opens, with the layer above it" "grep -q 'Drawn(\"KeyEditor' $T/log"
-
-# A gamepad button and the letter on it are different keys.
-rm -f $K
-run "$E; board 0 800; board 1 800; tap 360 900; $E; board 0 800; board 0 800; board 1 820; board 0 29; board 1 29"
-ok "a gamepad button in the editor, held and then disconnected" "has 'tap 800 0.5000 0.7031' && [ \"\$(came)\" = 'down 0: 0@360,900|up 0: 0@360,900|key 29 down|key 29 up' ]"
-run "$E; board 0 800; board 1 800; tap 100 400; wait 250; views; board 0 4; board 1 4; $E; board 0 800; board 1 800"
-ok "the binding survives a restart and declining a replacement" "grep -q 'is used already' $T/log && has 'tap 800 0.5000 0.7031' && [ \"\$(came)\" = 'down 0: 0@360,900|up 0: 0@360,900' ]"
-echo off >> $K
-run "board 0 800; board 1 800; key 29"
-ok "a disabled pad sends nothing and a program still sends keys" "[ \"\$(came)\" = 'key 29 down|key 29 up' ]"
 
 # ---- the page of --serve: something that speaks as it does. What a page has said of a key counts until it is gone, and a new one hears whether somebody writes text ----
 for i in $(seq 29 38); do echo "tap $i 0.$((i - 19)) 0.5"; done > $K; Q=$(python3 -c 'import socket; print(socket.create_server(("127.0.0.1", 0)).getsockname()[1])')
@@ -124,8 +114,6 @@ c, t = sys.argv[1:]; got, end = {}, threading.Event()
 # in the place of the device: it keeps what it is told
 DEV = """<script>
 window.all = [];
-window.pad = { mapping: 'standard', connected: true, index: 0, buttons: [{ pressed: false }], axes: [0, 0] };
-Object.defineProperty(navigator, 'getGamepads', { value: () => [pad] });
 window.WebSocket = class { readyState = 1; constructor() { window.dev = this; } addEventListener() { } send(m) { all.push(m); } };
 window.Worker = class { constructor() { window.dev = this; } postMessage(m) { all.push(m.t === 'key' ? `k ${m.a} ${m.code} ${m.meta || 0}` : m.t === 'text' ? 'x ' + m.s : m.t); } };
 </script>"""
@@ -151,10 +139,6 @@ HAND = """<script>onload = async () => {
   part('somebody writes', () => { press(c, 'KeyW', 'w'); hears('typing 1'); hold(f, 'KeyW', 'w'); lift(f, 'KeyW', 'w'); hold(f, 'Enter', 'Enter'); lift(f, 'Enter', 'Enter'); });
   // (that of --serve is told, and the other one knows that by itself)
   part('another app', () => { web ? dev.onmessage({ data: { starting: '' } }) : hears('typing 0'); press(c, 'KeyW', 'w'); lift(c, 'KeyW', 'w'); });
-  const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
-  all.length = 0; c.focus(); await frame(); await frame();
-  pad.buttons[0].pressed = true; await frame(); await frame(); c.blur();
-  r.push('gamepad: ' + all.join(', '));
   await fetch(web ? 'web' : 'serve', { method: 'POST', body: r.join('\\n') }); if (!web) location.href = 'web.html';
 };</script>"""
 WANT = """a letter: k 0 51 0, k 0 51 0, k 0 51 0, k 1 51 0
@@ -167,15 +151,12 @@ somebody clicks elsewhere: k 0 62 0, k 1 62 0
 a key of a Mac: k 0 32 0, k 1 32 0
 the keyboard is asked for: k 0 66 0, k 0 66 0, k 0 66 0, k 1 66 0
 somebody writes: k 0 51 0, k 1 51 0, k 0 66 0, k 0 66 0, k 0 66 0, k 1 66 0
-another app: k 0 51 0, k 1 51 0
-gamepad: k 0 800 0, k 1 820 0"""
+another app: k 0 51 0, k 1 51 0"""
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(s):
         f = {'/': 'host/src/serve.html', '/web.html': 'web/www/index.html'}.get(s.path)
         if not f: return s.send_error(404)
-        pad = open('web/www/gamepad.js', encoding='utf-8').read()
-        html = open(f, encoding='utf-8').read().replace('/* gamepad */', pad).replace('<script src="gamepad.js"></script>', '<script>' + pad + '</script>')
-        b = (html.replace('<script>', DEV + '<script>', 1) + HAND).encode()
+        b = (open(f, encoding='utf-8').read().replace('<script>', DEV + '<script>', 1) + HAND).encode()
         s.send_response(200); s.send_header('Content-Type', 'text/html; charset=utf-8'); s.send_header('Content-Length', str(len(b))); s.end_headers(); s.wfile.write(b)
     def do_POST(s):
         got[s.path[1:]] = s.rfile.read(int(s.headers['Content-Length'])).decode(); s.send_response(200); s.send_header('Content-Length', '0'); s.end_headers()
@@ -190,7 +171,7 @@ for n in ('serve', 'web'):
 sys.exit(any(got.get(n) != WANT for n in ('serve', 'web')))
 END
 
-# ---- the window of the Windows program under Wine, on GitHub's computers (EXE; docs/building.md), with its image (tools/dev/winimage.sh) and real keys: what went down comes up, whatever the key stands for by then ----
+# ---- the window of the Windows program under Wine (EXE; docs/building.md), with its image (tools/dev/winimage.sh) and real keys: what went down comes up, whatever the key stands for by then ----
 . tools/dev/env.sh; EXE=$(realpath -m "$EXE"); W=$T/w; G=$W/tinydroid.log
 x() { xdotool "$@"; sleep .3; }
 # so far from the left and from the lower edge of the window
@@ -211,7 +192,7 @@ window() {
   at 274 88; x key --delay 0 ctrl+shift+F9; sleep .7; x key ctrl+shift+F9; sleep .7; at 274 408
   xdotool key alt+F4; wait $M 2> /dev/null; kill $X; wait $X 2> /dev/null; tail -n +$((n + 1)) $G | tr -d '\r' > $T/log
 }
-if [ "$GITHUB_ACTIONS" ] && [ -f "$EXE" ] && [ -d "$WSYS/system" ] && type "$WINE" Xvfb xdotool > /dev/null 2>&1; then window
+if [ -f "$EXE" ] && [ -d "$WSYS/system" ] && type "$WINE" Xvfb xdotool > /dev/null 2>&1; then window
   ok "in the window of the Windows program, what went down comes up" "[ \"\$(came)\" = 'down 0: 0@270,288|pointer_down 1: 0@270,288 1@162,672|pointer_up 0: 0@270,288 1@162,672|up 1: 1@162,672|down 0: 0@162,672|pointer_down 1: 0@162,672 1@378,672|pointer_up 0: 0@162,672 1@378,672|up 1: 1@378,672|down 0: 0@135,480|up 0: 0@135,480|down 0: 0@270,920|up 0: 0@270,920|down 0: 0@270,600|up 0: 0@270,600' ]"
-else echo "not a computer of GitHub, or no Windows program, no image for it, no Wine, Xvfb or xdotool here: its window is not tried"; fi
+else echo "no Windows program, no image for it, no Wine, Xvfb or xdotool here: its window is not tried"; fi
 rm -rf $T; echo "$N ok, $F failed"; [ $F = 0 ]

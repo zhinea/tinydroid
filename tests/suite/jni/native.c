@@ -650,23 +650,3 @@ long Java_id_tinydroid_suite_Native_grows(void *env, void *cls, void *path, long
     if (munmap(b, 4096) || mmap(b + 16384, 4096, 3, 0x32, -1, 0) != b + 16384 || ftruncate(fd, 0)) return -3;
     munmap(room + 16384, 49152); close(fd); return (long)b;
 }
-
-static void string_v(void **env, void *s, void *k, void *m, ...) { __builtin_va_list v; __builtin_va_start(v, m); ((void (*)(void *, void *, void *, void *, __builtin_va_list))((void **)*env)[92])(env, s, k, m, v); __builtin_va_end(v); }
-/** A string by AllocObject and its constructor. how: 0 to 2 the three ways to hand over arguments, 3 as a virtual call, 4 by a global reference */
-void *Java_id_tinydroid_suite_Native_string(void **env, void *cls, int how, void *bytes, void *charset) {
-#define J(n) ((void *)((void **)*env)[n])
-    void *k = ((void *(*)(void *, const char *))J(6))(env, "java/lang/String"), *m = ((void *(*)(void *, void *, const char *, const char *))J(33))(env, k, "<init>", "([BLjava/lang/String;)V");
-    void *s = ((void *(*)(void *, void *))J(27))(env, k), *l = s;
-    if (how == 4) s = ((void *(*)(void *, void *))J(21))(env, l);
-    void *a[2] = { bytes, charset };
-    if (how == 2) ((void (*)(void *, void *, void *, void *, void *))J(93))(env, s, k, m, a);
-    else if (how == 3) ((void (*)(void *, void *, void *, ...))J(61))(env, s, m, bytes, charset);
-    else if (how == 1) string_v(env, s, k, m, bytes, charset);
-    else ((void (*)(void *, void *, void *, void *, ...))J(91))(env, s, k, m, bytes, charset);
-    if (how < 4) return s;
-    // the first reference still stands for the empty one
-    if (((unsigned char (*)(void *))J(228))(env)) return 0;
-    void *r = ((int (*)(void *, void *))J(164))(env, l) ? 0 : ((void *(*)(void *, void *))J(25))(env, s);
-    ((void (*)(void *, void *))J(22))(env, s);
-    return r;
-}

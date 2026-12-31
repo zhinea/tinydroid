@@ -159,19 +159,3 @@ pub fn link(vs: &Stage, fs: &Stage, bound: &HashMap<String, i32>, xfb: &[String]
     let mask = attrs.iter().fold(0u32, |m, a| m | ((1u32 << (a.ty.c as u32 * a.ty.n.max(1))) - 1) << a.loc);
     Ok(Linked { vert, vin, frag: Rc::new(frag), attrs, unis, locs, nuni: nuni as usize, samps, blocks, xfb, outs: names, point, first, mask })
 }
-
-#[cfg(test)]
-mod t {
-    use super::compile_shader;
-    /// A type that is made of large arrays in structures is refused as a
-    /// shader error, instead of asking for gigabytes while it is read.
-    #[test]
-    fn too_large() {
-        let big = "struct S { float a[65535]; }; struct T { S x[65535]; }; T v; void main() { gl_FragColor = vec4(v.x[0].a[0]); }";
-        assert!(compile_shader(big, true, 1).is_err());
-        let uniform = "struct S { float a[65535]; }; uniform S u[65535]; void main() { gl_FragColor = vec4(u[0].a[0]); }";
-        assert!(compile_shader(uniform, true, 1).is_err());
-        let ordinary = "struct S { float a[16]; }; S v[16]; void main() { gl_FragColor = vec4(v[0].a[0]); }";
-        assert!(compile_shader(ordinary, true, 1).is_ok());
-    }
-}

@@ -1,11 +1,10 @@
 # Tries the Windows package of a release on a real Windows, with the check that is in the package (tinydroid.exe --check): when the repository is opened to the public, by hand, and before
-# release.yml publishes something. This Windows is a virtual machine, and what people get does not start there: release.yml makes a program for the check that does. By hand there is none, so
-# that is for versions up to 0.11.5; to try a later one, start release.yml and let it publish nothing.
+# release.yml publishes something.
 name: windows
 on:
   public:
   workflow_dispatch: { inputs: { tag: { description: 'Which release? Empty for the newest one', type: string } } }
-  workflow_call: { inputs: { tag: { type: string }, program: { type: string } } }
+  workflow_call: { inputs: { tag: { type: string } } }
 # (only those who may write can see a draft)
 permissions: { contents: write }
 
@@ -30,22 +29,8 @@ jobs:
           & $d -SignatureUpdate | Select-Object -Last 1
           foreach ($f in Get-ChildItem tinydroid-*.zip, tinydroid-windows\*.exe) { "---- $($f.Name)"; & $d -Scan -ScanType 3 -File $f.FullName -DisableRemediation | Select-Object -Last 14 }
           exit 0
-      - name: what people get does not start here
-        run: |
-          if ([version]$env:TAG.TrimStart('v') -le [version]'0.11.5') { 'This version does not know that yet.'; exit 0 }
-          foreach ($a in @('--serve', '0'), @('--check')) {
-            $p = Start-Process -PassThru -FilePath "tinydroid-windows\tinydroid-$env:TAG.exe" -ArgumentList $a; $null = $p.Handle
-            # (--check says why in a window, and waits until somebody closes it)
-            if (!$p.WaitForExit(20000)) { $p.Refresh(); $null = $p.CloseMainWindow() }
-            if (!$p.WaitForExit(20000)) { $p.Kill(); "It runs: $a"; exit 1 }
-            if ($p.ExitCode -ne 3) { "Code $($p.ExitCode): $a"; exit 1 }
-          }
-      - if: inputs.program
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { name: '${{ inputs.program }}', path: tinydroid-windows }
       - run: |
-          $e = if (Test-Path tinydroid-windows\tinydroid.exe) { 'tinydroid.exe' } else { "tinydroid-$env:TAG.exe" }
-          $p = Start-Process -PassThru -FilePath "tinydroid-windows\$e" -ArgumentList '--check'; $null = $p.Handle
+          $p = Start-Process -PassThru -FilePath "tinydroid-windows\tinydroid-$env:TAG.exe" -ArgumentList '--check'; $null = $p.Handle
           if (!$p.WaitForExit(600000)) { $p.Kill(); $p.WaitForExit(); 'It has not come to its end.' }
           # (0.11.0 still calls its report pemeriksaan.txt)
           Get-Content tinydroid-windows\storage\check.txt, tinydroid-windows\storage\pemeriksaan.txt -Encoding UTF8 -ErrorAction SilentlyContinue

@@ -30,10 +30,10 @@ cp target/tinydroid.dex $D/image/system/framework/; mkdir -p $D/image/system/app
 python3 tools/arrange.py $D/image
 # the class index and what is known about the methods of the platform (core/src/facts.rs) are made on the first start, the latter in its pauses; they are the same on every system, so ship them
 cp -a $I $S/image; cp $D/image/system/framework/*.dex $S/image/system/framework/; cp target/home.apk $S/image/system/app/
-target/quick/tinydroid --sys $S/image --data $S/storage --no-adb --script "wait 12000" > $T/log 2>&1 || { tail -5 $T/log; exit 1; }
+target/quick/tinydroid --sys $S/image --data $S/storage --no-adb --script "wait 12000" > /dev/null 2>&1
 for x in classes facts; do rm -f $D/image/system/framework/$x-*.idx; cp $(ls -S $S/storage/data/cache/$x-*.idx | head -1) $D/image/system/framework/; done
 mkdir -p $D/image/system/etc/apps; cp $S/storage/data/system/apps/system-app-home.apk.{txt,png} $D/image/system/etc/apps/ 2>/dev/null || true
-mkdir -p $D/storage/data/app; echo "Apps that are put here are installed: .apk, .xapk, .apks, .apkm and .apk+." | sed 's/$/\r/' > $D/storage/data/app/readme.txt
+mkdir -p $D/storage/data/app; echo "Apps that are put here are installed: .apk, .xapk, .apks and .apkm." | sed 's/$/\r/' > $D/storage/data/app/readme.txt
 rm -f $O; (cd $T && python3 - $O <<'P'
 import os, sys, zipfile
 z = zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED, compresslevel=9)

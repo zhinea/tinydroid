@@ -24,10 +24,9 @@ final class Keymap {
             if (d < 0 || w.length < 1 + KEYS[d] + PLACES[d]) return null;
             int[] k = new int[KEYS[d]]; float[] p = new float[PLACES[d]];
             try {
-                for (int i = 0; i < k.length; i++) { k[i] = Integer.parseInt(w[1 + i]); if (k[i] < 1 || k[i] > 999 || k[i] == 820) return null; }
+                for (int i = 0; i < k.length; i++) { k[i] = Integer.parseInt(w[1 + i]); if (k[i] < 1 || k[i] > 999) return null; }
                 for (int i = 0; i < p.length; i++) { p[i] = Float.parseFloat(w[1 + k.length + i]); if (!(p[i] >= 0 && p[i] <= 1)) return null; }
             } catch (NumberFormatException e) { return null; }
-            if (w[0].equals("key") && pad(k[1])) return null;
             Entry e = new Entry(w[0], k, p);
             for (int x : e.pressed()) if (x == KeyEvent.KEYCODE_HOME || x == KeyEvent.KEYCODE_BACK) return null;
             return e;
@@ -61,10 +60,7 @@ final class Keymap {
     static List<String> apps() { ArrayList<String> r = new ArrayList<>(); String[] l = DIR.list(); if (l != null) for (String s : l) if (!s.endsWith("~")) r.add(s); return r; }
 
     /** What stands on a key */
-    static boolean pad(int k) { return k >= 800 && k < 820; }
-    private static final String[] PAD = { "A○", "B○", "X○", "Y○", "L1", "R1", "L2", "R2", "Select", "Start", "L3", "R3", "D↑", "D↓", "D←", "D→", "L↑", "L↓", "L←", "L→" };
     static String name(int k) {
-        if (pad(k)) return PAD[k - 800];
         switch (k) {
             case KeyEvent.KEYCODE_DPAD_UP: return "↑"; case KeyEvent.KEYCODE_DPAD_DOWN: return "↓"; case KeyEvent.KEYCODE_DPAD_LEFT: return "←"; case KeyEvent.KEYCODE_DPAD_RIGHT: return "→";
             case KeyEvent.KEYCODE_SPACE: return tr("Space"); case KeyEvent.KEYCODE_DEL: return "Backspace"; case KeyEvent.KEYCODE_FORWARD_DEL: return "Delete";

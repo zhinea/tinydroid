@@ -860,9 +860,6 @@ Kartu grafis tidak dipakai kali ini, karena terakhir kali Tinydroid berhenti di 
 {0} has stopped: {1}.
 {0} telah berhenti: {1}.
 
-{0} can't run here: it is protected by Google Play, and that protection does not work in Tinydroid.
-{0} tidak bisa berjalan di sini: aplikasi ini dilindungi Google Play, dan perlindungan itu tidak berfungsi di Tinydroid.
-
 # (such a why)
 it closed itself (code {0})
 menutup dirinya sendiri (kode {0})
@@ -974,7 +971,7 @@ Berkas tidak bisa disalin ke {0}
 
 # (a button that brings the keyboard)
 Keyboard
-Papan ketik
+Ketik
 
 Rotate
 Putar
@@ -1014,9 +1011,6 @@ Tinydroid sudah berjalan di komputer ini, tanpa jendela, pada pengguna lain atau
 Tinydroid can't make sure that it is the only one on this computer: {0}
 Tinydroid tidak bisa memastikan bahwa ia satu-satunya di komputer ini: {0}
 
-Tinydroid doesn't run in a virtual machine, an emulator or a container. Start it on the computer itself. ({0})
-Tinydroid tidak berjalan di mesin virtual, emulator, atau kontainer. Jalankan langsung di komputernya. ({0})
-
 Close that one first, then check again.
 Tutup yang itu dulu, lalu periksa lagi.
 
@@ -1049,7 +1043,7 @@ Tinydroid can't start.
 Tinydroid tidak bisa mulai.
 
 There is no file {0}.
-Tidak ada berkas {0}.
+Tidak ada file {0}.
 
 The folder "image" is missing. It belongs next to {0}.
 Folder "image" tidak ada di samping {0}.
@@ -1117,11 +1111,11 @@ Hapus tombol untuk {0}?
 Open a game first, then press Ctrl+Shift+F9.
 Buka game dulu, lalu tekan Ctrl+Shift+F9.
 
-Press a key or a gamepad button.
-Tekan tombol pada keyboard atau gamepad.
+Press the key that is to do something here.
+Tekan tombol yang akan dipakai di sini.
 
-Press a key or a gamepad button, or click a circle to delete it.
-Tekan tombol pada keyboard atau gamepad, atau klik lingkaran untuk menghapusnya.
+Press a key, or click a circle to delete it.
+Tekan tombol, atau klik lingkaran untuk menghapusnya.
 
 {0}: click the place that it touches, or drag for a swipe.
 {0}: klik tempat yang disentuhnya, atau seret untuk usapan.

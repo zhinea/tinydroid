@@ -70,7 +70,7 @@ If the change can cost memory or time, measure it before and after with the scri
 Tinydroid is for trying and developing apps. These limits are part of what it is, and changes that weaken them are not merged, however useful they are for a single case:
 
 1. Google's packages, a client for the Play Store, or anything that pretends to be Google Play Services, the Play Store or a Google account.
-2. A second device on the same computer, whether by an option, a variable, a file, a build profile or a cargo feature; and a device in a virtual machine, an emulator or a container such as Docker, because nobody can tell from in there whether it is the second one.
+2. A second device on the same computer, whether by an option, a variable, a file, a build profile or a cargo feature.
 3. A way for `adb`, a script or another app to tap, type or read the views in an app that is not debuggable.
 4. Root, or a shell that sees more than the shell of a phone.
 5. Switches that only tests need, in what people download. They belong behind the cargo feature `trace`.

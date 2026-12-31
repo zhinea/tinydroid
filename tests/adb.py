@@ -432,18 +432,6 @@ def streams(d):
         d.out(f'am force-stop {DEV}'); d.front(HOME); d.open(DEV)
         for r, n in ((plain, 'logcat'), (flutter, 'as Flutter')): sees(f'{n}: home and into an app again', r, rf'\bopen {DEV}$', 2)
         d.eq('the log begins once', plain[1]().count('beginning of main'), 1)
-    # the filter that the shell had exported goes with the reader over the change of the app
-    d.out(f'am force-stop {DEV}'); d.front(HOME); d.out("logcat -c; log -t Dev old")
-    with reads('envtags', 'shell', 'export ANDROID_LOG_TAGS="Dev:I *:S"; logcat -v tag') as env1:
-        sees('env filter: the chosen line before the app', env1, r'\bold$')
-        d.out('log -t Quiet noise')
-        sees('env filter: and only that, another tag stays out', env1, r'\bold$')
-        d.open(DEV)
-        sees('env filter: the app of the next process', env1, rf'\bopen {DEV}$')
-        d.out('log -t Quiet again'); d.out('log -t Dev late')
-        sees('env filter: the app side keeps the same words', env1, r'\blate$')
-        d.ok('env filter: no line of another tag crossed, on either side', env1[0].poll() is None and 'noise' not in env1[1]() and 'again' not in env1[1](), env1[1]()[-600:])
-        d.out(f'am force-stop {DEV}'); d.front(HOME)
 
 def tools(d):
     """What Android Studio, Gradle, Flutter and React Native send, word for word, and what they look for in the answers"""

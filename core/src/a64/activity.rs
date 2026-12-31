@@ -115,14 +115,14 @@ pub fn register(n: &mut Nats) {
         give_window(x.win);
         x.win = super::ndk::window_for(vm, a.r(3));
         if x.win == 0 { return Ok(0); }
-        x.seen = super::ndk::window_room(x.win);
+        x.seen = super::ndk::window_size(x.win);
         tell(vm, a.j(1), WINDOW, &[x.win])
     });
     n.n("onSurfaceChangedNative", |vm, a| {
         if let Some(r) = resume(vm) { return r; }
         let x = act(a.j(1));
         if x.win == 0 { return Ok(0); }
-        let s = super::ndk::window_room(x.win);
+        let s = super::ndk::window_size(x.win);
         if std::mem::replace(&mut x.seen, s) == s { return Ok(0); }
         tell(vm, a.j(1), RESIZED, &[x.win])
     });

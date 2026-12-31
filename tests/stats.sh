@@ -155,8 +155,8 @@ rows() { home "wait 300; tap 276 693; wait 700; $1" --size 720x8000; }
 rows views; ROW=$(at '(Send statistics)') LINK=$(at 'What is sent, and how'); rows "tap $LINK; tap $ROW; wait 300"; ok "the settings have the link" "url"
 ok "off there, and what waits is gone" "[ \"\$(grep ^stats $P)\" = stats=0 ] && [ ! -e $TALLY ]"
 rows "tap $ROW; wait 300"; ok "on again there, with another number" "grep -qxE 'stats=[0-9a-f-]{36}' $P && ! grep -q $ID $P && grep -qx stats-told=2 $P"
-# ---- the Windows program, on GitHub's computers, if it and Wine are there: a process that breaks leaves the last word to the one after it ----
-. tools/dev/env.sh; [ "$GITHUB_ACTIONS" ] && [ -f "$EXE" ] && [ -d "$WSYS/system" ] && command -v "$WINE" > /dev/null || { echo "not a computer of GitHub, or no Windows program, no image for it or no Wine here: not tried under Wine"; EXE=; }
+# ---- the Windows program, if it and Wine are here: a process that breaks leaves the last word to the one after it ----
+. tools/dev/env.sh; [ -f "$EXE" ] && [ -d "$WSYS/system" ] && command -v "$WINE" > /dev/null || { echo "no Windows program, no image for it or no Wine here: not tried under Wine"; EXE=; }
 if [ -n "$EXE" ]; then
   export DISPLAY=${DISPLAY:-:77} TINYDROID_GL=cpu; mkdir -p $T/w/data/app $T/w/data/system; cp $T/d/data/app/crash.apk $T/w/data/app/; printf "stats=$ID\nstats-told=2\n" > $T/w/data/system/prefs
   # breaks once in this way, and is there again

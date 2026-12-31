@@ -113,7 +113,6 @@ public final class Boot {
 
     /** Opens the app, or the home screen if that is not possible: then it says why. */
     private static String open() throws Exception {
-        if (!new java.io.File(Bundles.base(file)).exists()) file = Apps.now(file);
         String name = file.substring(file.lastIndexOf('/') + 1), why;
         if (file.startsWith("/system/")) { Pm.get().install(file); return null; }
         if (!new java.io.File(Bundles.base(file)).exists()) { android.util.Log.e("tinydroid", "is not there any more: " + file); why = tr("{0} is no longer in the storage folder. Install the app again.", name); }

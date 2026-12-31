@@ -210,7 +210,6 @@ fn computer(r: &mut Report, data: &str) {
         let wine = if wine == 0 { String::new() } else { let f: unsafe extern "C" fn() -> *const i8 = std::mem::transmute(wine); format!(", this is Wine {}", std::ffi::CStr::from_ptr(f() as *const _).to_string_lossy()) };
         r.note(&format!("Windows {}{}, {}.{}.{}.{}{wine}", if v[3] >= 22000 { 11 } else { v[1] }, registry(nt, "DisplayVersion").map_or(String::new(), |x| format!(" {x}")), v[1], v[2], v[3], registry(nt, "UBR").unwrap_or_default()));
         r.note(&format!("{}, {} cores", registry("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", "ProcessorNameString").unwrap_or("processor".into()).trim(), std::thread::available_parallelism().map_or(0, |n| n.get())));
-        if let Some(e) = crate::real::guest() { r.note(&format!("This is a virtual machine: {e}")); }
         let mut m = Ram { size: 64, ..Default::default() };
         GlobalMemoryStatusEx(&mut m);
         r.note(&format!("RAM {} MB, free {} MB; {} MB more can be reserved", m.v[0] >> 20, m.v[1] >> 20, m.v[3] >> 20));

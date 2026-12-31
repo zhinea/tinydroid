@@ -23,8 +23,8 @@ const hear = d => {   // 48 kHz, left and right in turn; pieces follow each othe
   const s = ac.createBufferSource(); s.buffer = b; s.connect(ac.destination); s.start(heard); heard += n / 48000;
 };
 function open() {
-  ws = new WebSocket('ws://' + location.host + '/ws'); ws.binaryType = 'arraybuffer'; ws.onopen = () => { if (ac) say('sound'); resetPad(); resumePad(); };
-  ws.onclose = () => { resetPad(); $('m').textContent = `[[Disconnected, trying again]]`; setTimeout(open, 400); };
+  ws = new WebSocket('ws://' + location.host + '/ws'); ws.binaryType = 'arraybuffer'; ws.onopen = () => ac && say('sound');
+  ws.onclose = () => { $('m').textContent = `[[Disconnected, trying again]]`; setTimeout(open, 400); };
   ws.addEventListener('message', e => { if (typeof e.data === 'string' && e.data.startsWith('url http') && confirm(`[[An app wants to open this page in the browser:]]\n\n` + e.data.slice(4, 304))) window.open(e.data.slice(4), '_blank', 'noopener'); });
   ws.onmessage = e => {
     if (typeof e.data === 'string') { const [k, ...r] = e.data.split(' '), v = r.join(' '); if (k === 'mem') $('m').textContent = v; else if (k === 'fps') $('f').value = v; else if (k === 'language') location.reload(); else if (k === 'more') more && more(); else if (k === 'typing') { typing = v === '1'; half = false; $('t').value = last = ''; $('t').blur(); (typing ? $('t') : c).focus(); } else if (k === 'caret') place(v.split(' ').map(Number)); else if (k === 'keyboard' && v === '1') { $('t').value = last = ''; $('t').focus(); } else if (k === 'keyboard' && !typing) c.focus(); return; }
@@ -62,8 +62,6 @@ c.onpointercancel = e => { if (down) { down = false; say('t 3 ' + at(e)); } };
 c.oncontextmenu = e => { e.preventDefault(); key(4); };
 // Chrome counts a wheel in pixels, Firefox in lines: one notch is 100 there and 3 here, so lines and pages are made pixels first
 c.addEventListener('wheel', e => { e.preventDefault(); const k = [1, 33, 400][e.deltaMode] || 1, far = d => -Math.max(-120, Math.min(120, d * k)) * 1.4; say(`w ${at(e)} ${far(e.deltaX)} ${far(e.deltaY)} ${+((Math.abs(e.deltaY) + Math.abs(e.deltaX)) * k >= 50)}`); }, { passive: false });
-/* gamepad */
-const { start: resumePad, reset: resetPad } = gamepad(c, (a, k) => say(`k ${a} ${k} 0`));
 const key = (k, m) => { say(`k 0 ${k} ${m || 0}`); say(`k 1 ${k} ${m || 0}`); };
 for (const b of document.querySelectorAll('[data-k]')) b.onclick = () => key(+b.dataset.k);
 const K = { Backspace: 67, Enter: 66, Tab: 61, Escape: 4, ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22, Delete: 112, Home: 122, End: 123, PageUp: 92, PageDown: 93 };

@@ -12,7 +12,7 @@ import static tinydroid.Sys.tr;
 
 /**
  * Apps in several parts. Installed they are a folder /data/app/<package> with base.apk and split_<name>.apk, which the
- * framework reads by itself. They come as archives (.xapk, .apks, .apkm, .apk+, or a .zip with APKs in it) of up to many
+ * framework reads by itself. They come as archives (.xapk, .apks, .apkm, or a .zip with APKs in it) of up to many
  * gigabytes: the parts that this device needs are copied out piece by piece, the data of games (OBB) goes to its place.
  */
 public final class Bundles {
@@ -36,7 +36,7 @@ public final class Bundles {
 
     // ---- archives ----
     /** Is this the name of an archive with an app in it? A .zip can be one, too: `holds` knows. */
-    public static boolean named(String n) { n = n.toLowerCase(Locale.ROOT); return n.endsWith(".xapk") || n.endsWith(".apks") || n.endsWith(".apkm") || n.endsWith(".apk+") || n.endsWith(".zip"); }
+    public static boolean named(String n) { n = n.toLowerCase(Locale.ROOT); return n.endsWith(".xapk") || n.endsWith(".apks") || n.endsWith(".apkm") || n.endsWith(".zip"); }
     /** Are there apps in this archive? (An APK is an archive as well, but it is an app.) */
     public static boolean holds(File f) {
         try (RandomAccessFile z = new RandomAccessFile(f, "r")) { boolean apk = false; for (Item i : list(z)) { if (i.name.equals("AndroidManifest.xml")) return false; apk |= i.apk(); } return apk; } catch (IOException e) { return false; }
@@ -83,7 +83,6 @@ public final class Bundles {
                 if (i.packed == BIG && y + 8 <= end) { i.packed = i64(d, y); y += 8; }
                 if (i.at == BIG && y + 8 <= end) i.at = i64(d, y);
             }
-            if (i.size < 0 || i.packed < 0 || i.at < 0) throw new Fault("The list of its contents is damaged.");
             if (!i.name.endsWith("/")) l.add(i);
             o = end + u16(d, o + 32);
         }
@@ -96,18 +95,15 @@ public final class Bundles {
         Meter(String what, long all) { this.what = what; this.all = all; }
         void add(int n) { done += n; long t = SystemClock.uptimeMillis(); if (t - told > 900) { told = t; long p = done * 100 / Math.max(all, 1); Sys.host("toast 2000 " + (what == null ? tr("Installing game data: {0}%", p) : tr("Installing {0}: {1}%", what, p))); } }
     }
-    /** Copies one file out of an archive; a failure leaves no partial file behind. */
+    /** Copies one file out of an archive. */
     private static void out(RandomAccessFile f, Item i, File to, Meter m) throws IOException {
-        try { extract(f, i, to, m); } catch (IOException | RuntimeException e) { to.delete(); throw e; }
-    }
-    private static void extract(RandomAccessFile f, Item i, File to, Meter m) throws IOException {
         byte[] b = new byte[256 << 10], q = null;
         f.seek(i.at); f.readFully(b, 0, 30);
         if (i32(b, 0) != 0x04034b50 || (i.flags & 1) != 0 || i.method != 0 && i.method != 8) throw new Fault("{0} can't be read from the package.", i.last());
         f.seek(i.at + 30 + u16(b, 26) + u16(b, 28));
         to.getParentFile().mkdirs();
         CRC32 c = new CRC32();
-        long left = i.packed, written = 0;
+        long left = i.packed;
         Inflater z = i.method == 0 ? null : new Inflater(true);
         try (FileOutputStream o = new FileOutputStream(to)) {
             if (z != null) q = new byte[256 << 10];
@@ -120,15 +116,11 @@ public final class Bundles {
                 }
                 // the inflater wants to see one byte more than there is
                 if (z != null) { if (z.needsInput()) z.setInput(b, 0, Math.max(n, 1)); n = z.inflate(q); if (n == 0 && z.needsInput() && left < 0) throw new Fault("The package ends too early."); if (left == 0 && n == 0) left = -1; }
-                // The directory's word on the size is the bound, checked as
-                // the bytes come out: a small declaration must not inflate
-                // into a filled disk before anybody confirms anything.
-                if ((written += n) > i.size) throw new Fault("{0} is damaged.", i.last());
                 byte[] r = z == null ? b : q;
                 o.write(r, 0, n); c.update(r, 0, n);
             }
         } catch (DataFormatException e) { throw new Fault("{0} is damaged.", i.last()); } finally { if (z != null) z.end(); }
-        if (written != i.size || (int) c.getValue() != i.crc) throw new Fault("{0} is damaged.", i.last());
+        if ((int) c.getValue() != i.crc) throw new Fault("{0} is damaged.", i.last());
     }
 
     // ---- which parts ----
@@ -190,15 +182,12 @@ public final class Bundles {
     static File take(File archive, File dir) throws IOException {
         try (RandomAccessFile z = new RandomAccessFile(archive, "r")) {
             List<Item> all = list(z), l = choose(all);
-            long n = 0, more = 0, need;
-            try {
-                for (Item i : l) n = Math.addExact(n, i.size);
-                for (Item i : all) if (i.obb()) more = Math.addExact(more, i.size);
-                need = Math.addExact(Math.addExact(n, more), 32 << 20);
-            } catch (ArithmeticException e) { throw new Fault("The list of its contents is damaged."); }
+            long n = 0, more = 0;
+            for (Item i : l) n += i.size;
+            for (Item i : all) if (i.obb()) more += i.size;
             Apps.rm(dir); dir.mkdirs();
             long room = dir.getUsableSpace();
-            if (room < need) throw new Fault("There isn't enough storage space: {0} needed, {1} free.", Store.size(need - (32 << 20)), Store.size(room));
+            if (room < n + more + (32 << 20)) throw new Fault("There isn't enough storage space: {0} needed, {1} free.", Store.size(n + more), Store.size(room));
             Meter m = new Meter(archive.getName(), n);
             int k = 0;
             for (Item i : l) out(z, i, new File(dir, k++ + ".apk"), m);
@@ -210,8 +199,7 @@ public final class Bundles {
         try (RandomAccessFile z = new RandomAccessFile(archive, "r")) {
             long n = 0;
             List<Item> l = new ArrayList<>();
-            try { for (Item i : list(z)) if (i.obb()) { l.add(i); n = Math.addExact(n, i.size); } }
-            catch (ArithmeticException e) { throw new Fault("The list of its contents is damaged."); }
+            for (Item i : list(z)) if (i.obb()) { l.add(i); n += i.size; }
             Meter m = new Meter(null, n);
             for (Item i : l) { File to = new File(new File(OBB, pkg), Store.clean(i.last())); if (to.length() != i.size) out(z, i, to, m); }
         }

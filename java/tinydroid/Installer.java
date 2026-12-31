@@ -150,7 +150,7 @@ public abstract class Installer extends IPackageInstaller.Stub {
     private final ArrayMap<String, IntentSender> leaving = new ArrayMap<>();
     public void uninstall(VersionedPackage v, String caller, int flags, IntentSender to, int user) {
         String n = v.getPackageName();
-        // (whether it is there at all is not said here: the app may not know)
+        if (Apps.find(n) == null) { tell(to, 0, n, PackageInstaller.STATUS_FAILURE, -1, "DELETE_FAILED_INTERNAL_ERROR", null); return; }
         leaving.put(n, to);
         tell(to, 0, n, PackageInstaller.STATUS_PENDING_USER_ACTION, 0, "", new Intent(Intent.ACTION_UNINSTALL_PACKAGE, android.net.Uri.fromParts("package", n, null)));
     }

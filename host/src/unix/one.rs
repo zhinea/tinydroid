@@ -2,7 +2,7 @@
 //! or mount he sees; a name for a socket is another one in each network. Nothing is ever written there, nobody else has a use for a lock on it, and the kernel lets go of it when the process
 //! ends, however it ends. One of the locks (fcntl) belongs to the process. Who has it can pass on the open file, but not the lock, and a process that replaces itself with the next app (`again`)
 //! keeps it. But it goes when the process closes the same node anywhere else, which an app may bring about by way of a shared folder. The other one (flock) belongs to the open file and lasts
-//! until `look` has got the first one back. Somebody may have put another node there: then nobody can say whether another device runs, and none starts.
+//! until `look` has got the first one back. A container may have a node of its own: there nobody can say whether another device runs, and none starts.
 use super::sock;
 use crate::one::Claim;
 use std::os::fd::AsRawFd;
@@ -56,13 +56,14 @@ pub fn claim() -> Claim {
     if !held.iter().any(|s| which(&at(*s)) == here) {
         let s = open();
         let e = if s < 0 { last() } else { lock(s) };
-        if e != 0 { if s >= 0 { sock::close(s); } return if e == libc::EAGAIN { Claim::Taken } else { Claim::Unknown(format!("{NODE}: {}", std::io::Error::from_raw_os_error(e))) }; }
+        if e != 0 { if s >= 0 { sock::close(s); } return if e == libc::EAGAIN { Claim::Taken } else { Claim::Unknown(format!("{NODE}: {}. {HOW}", std::io::Error::from_raw_os_error(e))) }; }
         unsafe { libc::fcntl(s, libc::F_SETOWN, me); }
         held.push(s);
     }
-    if common() != Some(true) { for s in held.drain(..) { sock::close(s); } return Claim::Unknown(format!("{NODE} is not that of the computer here.")); }
+    if common() != Some(true) { for s in held.drain(..) { sock::close(s); } return Claim::Unknown(format!("{NODE} is not that of the computer here. {HOW}")); }
     if heir { Claim::Heir } else { Claim::New }
 }
+const HOW: &str = "In a container it needs the one of the computer: docker run -v /dev/full:/dev/full ...";
 /// This process is about to replace itself, and keeps them.
 pub fn keep() { for s in HELD.lock().unwrap().iter() { if which(&at(*s)).is_some() { super::inherit(*s); } } }
 /// Is it still there, or here again? It can go away by mistake once, not twice.

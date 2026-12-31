@@ -1,7 +1,6 @@
 // Parts follow ICU (Unicode License), see NOTICE
 //! Encodings that are older than Unicode, for mail, subtitles, songs and pages that still use them. Names and characters are in charset.bin
-//! (tools/dev/charset.py): the names those of ICU, as on a phone, and for EUC-JP also the characters after 0x8f (the third Japanese standard)
-//! and which of them one may write. It is part of the program, so nobody who does not use it pays for it.
+//! (tools/dev/charset.py): the names those of ICU, as on a phone. It is part of the program, so nobody who does not use it pays for it.
 static ALL: &[u8] = include_bytes!("charset.bin");
 fn names() -> (&'static str, &'static [u8]) { let n = ALL.iter().position(|b| *b == 0).unwrap(); (unsafe { std::str::from_utf8_unchecked(&ALL[..n]) }, &ALL[n + 2 & !1..]) }
 /// Name, name in ICU, other names.
@@ -20,8 +19,8 @@ pub fn find(n: &str) -> Option<Name> { line(n).map(|v| (v[0], v[1], v[4].split('
 
 pub struct Set {
     kind: u8, t: &'static [u8], gaps: &'static [u8],
-    /// EUC-JP: the characters after 0x8f, by kuten, and the marks of which of them one may write
-    nine: &'static [u8], mark: &'static [u8], back: Vec<(u16, u16)>, back9: Vec<(u16, u16)>,
+    /// The way back, made when somebody writes: character and code
+    back: Vec<(u16, u16)>,
     /// ISO-2022-JP: what the bytes mean now (0 ASCII, 1 JIS Roman, 2 JIS X 0208, 3 katakana), for reading and for writing
     read: u8, pub wrote: u8,
 }
@@ -30,8 +29,7 @@ impl Set {
     pub fn new(n: &str) -> Option<Set> {
         let v = line(n)?; let t = names().1; let kind = v[2].as_bytes()[0];
         let g = if kind == b'F' { names().0.split('\n').next().unwrap().split('|').nth(3).unwrap().parse().unwrap() } else { 0 };
-        let jp9 = |k| if kind == b'E' { names().0.split('\n').find(|l| l.starts_with("jp9|")).unwrap().split('|').nth(k).unwrap().parse::<usize>().unwrap() } else { 0 };
-        Some(Set { kind, t: &t[v[3].parse().ok()?..], gaps: &t[g..], nine: &t[jp9(3)..], mark: &t[jp9(4)..], back: vec![], back9: vec![], read: 0, wrote: 0 })
+        Some(Set { kind, t: &t[v[3].parse().ok()?..], gaps: &t[g..], back: vec![], read: 0, wrote: 0 })
     }
     pub fn most(&self) -> u64 { match self.kind { b'1' => 1, b'E' => 3, b'F' => 4, b'J' => 8, _ => 2 } }
     /// First and last lead byte of the square with two bytes; Shift_JIS has a hole in the middle.
@@ -72,13 +70,7 @@ impl Set {
             (b'1', _) => some(at(self.t, a as usize - 128)),
             (b'S', 1) => if (0xa1..=0xdf).contains(&a) { Some(0xfec0 + a as u32) } else { None },
             (b'G' | b'F', 1) => if a == 0x80 { Some(0x20ac) } else { None },
-            (b'E', 3) if a == 0x8f => if (0xa1..=0xfe).contains(&b[1]) && (0xa1..=0xfe).contains(&b[2]) { some(at(self.nine, (b[1] - 0xa1) as usize * 94 + (b[2] - 0xa1) as usize)) } else { None },
-            (b'E', 2) if a == 0x8e => match b[1] {
-                0xa1..=0xdf => Some(0xfec0 + b[1] as u32),
-                // three signs that the IBM additions of EUC-JP keep here; reading them is all one does with them
-                0xe0..=0xe2 => Some([0xa2, 0xa3, 0xac][(b[1] - 0xe0) as usize] as u32),
-                _ => None,
-            },
+            (b'E', 2) if a == 0x8e => if (0xa1..=0xdf).contains(&b[1]) { Some(0xfec0 + b[1] as u32) } else { None },
             (b'E', 2) => if b[1] > 0xa0 { some(self.jis(a - 0x80, b[1] - 0x80)) } else { None },
             (b'F', 4) => {
                 if !(0x81..=0xfe).contains(&b[2]) || !(0x30..=0x39).contains(&b[3]) { return None; }
@@ -106,14 +98,6 @@ impl Set {
         }
         self.back.binary_search_by_key(&(c as u16), |x| x.0).ok().map(|i| self.back[i].1)
     }
-    /// The two bytes after 0x8f for a character that only the third Japanese standard has; the marks say which ones one may write. Made once, then looked up.
-    fn third(&mut self, c: u32) -> Option<[u8; 2]> {
-        if self.back9.is_empty() {
-            for k in 0..94 * 94 { let u = at(self.nine, k); if u != 0 && self.mark[k >> 3] >> (k & 7) & 1 != 0 { self.back9.push((u, k as u16)); } }
-            self.back9.sort_unstable(); self.back9.shrink_to_fit();
-        }
-        self.back9.binary_search_by_key(&(c as u16), |x| x.0).ok().map(|i| [0xa1 + (self.back9[i].1 / 94) as u8, 0xa1 + (self.back9[i].1 % 94) as u8])
-    }
     /// The bytes of a character, and what the ones after it mean then (`wrote`).
     pub fn write(&mut self, c: u32, o: &mut [u8; 8]) -> Option<(usize, u8)> {
         if self.kind == b'J' {
@@ -129,13 +113,9 @@ impl Set {
             b'1' => { o[0] = self.code(c)? as u8; 1 }
             b'S' if half => { o[0] = (c - 0xfec0) as u8; 1 }
             b'E' if half => { o[0] = 0x8e; o[1] = (c - 0xfec0) as u8; 2 }
-            b'E' => match self.kuten(c) {
-                Some(k) => { o[0] = k[0] + 0x80; o[1] = k[1] + 0x80; 2 }
-                // what only the third standard has takes 0x8f and two of its bytes
-                None => match self.third(c) { None => return None, Some(k) => { o[0] = 0x8f; o[1] = k[0]; o[2] = k[1]; 3 } },
-            },
+            b'E' => { let k = self.kuten(c)?; o[0] = k[0] + 0x80; o[1] = k[1] + 0x80; 2 }
             b'G' if c == 0x20ac => { o[0] = 0x80; 1 }
-            k => match self.code(c) {
+            k => match self.code(same(k, c)) {
                 Some(v) => { o[..2].copy_from_slice(&v.to_be_bytes()); 2 }
                 None if k == b'F' => {
                     let mut n = if c >= 0x10000 { c - 0x10000 + 189_000 } else {
@@ -151,13 +131,15 @@ impl Set {
         Some((n, 0))
     }
     fn kuten(&mut self, c: u32) -> Option<[u8; 2]> {
-        let v = self.code(c)?; let (a, b) = ((v >> 8) as u8, v as u8);
+        let v = self.code(same(b'S', c))?; let (a, b) = ((v >> 8) as u8, v as u8);
         let r = (if a >= 0xe0 { a - 0x40 } else { a } - 0x81) as u32 * 2 + 0x21 + (b >= 0x9f) as u32;
         if r > 0x7e { return None; }
         Some([r as u8, if b >= 0x9f { b - 0x7e } else if b >= 0x80 { b - 0x20 } else { b - 0x1f }])
     }
     pub fn again(&mut self) { self.read = 0; }
 }
+/// Windows writes a few signs of Japanese with other characters than the standard.
+fn same(k: u8, c: u32) -> u32 { if k != b'S' { return c; } match c { 0xff5e => 0x301c, 0x2225 => 0x2016, 0xff0d => 0x2212, 0xffe0 => 0xa2, 0xffe1 => 0xa3, 0xffe2 => 0xac, _ => c } }
 
 #[cfg(test)]
 mod tests {
@@ -166,56 +148,5 @@ mod tests {
         assert_eq!(super::find("EUC_JP").map(|v| v.0), Some("EUC-JP"));
         assert!(super::Set::new("euc_jp").is_some());
         assert!(super::find("no_such_charset").is_none());
-    }
-    // The tests below fail while the tables and the reading of EUC-JP are not what the converter of the phone has.
-    #[test]
-    fn euc_jp_third_standard() {
-        // 0x8f brings the third Japanese standard, whose characters the wide table does not have
-        let mut s = super::Set::new("EUC-JP").unwrap();
-        assert_eq!(s.need(&[0x8f]), 3);
-        assert_eq!(s.need(&[0x8f, 0xb0]), 3);
-        assert_eq!(s.read(&[0x8f, 0xb0, 0xa1]), Some(0x4e02));
-        let mut o = [0u8; 8];
-        assert_eq!(s.write(0x4e02, &mut o), Some((3, 0)));
-        assert_eq!(&o[..3], &[0x8f, 0xb0, 0xa1]);
-        // what the wide table of Shift_JIS already carries takes no room of its own when one writes
-        assert_eq!(s.write(0x00a2, &mut o), None);
-    }
-    #[test]
-    fn euc_jp_as_icu_keeps_it() {
-        // In the cells where the standard and Windows put different characters, ICU 66 keeps the ones of Windows when reading and makes nothing of the ones of the standard when writing
-        let mut s = super::Set::new("EUC-JP").unwrap();
-        assert_eq!(s.read(&[0xa1, 0xc1]), Some(0xff5e));
-        assert_eq!(s.read(&[0xa1, 0xf1]), Some(0xffe0));
-        assert_eq!(s.read(&[0x8e, 0xe0]), Some(0xa2));
-        let mut o = [0u8; 8];
-        assert_eq!(s.write(0xff5e, &mut o), Some((2, 0)));
-        assert_eq!(&o[..2], &[0xa1, 0xc1]);
-        assert_eq!(s.write(0xffe0, &mut o), Some((2, 0)));
-        assert_eq!(&o[..2], &[0xa1, 0xf1]);
-        assert_eq!(s.write(0x301c, &mut o), None);
-    }
-    #[test]
-    fn euc_jp_otherwise_an_error() {
-        // What is not a character does not turn into one: half-width kana after 0x8e and three signs of ibm-954, nothing else; 0x8f always wants two more bytes
-        let mut s = super::Set::new("EUC-JP").unwrap();
-        assert_eq!(s.read(&[0x8e, 0xa1]), Some(0xff61));
-        assert_eq!(s.read(&[0x8e, 0xe3]), None);
-        assert_eq!(s.read(&[0xa1, 0x00]), None);
-        assert_eq!(s.read(&[0x8f, 0x30, 0x30]), None);
-    }
-    #[test]
-    fn the_japanese_neighbors_move_along() {
-        // Shift_JIS and ISO-2022-JP share the wide table with EUC-JP: the cells where Windows and the standard disagree read and write as ICU has it, in all three
-        let mut j = super::Set::new("ISO-2022-JP").unwrap();
-        assert_eq!(j.read(&[0x1b, 0x24, 0x42]), Some(u32::MAX));
-        assert_eq!(j.read(&[0x21, 0x41]), Some(0xff5e));
-        let mut o = [0u8; 8];
-        assert_eq!(j.write(0xff5e, &mut o).map(|r| (r.0, o[..r.0].to_vec())), Some((5, b"\x1b$B\x21\x41".to_vec())));
-        let mut w = super::Set::new("Shift_JIS").unwrap();
-        assert_eq!(w.read(&[0x81, 0x60]), Some(0xff5e));
-        assert_eq!(w.write(0xff5e, &mut o), Some((2, 0)));
-        assert_eq!(&o[..2], &[0x81, 0x60]);
-        assert_eq!(w.write(0x301c, &mut o), None);
     }
 }

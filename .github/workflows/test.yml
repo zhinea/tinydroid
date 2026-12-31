@@ -12,16 +12,16 @@ jobs:
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75
-    # five computers at once, because one takes half an hour for all groups
+    # three computers at once, because one takes half an hour for all groups
     strategy:
       fail-fast: false
       matrix:
-        groups: [ window, lang suite plain tv, one stats keys, adb split link away jit suite2 suite3, kill damaged kept kept-damaged patch services fuzz gc ]
+        groups: [ lang one suite plain keys tv, adb split link stats away jit suite2 suite3, kill damaged kept kept-damaged patch services fuzz gc ]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: A="sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20"; $A update -q && $A install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip ffmpeg adb xvfb openbox xdotool x11-utils x11-apps
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - run: A="sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20"; $A update -q && $A install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip ffmpeg adb
       # Android's system image out of Google's public package, and the build tools: 700 MB to download, so they are kept
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         id: android
         with:
           path: |
@@ -30,7 +30,7 @@ jobs:
           key: android-${{ hashFiles('tools/mkimage.py', 'tools/dev/sysroot.py', 'tools/dev/setup.sh', 'tools/dev/fdroid.sh', 'tools/start.used') }}
       - if: steps.android.outputs.cache-hit != 'true'
         run: bash tools/dev/setup.sh -y && bash tools/dev/fdroid.sh
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.cargo/registry
@@ -40,15 +40,7 @@ jobs:
       - run: bash tools/dev/java.sh
       - run: cargo build --profile quick -p tinydroid
       - if: startsWith(matrix.groups, 'lang')
-        run: cargo test --profile quick -p tinydroid-core --lib && cargo test --profile quick -p tinydroid
-      # these try the Windows program as well, under Wine. (And Ubuntu keeps programs from making namespaces for users, of which one.sh tries some)
-      - if: startsWith(matrix.groups, 'one')
-        run: |
-          sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0; sudo apt-get install -yq wine64 wine
-          rustup target add x86_64-pc-windows-gnu && pip install --quiet --require-hashes -r tools/dev/zig.txt
-          cargo zigbuild --profile quick -p tinydroid --target x86_64-pc-windows-gnu && bash tools/dev/winimage.sh
-          echo "WINEPREFIX=$HOME/wine" >> $GITHUB_ENV; Xvfb :77 -screen 0 1920x1080x24 > /dev/null 2>&1 &
-          DISPLAY=:77 WINEPREFIX=$HOME/wine WINEDEBUG=-all WINEDLLOVERRIDES=mscoree=,mshtml= wineboot -i > /dev/null 2>&1
+        run: cargo test --profile quick -p tinydroid-core --lib
       - run: bash tests/all.sh ${{ matrix.groups }}
       - if: failure()
         run: grep -a FAILED target/tests/*.log; tail -n 40 target/tests/*.log
@@ -58,7 +50,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - run: rustup target add x86_64-pc-windows-gnu && pip install --quiet --require-hashes -r tools/dev/zig.txt
       - run: cargo zigbuild --profile quick -p tinydroid --no-default-features --target x86_64-pc-windows-gnu
 
@@ -67,6 +59,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - run: rustup target add wasm32-unknown-unknown
       - run: cargo build --release -p tinydroid-web --target wasm32-unknown-unknown

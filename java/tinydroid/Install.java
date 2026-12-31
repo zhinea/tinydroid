@@ -106,9 +106,9 @@ public final class Install extends Activity {
             if (s == null || s.apk == null) { session = 0; finish(); return; }
             look(s.apk);
         } else if (a.equals(Intent.ACTION_DELETE) || a.equals(Intent.ACTION_UNINSTALL_PACKAGE)) {
-            going = i.getData() == null ? null : i.getData().getSchemeSpecificPart();
-            Apps.App x = Apps.find(going);
+            Apps.App x = Apps.find(i.getData() == null ? "" : i.getData().getSchemeSpecificPart());
             if (x == null || x.system) { finish(); return; }
+            going = x.pkg;
             show(x.icon(), x.label, version(x), tr("Uninstall this app and delete its data?"), tr("Cancel"), tr("Uninstall"), () -> { setResult(RESULT_OK); String n = going; going = null; Installer.get().gone(n, true); finish(); });
         } else if (i.getData() != null) {
             busy = true;

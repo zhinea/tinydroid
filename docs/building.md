@@ -1,6 +1,6 @@
 # Building
 
-Tinydroid is developed on Linux, x86-64 (Ubuntu 24.04 and Debian 13). The Windows program is built on Linux as well. WSL2 with Ubuntu is enough to build both, but [no device starts in it](usage.md#one-device-per-computer): start the [Windows program](#windows) on Windows itself. Building directly on Windows has not been tried.
+Tinydroid is developed on Linux, x86-64 (Ubuntu 24.04 and Debian 13). On Windows, use WSL2 with Ubuntu; building directly on Windows has not been tried. The Windows program is built on Linux as well.
 
 ## From nothing to the home screen
 
@@ -37,17 +37,15 @@ A stable Rust from the last months is fine; 1.97 and 1.99 are known to work. A c
 | `tests/<app>/` | nothing, the scripts build their apps with `tests/apk.sh` |
 | `tools/mkimage.py` | the image: by hand as [below](#the-system-image), or delete `image/` and run `tools/dev/setup.sh`, which fetches the package again; then `tools/dev/java.sh` |
 
-The `Makefile` has short names for these commands and those of [testing.md](testing.md): `make` lists them.
-
 The profile `quick` is for work: a few per cent slower than a release, and much faster to build.
 
 ## With and without test switches
 
-The cargo feature `trace` is on by default. It contains what only tests need: `--raw`, `--trace`, `--dex` and `--stats`, the checks of the heap, and several of the environment variables that [testing.md](testing.md) describes. Our tests run on the virtual computers of GitHub, and with this feature a device starts there too. The packages are built without it:
+The cargo feature `trace` is on by default. It contains what only tests need: `--raw`, `--trace`, `--dex` and `--stats`, the checks of the heap, and several of the environment variables that [testing.md](testing.md) describes. The packages are built without it:
 
     cargo build --release -p tinydroid --no-default-features
 
-`--script` is in both, because the check of the Windows package needs it; so are some variables that change speed and memory. The rules are the same in both: one device per computer, on the computer itself, and only apps under development can be automated.
+`--script` is in both, because the check of the Windows package needs it; so are some variables that change speed and memory. The rules are the same in both: one device per computer, and only apps under development can be automated.
 
 Whoever works on the code should check once that this still compiles.
 
@@ -61,7 +59,11 @@ Whoever works on the code should check once that this still compiles.
 
 The flags for this target are in `.cargo/config.toml`. `RUSTFLAGS` in the environment would replace them, and the program would break at its first exception.
 
-Under Wine it starts for [our tests on GitHub](testing.md#windows-and-the-browser) only, because no program can see from in there what else runs on the computer. To try it yourself, make a [package](#packages) and start that on a computer with Windows.
+To try it under Wine (`sudo apt install wine64 wine xvfb`):
+
+    tools/dev/winimage.sh                                                      # the image without symbolic links, in image-win/
+    tools/dev/win.sh /tmp/data app.apk --script "wait 5000; shot /tmp/a.png"      # without a window
+    Xvfb :77 -screen 0 1920x1080x24 & tools/dev/winshow.sh /tmp/data            # with one
 
 ## WebAssembly
 
@@ -79,7 +81,7 @@ Behind the address of the page, `?level=2` puts every message into its log, and 
     tools/dist.sh image tinydroid-linux-x86_64.tar.xz
     tools/dist-win.sh image tinydroid-windows-x86_64.zip
 
-Both need `tools/dev/java.sh` before, and a [real computer](usage.md#one-device-per-computer), because a device starts on the way. They build the program without the test switches, start a development build once to make the index of all classes, and pack the program with the image, `LICENSE` and `NOTICE`. Beside the package they put `openjdk-classes-src.tar.gz`, the source code of the classes in the image that come from OpenJDK (`tools/licences.sh`). The GPL wants it offered at the same place, so it has to go wherever the package goes. A program from these scripts also has the Java part in it, so that it can repair the `image/` of another version when somebody updates by copying only the program (`host/src/own.rs`).
+Both need `tools/dev/java.sh` before. They build the program without the test switches, start a development build once to make the index of all classes, and pack the program with the image, `LICENSE` and `NOTICE`. Beside the package they put `openjdk-classes-src.tar.gz`, the source code of the classes in the image that come from OpenJDK (`tools/licences.sh`). The GPL wants it offered at the same place, so it has to go wherever the package goes. A program from these scripts also has the Java part in it, so that it can repair the `image/` of another version when somebody updates by copying only the program (`host/src/own.rs`).
 
 Before you give a package to others, read the next section, [NOTICE](../NOTICE) and the [license](../LICENSE), which does not allow business use.
 
@@ -142,7 +144,7 @@ What every start needs should lie on the same pages, because pages are what memo
        cd host/win && python3 -m ziglang rc /:auto-includes none /:output-format coff /:target x64 tinydroid.rc tinydroid.o
 
 2. Run all tests ([testing.md](testing.md)). If a library has another version now, or the image has changed, correct `NOTICE`. Describe the release in `docs/releases/v<version>.md`.
-3. Push the tag: `git tag v0.12.0 && git push origin v0.12.0`. GitHub builds both packages from nothing, tries the Windows package on a Windows of its own, and publishes everything together (`.github/workflows/release.yml`): the packages, the single program for an update, `LICENSE` and `NOTICE`, `openjdk-classes-src.tar.gz` and the checksums. If the check fails, the release stays a draft. To try a branch on a real Windows without publishing anything, run `gh workflow run release.yml --ref <branch> -f publish=false`; its version must not have a release yet.
+3. Push the tag: `git tag v0.12.0 && git push origin v0.12.0`. GitHub builds both packages from nothing, runs the check of the Windows package on a real Windows, and publishes everything together (`.github/workflows/release.yml`): the packages, the single program for an update, `LICENSE` and `NOTICE`, `openjdk-classes-src.tar.gz` and the checksums. If the check fails, the release stays a draft. To try a branch on a real Windows without publishing anything, run `gh workflow run release.yml --ref <branch> -f publish=false`; its version must not have a release yet.
 
    `tools/release.sh OUT` makes the same files on a computer of your own. Try them, and publish them with GitHub's tool:
 

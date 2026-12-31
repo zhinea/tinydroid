@@ -95,7 +95,7 @@ final class KeyEditor {
     private void save() { map.on = true; map.write(); }
 
     // ---- what is asked, one thing after the other ----
-    private void begin() { step = KEY; say(map.all.isEmpty() ? tr("Press a key or a gamepad button.") : tr("Press a key or a gamepad button, or click a circle to delete it.")); }
+    private void begin() { step = KEY; say(map.all.isEmpty() ? tr("Press the key that is to do something here.") : tr("Press a key, or click a circle to delete it.")); }
     private void say(String s) {
         buttons.removeAllViews();
         button(tr("Stick"), this::stick);
@@ -125,16 +125,12 @@ final class KeyEditor {
         if (step == KEY || step == PLACE) { key = k; step = PLACE; say(tr("{0}: click the place that it touches, or drag for a swipe.", Keymap.name(k))); }
         else if (step == STICK) { four[turn++ % 4] = k; sticks(); }
         else if (step == FROM) other(k);
-        else if (step == TO && !Keymap.pad(k) && k != key) add(new Keymap.Entry("key", new int[] { key, k }));
+        else if (step == TO && k != key) add(new Keymap.Entry("key", new int[] { key, k }));
     }
     private void other(int k) { key = k; step = TO; say(tr("{0}: press the key that the app gets instead.", Keymap.name(k))); }
     private void stick() {
         boolean arrows = step == PLACE && key >= KeyEvent.KEYCODE_DPAD_UP && key <= KeyEvent.KEYCODE_DPAD_RIGHT;
         four = arrows ? new int[] { KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT } : new int[] { KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_D };
-        if (step == PLACE && key >= 812 && key < 820) {
-            int up = key < 816 ? 812 : 816;
-            four = new int[] { up, up + 2, up + 1, up + 3 };
-        }
         turn = 0; step = STICK; sticks();
     }
     private void sticks() { say(tr("{0}: click the center of the stick, or drag from there to its edge. For other keys, press the ones for up, left, down and right.", new Keymap.Entry("stick", four).name())); }

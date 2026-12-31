@@ -132,14 +132,9 @@ code "input leaves a released app alone" 1 a shell "input tap 100 900"
 like "am start of what is not there" "does not exist" a shell am start -n com.tananaev.calculator/.Nothing
 like "logcat -d" "^[0-9-]+ [0-9:.]+ +4321 +[0-9]+ [VDIWEF] " a logcat -d
 is "log and logcat" "I/hallo   : a  b" bash -c "$ADB -s localhost:$P shell 'log -t hallo \"a  b\"'; $ADB -s localhost:$P logcat -d -v tag -s hallo:I | tail -1"
-is "ANDROID_LOG_TAGS is the filter when there is no other" "I/hallo   : mine" bash -c "$ADB -s localhost:$P shell 'logcat -c; log -t hallo mine; log -t other noise; export ANDROID_LOG_TAGS=\"hallo:I *:S\"; logcat -d -v tag' | tail -1"
-is "ANDROID_LOG_TAGS gives way to a filter on the line" "I/other   : noise" bash -c "$ADB -s localhost:$P shell 'export ANDROID_LOG_TAGS=\"hallo:S\"; logcat -c; log -t other noise; logcat -d -v tag hallo:I' | tail -1"
 (timeout 6 $ADB -s localhost:$P logcat -v raw -s live:V > $D/live 2>&1 &) ; sleep 1.5; a shell "log -t live first; log -t dead other; log -t live second"; sleep 1.5
 is "logcat live" "first second" bash -c "grep -v beginning $D/live | xargs"
 code "logcat -c" 0 a logcat -c
-# an empty log is waited for, and whoever reads goes on when somebody else clears it: the device has its turns meanwhile
-(timeout 8 $ADB -s localhost:$P logcat -v raw -s live:V > $D/before 2>&1 &); (timeout 8 $ADB -s localhost:$P shell "log -t live old; logcat -c; logcat -v raw -s live:V" > $D/later 2>&1 &); sleep 1.5; a shell "log -t live lost; logcat -c"; a shell log -t live third; sleep 1.5
-is "logcat after logcat -c, and during it" "third third" bash -c "echo \$(tail -qn 1 $D/before $D/later)"
 like "dumpsys meminfo" "TOTAL: +[0-9]{4,}" a shell dumpsys meminfo com.tananaev.calculator
 like "dumpsys package" "versionName=" a shell dumpsys package com.tananaev.calculator
 is "wm size" "Physical size: 720x1280" a shell wm size

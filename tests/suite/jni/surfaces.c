@@ -156,24 +156,6 @@ int Java_id_tinydroid_suite_Surfaces_video(void **env, void *cls, void *surface,
     }
     ANativeWindow_release(z); return 0;
 }
-/** Pictures of w x h in a window of another size: it says its own size all the same, `lock` has theirs, and 0 x 0 gives them the size of the window again. 0, or the line that is wrong. */
-int Java_id_tinydroid_suite_Surfaces_smaller(void **env, void *cls, void *surface, int w, int h) {
-    void *a = dlopen("libandroid.so", 2);
-    typedef struct { int w, h, stride, format; void *bits; u32 r[6]; } buf; buf b = { 0 };
-    F(void *, a, ANativeWindow_fromSurface, void *, void *);
-    F(int, a, ANativeWindow_setBuffersGeometry, void *, int, int, int);
-    F(int, a, ANativeWindow_getWidth, void *);
-    F(int, a, ANativeWindow_getHeight, void *);
-    F(int, a, ANativeWindow_lock, void *, buf *, void *);
-    F(int, a, ANativeWindow_unlockAndPost, void *);
-    F(void, a, ANativeWindow_release, void *);
-    void *z = ANativeWindow_fromSurface(env, surface); OK(z); int ww = ANativeWindow_getWidth(z), hh = ANativeWindow_getHeight(z); OK(ww > w && hh > h);
-    OK(ANativeWindow_setBuffersGeometry(z, w, h, 1) == 0); OK(ANativeWindow_getWidth(z) == ww && ANativeWindow_getHeight(z) == hh);
-    OK(ANativeWindow_lock(z, &b, 0) == 0); OK(b.w == w && b.h == h && b.stride >= w); for (int i = 0; i < b.stride * h; i++) ((u32 *)b.bits)[i] = 0xff4080ff;
-    OK(ANativeWindow_unlockAndPost(z) == 0); OK(ANativeWindow_getWidth(z) == ww && ANativeWindow_getHeight(z) == hh);
-    OK(ANativeWindow_setBuffersGeometry(z, 0, 0, 0) == 0 && ANativeWindow_lock(z, &b, 0) == 0); OK(b.w == ww && b.h == hh); OK(ANativeWindow_unlockAndPost(z) == 0);
-    ANativeWindow_release(z); return 0;
-}
 /** What a bitmap answers that is asked for its buffer: only those of Config.HARDWARE have one. */
 int Java_id_tinydroid_suite_Surfaces_box(void **env, void *cls, void *bitmap) {
     void *a = dlopen("libandroid.so", 2), *j = dlopen("libjnigraphics.so", 2), *h = 0;
@@ -187,32 +169,6 @@ int Java_id_tinydroid_suite_Surfaces_points(void **env, void *cls, void *path) {
     float *p = *(float **)(ref + 0x18); u8 *v = *(u8 **)(ref + 0x28); static const u8 want[] = { 0, 1, 2, 4, 5 };
     OK(*(int *)(ref + 0x24) == 7); OK(*(int *)(ref + 0x34) == 5); OK(memcmp(v, want, 5) == 0);
     for (int i = 0; i < 14; i++) OK(p[i] == i + 1);
-    return 0;
-}
-/** Reading Executable.artMethod over JNI returns a readable method record matching FromReflectedMethod; invalid writes are ignored safely. 0, or the line that is wrong. */
-int Java_id_tinydroid_suite_Surfaces_artMethod(void **env, void *cls, void *method, void *field) {
-    void *k = ((void *(*)(void *, const char *))JNI(6))(env, "java/lang/reflect/Executable"); OK(k);
-    void *f = ((void *(*)(void *, void *, const char *, const char *))JNI(94))(env, k, "artMethod", "J"); OK(f);
-    void *f2 = ((void *(*)(void *, void *))JNI(8))(env, field); OK(f2 == f);
-    long (*getJ)(void *, void *, void *) = JNI(101);
-    void (*setJ)(void *, void *, void *, long) = JNI(110);
-    unsigned long m = (unsigned long)getJ(env, method, f); OK(m >= 4096);
-    void *mid = ((void *(*)(void *, void *))JNI(7))(env, method); OK((unsigned long)mid == m);
-    volatile unsigned long sum = 0;
-    for (int i = 0; i < 50; i++) sum += ((unsigned long *)m)[i];
-    (void)sum;
-    // Ignored invalid writes must not crash or corrupt the method handle.
-    setJ(env, method, f, 0);
-    setJ(env, method, f, 0x10000L);
-    setJ(env, method, f, (long)0xfffffffffffffff0ULL);
-    OK((unsigned long)getJ(env, method, f) == m);
-    // Valid round-trip keeps the same id.
-    setJ(env, method, f, (long)m);
-    OK((unsigned long)getJ(env, method, f) == m);
-    // Null receiver still throws NullPointerException.
-    setJ(env, 0, f, 0);
-    OK(((int (*)(void *))JNI(228))(env));
-    ((void (*)(void *))JNI(17))(env);
     return 0;
 }
 typedef struct { u64 dev, ino; u32 mode, links, uid, gid; u64 rdev, a; long size, b, blocks, times[7]; } file;

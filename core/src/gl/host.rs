@@ -146,7 +146,7 @@ impl Card {
         let mut f = vec![];
         let mut k = 0;
         while let Some((n, ours)) = api::fun(k) {
-            let own = [OWN, KINDS, DRAWS_, FILLS, OBJECTS].into_iter().flatten().find(|x| x.0 == n).map(|x| x.1);
+            let own = [OWN, KINDS, DRAWS_, OBJECTS].into_iter().flatten().find(|x| x.0 == n).map(|x| x.1);
             // what only OpenGL ES 1 has, and notes for tools: answered here
             let own = if k >= api::API.len() || n.contains("Debug") || n.contains("Label") || n.contains("Marker") { Some(ours) } else { own };
             f.push(Entry { at: if own.is_some() && k >= api::API.len() { 0 } else { find(n) }, fl: floats(n), own });
@@ -256,7 +256,7 @@ pub fn join(c: &mut Context, share: Option<&Context>, get: impl FnOnce() -> Resu
 
 // ---- surfaces ----
 /// Memory of a surface on the card
-pub struct Back { g: Rc<Group>, col: u32, deep: u32, tag: Rc<Cell<()>>, /* a picture has been begun in it */ pub used: bool }
+pub struct Back { g: Rc<Group>, col: u32, deep: u32, tag: Rc<Cell<()>> }
 impl Drop for Back { fn drop(&mut self) { if self.g.enter().is_some() { let n = [self.col, self.deep]; card().glDeleteRenderbuffers(if self.deep != 0 { 2 } else { 1 }, n.as_ptr()); } } }
 /// Without alpha a surface counts as opaque, also when colours are mixed with what is there.
 fn shade(q: &Surface) -> u32 { if q.f.alpha() { 0x8058 } else { 0x8051 } }
@@ -270,7 +270,7 @@ fn zero(c: &mut Context, s: &SurfaceRc) -> u32 {
         q.card = None;
         d.now(g.h);
         let col = memory(shade(q), q.w, q.h);
-        q.card = Some(Back { g: g.g.clone(), col, deep: if q.z || q.st { memory(0x88f0, q.w, q.h) } else { 0 }, tag: Rc::new(Cell::new(())), used: false });
+        q.card = Some(Back { g: g.g.clone(), col, deep: if q.z || q.st { memory(0x88f0, q.w, q.h) } else { 0 }, tag: Rc::new(Cell::new(())) });
     }
     let b = q.card.as_ref().unwrap();
     d.now(g.h);
@@ -425,7 +425,6 @@ pub fn swap(c: &mut Context, s: &SurfaceRc, win: bool) -> Shown {
     let (q, s_) = (surf(s), s);
     q.frames += 1;
     let f = zero(c, s);
-    q.card.as_mut().unwrap().used = false;
     let g = c.gpu.as_ref().unwrap();
     let d = card();
     d.now(g.h);
@@ -562,14 +561,9 @@ fn kind(c: &mut Context, a: &A) -> u64 {
     aside(c, |c| pass(c, &b))
 }
 macro_rules! kinds { ($($n:literal),*) => { [$(($n, |c: &mut Context, a: &A| kind(c, a))),*] } }
-/// The driver does not say whether something was drawn, but a window may only get another size between two pictures: so whatever draws into it says it here.
-fn begin(c: &Context) { if c.fd == 0 { if let Some(b) = c.draw.as_ref().and_then(|s| surf(s).card.as_mut()) { b.used = true; } } }
-fn fill(c: &mut Context, a: &A) -> u64 { begin(c); pass(c, a) }
-macro_rules! fills { ($($n:literal),*) => { [$(($n, |c: &mut Context, a: &A| fill(c, a))),*] } }
 /// Draw calls: units that the program looks for videos in get them for this moment.
 fn drawn(c: &mut Context, a: &A) -> u64 {
     c.draws += 1;
-    begin(c);
     // to see what everything but drawing takes: TINYDROID_GL=nodraw
     if env().4 { return 0; }
     if !c.gpu.as_ref().unwrap().video { return pass(c, a); }
@@ -702,8 +696,7 @@ fn lose(c: &mut Context, a: &A) -> u64 {
 }
 type Named = (&'static str, api::Fun);
 static KINDS: &[Named] = &kinds!["glTexParameterf", "glTexParameteri", "glTexParameterfv", "glTexParameteriv", "glGetTexParameteriv", "glGetTexParameterfv", "glGenerateMipmap", "glGetTexLevelParameteriv", "glGetTexLevelParameterfv", "glCopyTexSubImage2D"];
-static DRAWS_: &[Named] = &draws!["glDrawArrays", "glDrawElements", "glDrawRangeElements", "glDrawArraysInstanced", "glDrawElementsInstanced", "glDrawElementsBaseVertex", "glDrawRangeElementsBaseVertex", "glDrawElementsInstancedBaseVertex", "glMultiDrawArraysEXT", "glMultiDrawElementsEXT", "glDrawArraysIndirect", "glDrawElementsIndirect", "glDrawArraysInstancedBaseInstanceEXT", "glDrawElementsInstancedBaseInstanceEXT", "glDrawElementsInstancedBaseVertexBaseInstanceEXT"];
-static FILLS: &[Named] = &fills!["glClear", "glClearBufferfv", "glClearBufferiv", "glClearBufferuiv", "glClearBufferfi", "glBlitFramebuffer"];
+static DRAWS_: &[Named] = &draws!["glDrawArrays", "glDrawElements", "glDrawRangeElements", "glDrawArraysInstanced", "glDrawElementsInstanced", "glDrawElementsBaseVertex", "glDrawRangeElementsBaseVertex", "glDrawElementsInstancedBaseVertex", "glMultiDrawArraysEXT", "glMultiDrawElementsEXT", "glDrawArraysIndirect", "glDrawElementsIndirect"];
 static OBJECTS: &[Named] = &objects!["glFramebufferTexture2D", "glFramebufferTexture2DMultisampleEXT", "glFramebufferTextureLayer", "glFramebufferRenderbuffer", "glFramebufferTexture", "glFramebufferParameteri"];
 static OWN: &[Named] = &[
     ("glGetError", |c, _| { let e = std::mem::take(&mut c.err); if e != 0 { e as u64 } else { card().glGetError() as u64 } }),
@@ -772,5 +765,5 @@ static OWN: &[Named] = &[
     ("glDeleteShader", |c, a| pass(c, a)),
     ("glGetActiveUniform", |c, a| { let r = pass(c, a); if let Some(l) = c.gpu.as_ref().unwrap().g.pr.borrow().get(&a.u(0)) { if a.p(6) >= 4096 && a.n(2) > 0 { let n = unsafe { CStr::from_ptr(a.p(6) as usize as *const c_char) }.to_string_lossy(); if l.iter().any(|l| l.0 == n) { w32(a.p(5), 0, 0x8d66); } } } r }),
     ("glGetProgramiv", |c, a| { if matches!(a.u(1), 0x8741) { w32(a.p(2), 0, 0); return 0; } pass(c, a) }), ("glGetProgramBinary", |c, _| c.fail(INVALID_OPERATION)), ("glShaderBinary", |c, _| c.fail(INVALID_ENUM)), ("glProgramParameteri", |c, a| if a.u(1) == 0x8257 { 0 } else { pass(c, a) }),
-    ("glGetFixedv", |c, _| c.fail(INVALID_ENUM)), ("glMaxShaderCompilerThreadsKHR", |_, _| 0),
+    ("glGetFixedv", |c, _| c.fail(INVALID_ENUM)), ("glClear", |c, a| pass(c, a)), ("glMaxShaderCompilerThreadsKHR", |_, _| 0),
 ];

@@ -40,9 +40,6 @@ name() { $B --sys $I --data $T/i --log 4 --locale $1 --script "until tinydroid.h
 ok "the home screen names an app in the language of the device" "[ \"\$(name en-US), \$(name id-ID), \$(name en-US)\" = 'Hello Tinydroid, Salam Tinydroid, Hello Tinydroid' ]"
 $B --sys $I --data $T/i --log 4 --script "until tinydroid.home 20000; wait 500; app id.tinydroid.hello; until id.tinydroid.hello 20000" > $T/log 2>&1
 ok "it opens, whatever its file is called" "grep -q 'Drawn(\"id.tinydroid.hello' $T/log"
-# a newer file of an app takes the place of the one before. Who is on the way to that one at this moment gets to the app all the same
-mkdir -p $T/n/data/app; for i in old new; do cp $H $T/n/data/app/$i.apk; $B --sys $I --data $T/n --log 4 --script "until tinydroid.home 20000; wait 3000" > $T/log 2>&1; done; ok "a newer file takes the place of the one before" "[ \"\$(ls $T/n/data/app)\" = new.apk ]"
-$B --sys $I --data $T/n --log 4 --open /data/app/old.apk --script "until id.tinydroid 20000" > $T/log 2>&1; ok "and whoever wants that one gets to the app" "grep -q 'Drawn(\"id.tinydroid.hello' $T/log"
 # a name on the command line without a file is a mistake. If the file goes later (here a link that leads nowhere), nobody looks for it again and again
 timeout 20 $B --sys $I --data $T/l target/nowhere.apk --script "wait 500" > $T/log 2>&1; C=$?
 ok "a file that is not there" "[ $C = 2 ] && grep -qx 'There is no file target/nowhere.apk.' $T/log && [ ! -e $T/l ]"

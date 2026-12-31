@@ -249,7 +249,7 @@ public final class Misc {
         public long getCacheQuotaBytes(String v, int uid, String p) { return 64L << 20; }
         private static long sum(File f) { if (!f.isDirectory()) return f.length(); long n = 0; File[] l = f.listFiles(); if (l != null) for (File x : l) n += sum(x); return n; }
         /** What an app takes up: counted when somebody asks. */
-        public StorageStats queryStatsForPackage(String v, String pkg, int user, String p) { if (!Pm.get().there(pkg)) throw new ParcelableException(new PackageManager.NameNotFoundException(pkg)); StorageStats s = new StorageStats(); File d = new File("/data/user/0/" + pkg); s.dataBytes = sum(d); s.cacheBytes = sum(new File(d, "cache")); Apps.App a = Apps.find(pkg); s.codeBytes = a == null ? 0 : a.size; return s; }
+        public StorageStats queryStatsForPackage(String v, String pkg, int user, String p) { StorageStats s = new StorageStats(); File d = new File("/data/user/0/" + pkg); s.dataBytes = sum(d); s.cacheBytes = sum(new File(d, "cache")); Apps.App a = Apps.find(pkg); s.codeBytes = a == null ? 0 : a.size; return s; }
         public StorageStats queryStatsForUid(String v, int uid, String p) { return queryStatsForPackage(v, Pm.get().app.packageName, 0, p); }
         public StorageStats queryStatsForUser(String v, int user, String p) { return queryStatsForUid(v, 0, p); }
         public ExternalStorageStats queryExternalStatsForUser(String v, int user, String p) { return new ExternalStorageStats(); }

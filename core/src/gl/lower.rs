@@ -54,35 +54,11 @@ fn swizzle(n: &str, r: u8) -> Option<Vec<usize>> {
 fn elem(t: &Ty) -> Option<Ty> { if t.n > 0 { Some(t.of()) } else if t.c > 1 { Some(Ty::new(B::F, t.r)) } else if t.r > 1 && t.plain() { Some(Ty::new(t.b.clone(), 1)) } else { None } }
 fn count(t: &Ty) -> u32 { if t.n > 0 { t.n } else if t.c > 1 { t.c as u32 } else { t.r as u32 } }
 
-/// So many 32-bit values one variable may have. One array may have 65535 of
-/// them and a structure may hold such arrays, so without a bound over the
-/// whole type a short shader asks for gigabytes and the program ends instead
-/// of the shader being refused. A million values is far past every limit a
-/// real driver sets for one variable.
-const MOST: usize = 1 << 20;
-/// How many values a type has, if that is no more than `MOST`. Counted with
-/// a stack of its own, because structures can stand in structures.
-fn words(t: &Ty) -> Option<usize> {
-    let (mut all, mut stack) = (0usize, vec![(t.clone(), 1usize)]);
-    while let Some((t, times)) = stack.pop() {
-        let times = times.checked_mul(t.n.max(1) as usize)?;
-        if times > MOST { return None; }
-        match &t.b {
-            B::S(s) => for f in &s.f { stack.push((f.1.clone(), times)); },
-            B::Void => {}
-            _ => { all = all.checked_add(times.checked_mul(t.c as usize * t.r as usize)?)?; if all > MOST { return None; } }
-        }
-    }
-    Some(all)
-}
-fn room(t: &Ty, line: u32) -> Res<()> { if words(t).is_some() { Ok(()) } else { fail(line, format!("'{}' : too large", t.name())) } }
-
 impl L {
     fn r(b: B, v: Vec<V>) -> R { R { ty: Ty::new(b, v.len() as u8), v } }
     fn fr(v: Vec<V>) -> R { L::r(B::F, v) }
     fn find(&self, n: &str) -> Option<&Var> { self.vars.iter().rev().find_map(|s| s.get(n)) }
     fn declare(&mut self, n: Rc<str>, ty: Ty, kind: Kind, v: Option<Vec<V>>, line: u32) -> Res<u32> {
-        room(&ty, line)?;
         let at = match kind { Kind::Rw | Kind::Ro => { let at = self.b.var(ty.size()); if let Some(v) = v { for (i, v) in v.into_iter().enumerate() { self.b.cur[at as usize + i] = v; } } at } _ => 0 };
         let global = self.vars.len() == 1;
         let s = self.vars.last_mut().unwrap();
@@ -93,7 +69,6 @@ impl L {
         let mut v = vec![];
         for d in f { let t = self.spec(&d.ty)?; for (n, a, _) in &d.names { let t = self.arr(&t, a, d.line, None)?; v.push((n.clone(), t)); } }
         let s = Rc::new(Struct { name: n.clone(), f: v });
-        room(&Ty { b: B::S(s.clone()), c: 1, r: 1, n: 0 }, f.first().map_or(0, |d| d.line))?;
         if !n.is_empty() { self.types.last_mut().unwrap().insert(n.clone(), s.clone()); }
         Ok(s)
     }
@@ -102,13 +77,11 @@ impl L {
         self.arr(&t, &s.arr, s.line, Some(0))
     }
     fn arr(&mut self, t: &Ty, a: &Arr, line: u32, unsized_: Option<u32>) -> Res<Ty> {
-        let t = match a {
-            None => t.clone(),
-            Some(None) => match unsized_ { Some(n) => Ty { n, ..t.clone() }, None => return fail(line, "array size required") },
-            Some(Some(x)) => { let r = self.rv(x)?; match (r.ty.scalar() && matches!(r.ty.b, B::I | B::U), self.b.value(r.v[0])) { (true, Some(n)) if n > 0 && n < 1 << 16 => { if t.n > 0 { return fail(line, "arrays of arrays are not supported"); } Ty { n, ..t.clone() } } _ => return fail(line, "array size must be a constant integer expression greater than zero") } }
-        };
-        room(&t, line)?;
-        Ok(t)
+        match a {
+            None => Ok(t.clone()),
+            Some(None) => match unsized_ { Some(n) => Ok(Ty { n, ..t.clone() }), None => fail(line, "array size required") },
+            Some(Some(x)) => { let r = self.rv(x)?; match (r.ty.scalar() && matches!(r.ty.b, B::I | B::U), self.b.value(r.v[0])) { (true, Some(n)) if n > 0 && n < 1 << 16 => { if t.n > 0 { return fail(line, "arrays of arrays are not supported"); } Ok(Ty { n, ..t.clone() }) } _ => fail(line, "array size must be a constant integer expression greater than zero") } }
+        }
     }
 
     // ---- reading and writing ----
@@ -892,7 +865,6 @@ impl L {
         let size = (off + 15) & !15;
         let first = self.blocks.len() as u32;
         let n = match &k.inst { Some((_, a @ Some(_))) => self.arr(&Ty::new(B::F, 1), a, k.line, None)?.n, _ => 0 };
-        if size as u64 * n.max(1) as u64 > (MOST * 4) as u64 { return fail(k.line, format!("'{}' : too large", k.name)); }
         let binding = match &k.q.binding { Some(x) => { let r = self.rv(x)?; self.b.value(r.v[0]).unwrap_or(0) } None => 0 };
         for i in 0..n.max(1) {
             // the names that the application sees go down to the last member; those inside of the shader are the members of the block
