@@ -39,6 +39,7 @@ class Native {
     static native int itself(int[] large, int[] small);
     /** A part of an open file, or a whole one by its name, played by OpenSL ES: 0, or which step went wrong */
     static native int song(int fd, long off, long len, String path, int ms);
+    static native int frame();
     static void all(Suite s) {
         if (Native.class.getClassLoader().getResource("lib/arm64-v8a/libnative.so") == null) return;
         System.loadLibrary("native");
@@ -120,6 +121,7 @@ class Native {
             System.loadLibrary("keep"); Suite.eq(keep(), 7);
             Suite.eq(grows("", at), 0L); Suite.eq(mapped(f), "[]"); f.delete();
         });
+        s.test("a worker posts a frame to another thread", () -> { System.loadLibrary("keep"); Suite.eq(frame(), 1); });
         s.test("a library that needs only libandroid", () -> { System.loadLibrary("keep"); Suite.eq(keep(), 7); });
         s.test("native code takes the lock of the assets itself", () -> { System.loadLibrary("keep"); for (int k = 0; k < 2; k++) { Suite.eq(lockAssets(s.getAssets()), 0); Suite.eq(s.getString(android.R.string.ok).isEmpty(), false); } });
         s.test("an event that native code reads after it has given it back", () -> {
