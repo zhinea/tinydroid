@@ -230,12 +230,6 @@ Kirim statistik
 Once a day: how well Tinydroid ran, which apps crashed, and what kind of computer it runs on.
 Sekali sehari: seberapa lancar jalannya Tinydroid, aplikasi apa yang crash, dan jenis komputernya.
 
-Tinydroid sends statistics
-Tinydroid mengirim statistik
-
-Once a day Tinydroid reports how well it ran, which apps crashed, and what kind of computer it runs on. This helps us fix problems.
-Sekali sehari Tinydroid melaporkan seberapa lancar jalannya, aplikasi apa yang crash, dan jenis komputernya. Ini membantu kami membetulkan masalah.
-
 What is sent, and how to turn it off
 Apa yang dikirim, dan cara mematikannya
 

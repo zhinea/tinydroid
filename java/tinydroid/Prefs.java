@@ -62,11 +62,10 @@ public final class Prefs {
     static void meter(String s) { meter(!meter()); }
 
     // ---- statistics (Stats) ----
-    /** "": nobody has answered yet, "0": none, otherwise the random number that this device has there */
+    /** "0" or "": none, otherwise the random number that this device has there */
     static String stats() { return get("stats", ""); }
     static void stats(String v) { put("stats", v); put("stats-sent", null); }
-    /** Has somebody closed the notice which says that names of what crashed and the kind of computer go with it? That is the second one: 0.11.4 asked for numbers alone. (host/src/tally.rs reads it, too) */
-    static boolean told() { return get("stats-told", "").equals("2"); }
+    /** Do the names of what crashed and the kind of computer go with the numbers? That is the second one: 0.11.4 asked for numbers alone. (host/src/tally.rs reads it, too) */
     static void told(boolean yes) { put("stats-told", yes ? "2" : null); }
     /** The day of the last message */
     static String sent() { return get("stats-sent", ""); }

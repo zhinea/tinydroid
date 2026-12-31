@@ -1,5 +1,5 @@
 #!/bin/bash
-# stats.sh <tinydroid binary> <image>: statistics are sent only by a Tinydroid that has a key, only after it has said so, never when they are off, once a day, and they say nothing else than docs/privacy.md.
+# stats.sh <tinydroid binary> <image>: statistics and crash reports are off by default, sent only by a Tinydroid that has a key and has been turned on in Settings, once a day, and they say nothing else than docs/privacy.md.
 B=$(realpath "$1"); I=$(realpath "$2"); cd "$(dirname "$0")/.."; T=$(mktemp -d); N=0; F=0; P=$T/d/data/system/prefs; TALLY=$T/d/data/system/tally
 mkdir -p $T/d/data/app $T/d/data/system $T/p/src $T/p/jni; : > $T/got; : > $P
 # the server has a certificate that only this image trusts
@@ -109,28 +109,24 @@ home() { run "${@:2}" --script "until tinydroid.home 20000; $1"; }
 # (the script is over when the app is)
 crash() { run --open "/data/app/$1.apk intent:#Intent;component=org.example.$1/.Layar;S.how=$2;end" --script "wait 15000" "${@:3}"; }
 got() { wc -l < $T/got; }
-told() { grep -q 'views: .*"Tinydroid sends statistics"' $T/log; }
 # the middle of the view that has this in its line
 at() { grep "views: .*$1" $T/log | tail -1 | sed -E 's/.* ([0-9]+),([0-9]+) ([0-9]+)x([0-9]+) .*/\1 \2 \3 \4/' | awk '{ print $1 + $3 / 2, $2 + $4 / 2 }'; }
 url() { [ "$(grep -o 'Other("url .*' $T/log)" = 'Other("url https://github.com/zhinea/tinydroid/blob/main/docs/privacy.md")' ]; }
 SEEN="until tinydroid.home 5000; wait 300"
-# ---- who is told, and what the notice does ----
-home "wait 1000; views"; ok "without a key nobody is told" "! told && ! grep -q ^stats $P"
+# ---- off by default ----
+home "wait 1000; views"; ok "without a key nothing is counted" "! grep -q ^stats $P"
 export TINYDROID_STATS=$KEY
-home "wait 1000; views" --no-stats; ok "nor with --no-stats" "! told && ! grep -q ^stats $P"
-home "wait 1000; views" --no-telemetry; ok "nor with --no-telemetry" "! told && ! grep -q ^stats $P"
-echo 9000 0 0 0 > $TALLY; home "$SEEN; views"; ok "the home screen says it" "told"; LINK=$(at 'What is sent, and how') OK=$(at '#button1 "OK"')
-home "$SEEN; tap $LINK; wait 2000; views"; ok "the link opens the page about it, in the browser of this computer" "url"
-ok "that is no answer: the notice is still there, and nothing was written down or sent" "told && ! grep -q ^stats $P && [ $(got) = 0 ] && [ \"\$(cat $TALLY)\" = '9000 0 0 0' ]"; rm -f $TALLY
-home "$SEEN; key 4; wait 300"; ok "whoever has closed it was told" "grep -qxE 'stats=[0-9a-f-]{36}' $P && grep -qx stats-told=2 $P"
-: > $P; home "$SEEN; tap $OK; wait 300"; ok "OK closes it, too" "grep -qxE 'stats=[0-9a-f-]{36}' $P && grep -qx stats-told=2 $P && [ $(got) = 0 ]"
-# (the first one says that there are keys)
-: > $P; home "$SEEN; key 66; key 66; wait 300"; ok "and so does Enter, which is not for the link" "grep -qx stats-told=2 $P && ! grep -q 'Other(.url' $T/log"
+home "wait 1000; views" --no-stats; ok "nor with --no-stats" "! grep -q ^stats $P"
+home "wait 1000; views" --no-telemetry; ok "nor with --no-telemetry" "! grep -q ^stats $P"
+echo 9000 0 0 0 > $TALLY; home "$SEEN; wait 1500; views"; ok "by default nothing is sent or written down" "! grep -q ^stats $P && [ $(got) = 0 ] && [ \"\$(cat $TALLY)\" = '9000 0 0 0' ]"; rm -f $TALLY
+ID=5f0c1a52-7d1e-4c22-8333-444455556666
 # ---- and who was asked by 0.11.4, which has promised numbers without names ----
 wait $A; mv $T/crash.apk $T/draft.apk $T/d/data/app/ || cat $T/crash.log $T/draft.log
-echo stats=0 > $P; rm -f $TALLY; crash crash java; home "wait 2000; views"; ok "whoever has said no then is not told and not counted" "! told && [ \"\$(grep ^stats $P)\" = stats=0 ] && [ ! -e $TALLY ] && [ $(got) = 0 ]"
-ID=5f0c1a52-7d1e-4c22-8333-444455556666; echo stats=$ID > $P; crash crash java; ok "whoever has said yes has the numbers written down, and nothing else" "[[ \"\$(cat $TALLY)\" =~ ^[1-9][0-9]*\ [0-9]+\ [0-9]+\ 1$ ]]"
-home "$SEEN; wait 2000; views; tap $OK; wait 300"; ok "but is told now, and until then nothing is sent" "told && [ $(got) = 0 ]"; ok "and keeps the number" "grep -qx stats=$ID $P && grep -qx stats-told=2 $P"
+: > $P; rm -f $TALLY; crash crash java; home "$SEEN; wait 1500; views"; ok "on a fresh device nothing is counted, sent or said" "! grep -q ^stats $P && [ ! -e $TALLY ] && [ $(got) = 0 ] && ! grep -q 'Tinydroid sends statistics' $T/log"
+echo stats=0 > $P; rm -f $TALLY; crash crash java; home "wait 2000; views"; ok "whoever has said no then is not counted" "[ \"\$(grep ^stats $P)\" = stats=0 ] && [ ! -e $TALLY ] && [ $(got) = 0 ]"
+echo stats=$ID > $P; crash crash java; ok "whoever has said yes has the numbers written down, and nothing else" "[[ \"\$(cat $TALLY)\" =~ ^[1-9][0-9]*\ [0-9]+\ [0-9]+\ 1$ ]]"
+home "$SEEN; wait 2500; views"; ok "no notice is shown and only the numbers go out" "! grep -q 'Tinydroid sends statistics' $T/log && grep -qx stats=$ID $P && ! grep -q '^stats-told=' $P && [ $(got) = 1 ] && ! grep -q '\"event\": \"crash\"' $T/got"
+: > $T/got; printf "stats=$ID\nstats-told=2\n" > $P; rm -f $TALLY; crash crash java
 # ---- what is written down about a crash ----
 for i in java java trace panic itself 0 1 2; do crash crash $i; done; ok "no app sees the file" "[ -s $TALLY ] && grep -q 'Layar: sees false' $T/log"
 cp $TALLY $T/before; crash crash java --no-stats; crash crash java --no-telemetry; ok "with --no-stats and --no-telemetry nothing is counted" "cmp $TALLY $T/before"
@@ -152,9 +148,11 @@ crash crash gl --gl gpu; G=$(sed -n 's/.*the graphics card draws: \(.*\) ([^()]*
 if [ -n "$G" ]; then ok "the card has the name that its driver gives it" "[ \"\$(sed -n 2p $TALLY | cut -f6), \$(tail -1 $TALLY | cut -f8)\" = \"$G, $G\" ]"; else echo "no driver for a graphics card here: its name was not tried"; fi
 # ---- the settings, on a screen that shows all of them at once (they are the second one on the home screen) ----
 rows() { home "wait 300; tap 276 693; wait 700; $1" --size 720x8000; }
-rows views; ROW=$(at '(Send statistics)') LINK=$(at 'What is sent, and how'); rows "tap $LINK; tap $ROW; wait 300"; ok "the settings have the link" "url"
-ok "off there, and what waits is gone" "[ \"\$(grep ^stats $P)\" = stats=0 ] && [ ! -e $TALLY ]"
-rows "tap $ROW; wait 300"; ok "on again there, with another number" "grep -qxE 'stats=[0-9a-f-]{36}' $P && ! grep -q $ID $P && grep -qx stats-told=2 $P"
+: > $P; rm -f $TALLY; rows views; ROW=$(at '(Send statistics)') LINK=$(at 'What is sent, and how')
+rows "tap $LINK; wait 300"; ok "the settings have the link" "url"
+rows "tap $ROW; wait 300"; ok "they are off by default, and turning them on there makes a number" "grep -qxE 'stats=[0-9a-f-]{36}' $P && ! grep -qx stats=$ID $P && grep -qx stats-told=2 $P"; ON=$(sed -n s/^stats=//p $P)
+echo 9000 0 0 0 > $TALLY; rows "tap $ROW; wait 300"; ok "off there, and what waits is gone" "[ \"\$(grep ^stats $P)\" = stats=0 ] && [ ! -e $TALLY ]"
+rows "tap $ROW; wait 300"; ok "on again there, with another number" "grep -qxE 'stats=[0-9a-f-]{36}' $P && ! grep -q $ON $P && grep -qx stats-told=2 $P"
 # ---- the Windows program, on GitHub's computers, if it and Wine are there: a process that breaks leaves the last word to the one after it ----
 . tools/dev/env.sh; [ "$GITHUB_ACTIONS" ] && [ -f "$EXE" ] && [ -d "$WSYS/system" ] && command -v "$WINE" > /dev/null || { echo "not a computer of GitHub, or no Windows program, no image for it or no Wine here: not tried under Wine"; EXE=; }
 if [ -n "$EXE" ]; then

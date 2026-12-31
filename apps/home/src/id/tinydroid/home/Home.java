@@ -82,7 +82,7 @@ public class Home extends Activity {
         reload();
     }
 
-    @Override protected void onResume() { super.onResume(); h.post(tick); h.post(meter); h.postDelayed(stats, Stats.untold() ? 200 : 1500); }
+    @Override protected void onResume() { super.onResume(); h.post(tick); h.post(meter); h.postDelayed(stats, 1500); }
     @Override protected void onPause() { super.onPause(); h.removeCallbacks(tick); h.removeCallbacks(meter); h.removeCallbacks(stats); }
     @Override public void onBackPressed() { }
 
@@ -102,19 +102,9 @@ public class Home extends Activity {
         h.postDelayed(this, 2000);
     } };
 
-    private AlertDialog notice;
-    /** Says once that statistics are sent, and where it is written what is in them and how to turn them off. Nothing goes out before somebody has closed it. It comes early, before a finger is on its way to an app. */
-    final Runnable stats = () -> {
-        if (!Stats.untold()) { Stats.send(); return; }
-        if (notice != null && notice.isShowing()) return;
-        notice = new AlertDialog.Builder(this).setTitle(tr("Tinydroid sends statistics"))
-            .setMessage(tr("Once a day Tinydroid reports how well it ran, which apps crashed, and what kind of computer it runs on. This helps us fix problems.")).setView(more(this, 24))
-            .setPositiveButton(android.R.string.ok, null).setOnDismissListener(d -> Stats.on(true)).show();
-        // Enter is for the button, although the link stands before it
-        Button ok = notice.getButton(AlertDialog.BUTTON_POSITIVE);
-        ok.setFocusedByDefault(true); ok.requestFocus();
-    };
-    /** The page about that, for the browser of this computer. Whoever opens it has not answered the notice, which is still there when they come back. `side`: how far from the edges it stands */
+    /** What was counted goes out, once a day, when somebody has turned statistics on. */
+    final Runnable stats = Stats::send;
+    /** The page about that, for the browser of this computer. `side`: how far from the edges it stands */
     static TextView more(Activity a, int side) {
         float k = a.getResources().getDisplayMetrics().density;
         TextView t = new TextView(a);

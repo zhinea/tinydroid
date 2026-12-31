@@ -12,8 +12,8 @@ import java.util.UUID;
 import org.json.*;
 
 /**
- * Statistics, unless somebody has turned them off: the home screen says that they are sent, and from then on it reports to PostHog once a day how well Tinydroid ran, what has crashed, and what kind of
- * computer this is. All that is sent is in `message`, and docs/privacy.md says it in words.
+ * Statistics, when somebody has turned them on in Settings: from then on it reports to PostHog once a day how well Tinydroid ran, what has crashed, and what kind of computer this is. All that is sent
+ * is in `message`, and docs/privacy.md says it in words.
  * Only the packages of this project know where to send it. Any other Tinydroid sends nothing and says nothing about it.
  */
 public final class Stats {
@@ -36,8 +36,6 @@ public final class Stats {
         Prefs.told(yes);
         if (!yes) TALLY.delete();
     }
-    /** Nobody has been told so far, or only what 0.11.4 sent. Whoever said no then or in the settings stays off and is not told anything. */
-    public static boolean untold() { return online() && (Prefs.stats().isEmpty() || on() && !Prefs.told()); }
     /** The home screen is there: what was counted since the last time goes out, once a day. */
     public static void send() {
         String day = Long.toString(System.currentTimeMillis() / 86400000);

@@ -230,12 +230,6 @@ Send statistics
 Once a day: how well Tinydroid ran, which apps crashed, and what kind of computer it runs on.
 每天发送一次统计报告，内容包括 Tinydroid 的运行情况、哪些应用发生了崩溃，以及从此电脑收集的操作系统和硬件信息。
 
-Tinydroid sends statistics
-Tinydroid 会发送统计信息
-
-Once a day Tinydroid reports how well it ran, which apps crashed, and what kind of computer it runs on. This helps us fix problems.
-Tinydroid 每天发送一次报告，内容包括自身的运行情况、哪些应用崩溃了，以及从此电脑收集的操作系统和硬件信息。这有助于我们修复问题。
-
 What is sent, and how to turn it off
 发送哪些内容，以及如何关闭
 

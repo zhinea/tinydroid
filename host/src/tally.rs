@@ -1,6 +1,6 @@
-//! What the statistics say, unless somebody has turned them off (java/tinydroid/Stats.java, docs/privacy.md): the most memory that Tinydroid has had, how many pictures there were a second
+//! What the statistics say, when somebody has turned them on (java/tinydroid/Stats.java, docs/privacy.md): the most memory that Tinydroid has had, how many pictures there were a second
 //! while something moved, how often something has crashed, which app that was and where in its code or ours, and what kind of computer this is. All of it waits in a small file until the home
-//! screen sends it. Whoever has turned them off has no such file, and no app gets to see it (vault.rs).
+//! screen sends it. Whoever has not turned them on, or has turned them off, has no such file, and no app gets to see it (vault.rs).
 use crate::{disk, os, Machine};
 use std::sync::{atomic::{AtomicBool, AtomicU32, Ordering::Relaxed}, Mutex, MutexGuard, OnceLock};
 use tinydroid_core::{a64::trap, fall, gl};
@@ -8,7 +8,7 @@ use tinydroid_core::{a64::trap, fall, gl};
 /// PostHog has the project there
 const TO: &str = "https://us.i.posthog.com";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-/// This line in the settings of the device: the home screen has said that names of what crashed and the kind of computer go with the numbers (Prefs.java)
+/// This line in the settings of the device: names of what crashed and the kind of computer go with the numbers (set when statistics are turned on in Settings; Prefs.java)
 const TOLD: &str = "stats-told=2";
 /// So many different crashes wait at a time.
 const MOST: usize = 20;
