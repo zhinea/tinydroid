@@ -58,6 +58,9 @@ Share
 Open with
 打开方式
 
+Keymap
+按键映射
+
 Open APK
 打开 APK
 

@@ -20,7 +20,7 @@ pub const PAD: std::ops::Range<i32> = 800..820;
 /// Home and Back are never anything else: there is always a way out.
 const OUT: [i32; 2] = [3, 4];
 /// Ctrl+Shift+F9 opens the layer in which the map is made, and closes it (tinydroid/KeyEditor.java).
-const EDIT: (i32, i32) = (139, 0x1001);
+pub const EDIT: (i32, i32) = (139, 0x1001);
 /// Ctrl and Shift, on the left and on the right
 const WITH: [i32; 4] = [113, 114, 59, 60];
 

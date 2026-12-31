@@ -312,9 +312,9 @@ pub fn show(all: &IRect, part: &IRect, px: &[u8], stride: usize, more: bool) {
     if parts.all().contains(&IRect::new(0, 0, w, h)) { t.whole = true; }
     if t.shown && (t.whole || fits()) { carry::go(job(Some(parts)), t.when); }
 }
-const BUTTONS: usize = 6;
+const BUTTONS: usize = 7;
 /// Where they begin, in hundredths of the width
-const PARTS: [i32; BUTTONS + 1] = [0, 13, 26, 41, 63, 81, 100];
+const PARTS: [i32; BUTTONS + 1] = [0, 9, 19, 33, 51, 69, 85, 100];
 /// The rates to choose from (tinydroid.Prefs has the same ones)
 const RATES: [u32; 5] = [0, 30, 60, 90, 120];
 /// The middle of a button, in hundredths of the width (check.rs presses them)
@@ -328,7 +328,7 @@ unsafe fn draw_bar(dc: H) {
     let old = SelectObject(dc, t.font);
     SetBkMode(dc, 1);
     let rate = if t.fps == 0 { tr!("Dynamic FPS").to_string() } else { format!("{} FPS", t.fps) };
-    for (i, n) in [tr!("Back"), tr!("Home"), tr!("Open APK"), if t.net { tr!("Network on") } else { tr!("Network off") }, &rate, if t.big { tr!("Window") } else { tr!("Full screen") }].iter().enumerate() {
+    for (i, n) in [tr!("Back"), tr!("Home"), tr!("Open APK"), if t.net { tr!("Network on") } else { tr!("Network off") }, &rate, if t.big { tr!("Window") } else { tr!("Full screen") }, tr!("Keymap")].iter().enumerate() {
         let mut r = Rect { l: t.client.0 * PARTS[i] / 100, t: bar_top(), r: t.client.0 * PARTS[i + 1] / 100, b: t.client.1 };
         FillRect(dc, &r, if t.hover == i as i32 { lit } else { dark });
         SetTextColor(dc, if i == 3 && !t.net { DIM } else { LIGHT });
@@ -398,7 +398,8 @@ pub fn bar_changed() { let t = s(); let r = Rect { l: 0, t: bar_top(), r: t.clie
 fn point(x: i32, y: i32) -> (f32, f32) { let t = s(); let a = t.at; ((x - a.l) as f32 * t.dev.0 as f32 / (a.r - a.l).max(1) as f32, (y - a.t) as f32 * t.dev.1 as f32 / (a.b - a.t).max(1) as f32) }
 /// Shift, Ctrl and the left Alt as Android counts them
 fn meta() -> i32 { let d = |k| unsafe { GetKeyState(k) < 0 }; (if d(0x10) { 0x41 } else { 0 }) | (if d(0x11) { 0x3000 } else { 0 }) | if unsafe { GetKeyState(0x14) } & 1 != 0 { 0x10_0000 } else { 0 } }
-fn key(c: i32) { let m = meta(); let i = &mut s().input; i.push(In::Key(true, c, m)); i.push(In::Key(false, c, m)); }
+fn key(c: i32) { stroke((c, meta())); }
+fn stroke((c, m): (i32, i32)) { let i = &mut s().input; i.push(In::Key(true, c, m)); i.push(In::Key(false, c, m)); }
 /// Nothing is held down any more: somebody else gets the keys.
 fn release() { let t = s(); for (_, c) in std::mem::take(&mut t.held) { t.input.push(In::Key(false, c, 0)); } }
 /// Which key of the keyboard this is. What it stands for may be something else when it comes up: with Shift on the number pad, or when somebody writes text by then. (Programs that press keys do not always say which one)
@@ -502,7 +503,7 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
             let (d, p) = (std::mem::take(&mut t.down), std::mem::replace(&mut t.press, -1));
             ReleaseCapture();
             if d { let p = point(at.0, at.1); t.input.push(In::Touch(1, p.0, p.1)); }
-            if p >= 0 && p == i { match i { 0 => key(4), 1 => key(3), 2 => pick(None), 3 => t.asks.push(Ask::Net), 4 => choose(), _ => toggle() } }
+            if p >= 0 && p == i { match i { 0 => key(4), 1 => key(3), 2 => pick(None), 3 => t.asks.push(Ask::Net), 4 => choose(), 5 => toggle(), 6 => stroke(tinydroid_core::keymap::EDIT), _ => {} } }
             return 0;
         }
         0x215 => { if t.down { t.down = false; t.input.push(In::Touch(3, 0., 0.)); } return 0; }
