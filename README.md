@@ -41,6 +41,8 @@ Tinydroid is free for personal use and for developers who work alone, also for a
 
 and open http://localhost:8080. Versions after 0.11.5 also have a window: run `./tinydroid` and drag an APK into it. [More about it](docs/usage.md#linux)
 
+With [cargo-binstall](https://github.com/cargo-bins/cargo-binstall) (Rust), `cargo binstall tinydroid` installs the program on its own: the folder `image` of the `.tar.xz` goes into `~/.local/share/tinydroid`, and on Windows the folder `image` of the ZIP goes into `%LOCALAPPDATA%\Tinydroid`. [More](docs/usage.md#with-cargo-binstall)
+
 **Browser**: the same runtime as WebAssembly, slower, without a JIT. See [building.md](docs/building.md).
 
 Once a day the packages report how well Tinydroid ran, which apps crashed, and what kind of computer it runs on. The home screen says so before anything is sent. [What is sent, and how to turn it off](docs/privacy.md)

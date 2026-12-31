@@ -308,9 +308,13 @@ fn main() {
         if !a.iter().any(|x| x == "--size") { (o.cfg.w, o.cfg.h) = (1920, 1080); }
         if !a.iter().any(|x| x == "--dpi") { o.cfg.dpi = o.cfg.w.min(o.cfg.h) * 160 / 540; }
     }
-    // the system image lies next to the program, or at the top of the source tree
+    // the system image lies next to the program, at the top of the source tree, or in the folder of this user, where a copy that `cargo binstall` installed on its own finds it (docs/usage.md#linux)
     let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())).unwrap_or_default();
-    let home = [exe.clone(), exe.join("../.."), ".".into()].into_iter().find(|d| d.join("image/system").exists()).unwrap_or(exe);
+    #[cfg(windows)]
+    let user = of_user(std::env::var("LOCALAPPDATA").ok());
+    #[cfg(not(windows))]
+    let user = of_user(std::env::var("XDG_DATA_HOME").ok(), std::env::var("HOME").ok());
+    let home = home_of(&exe, &user);
     let at = |p: &str| home.join(p).to_string_lossy().into_owned();
     if o.data.is_empty() { o.data = at("storage"); }
     #[cfg(windows)]
@@ -370,6 +374,19 @@ fn main() {
         if window { os::window::say(&[tr!("Tinydroid can't start."), &e]); }
         std::process::exit(1);
     }
+}
+/// The folder that holds `image` for a program in `exe`: its own, the one at the top of the source tree, or the one of this user. A program that was installed on its own has no folder of its own for the image, and the one of this user is the only place it can be.
+fn home_of(exe: &std::path::Path, user: &std::path::Path) -> std::path::PathBuf {
+    [exe.to_path_buf(), exe.join("../.."), ".".into(), user.to_path_buf()].into_iter().find(|d| d.join("image/system").exists()).unwrap_or_else(|| exe.to_path_buf())
+}
+/// Where the image of a copy that has none beside it lies: `$XDG_DATA_HOME/tinydroid`, `~/.local/share/tinydroid`, or `%LOCALAPPDATA%\Tinydroid`, which is where its data goes, too, when its folder cannot be written to.
+#[cfg(not(windows))]
+fn of_user(xdg: Option<String>, home: Option<String>) -> std::path::PathBuf {
+    xdg.filter(|x| x.starts_with('/')).or_else(|| home.map(|h| format!("{h}/.local/share"))).map(|d| std::path::PathBuf::from(d).join("tinydroid")).unwrap_or_default()
+}
+#[cfg(windows)]
+fn of_user(local: Option<String>) -> std::path::PathBuf {
+    local.map(|l| std::path::PathBuf::from(os::window::elsewhere(&l))).unwrap_or_default()
 }
 /// The languages of the device, for what is said before there is one: those for this run, those that were chosen in its settings, or those of this computer. (Its folder may be another one
 /// than the one beside the program: `window_first`.)
@@ -1073,6 +1090,31 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn image_in_the_folder_of_the_user() {
+        let t = std::env::temp_dir().join(format!("tinydroid-home-{}", std::process::id()));
+        let (exe, user) = (t.join("bin"), t.join("share"));
+        std::fs::create_dir_all(&exe).unwrap();
+        std::fs::create_dir_all(user.join("image/system")).unwrap();
+        // a program that was installed on its own has no image beside it, and takes the one of this user
+        assert_eq!(super::home_of(&exe, &user), user);
+        // one that has its own does not look anywhere else, and one without any stays where it is
+        std::fs::create_dir_all(exe.join("image/system")).unwrap();
+        assert_eq!(super::home_of(&exe, &user), exe);
+        // one with neither stays in its own folder
+        assert_eq!(super::home_of(&t.join("none"), &t.join("nothing")), t.join("none"));
+        std::fs::remove_dir_all(&t).unwrap();
+    }
+    #[cfg(not(windows))]
+    #[test]
+    fn the_folder_of_the_user() {
+        let d = |s: &str| std::path::PathBuf::from(s).join("tinydroid");
+        assert_eq!(super::of_user(Some("/var/xdg".into()), Some("/home/x".into())), d("/var/xdg"));
+        // without XDG_DATA_HOME, `~/.local/share`, and a path that is not one does not count
+        assert_eq!(super::of_user(None, Some("/home/x".into())), d("/home/x/.local/share"));
+        assert_eq!(super::of_user(Some("relative".into()), Some("/home/x".into())), d("/home/x/.local/share"));
+        assert_eq!(super::of_user(None, None), std::path::PathBuf::new());
+    }
     #[test]
     fn protected_by_google_play() {
         assert!(super::guarded("java.lang.InternalError: native code stopped: SIGSEGV at 0x724e5ccbad391dc, pc libpairipcore.so+0x42c2c at com.pairip.VMRunner.invoke(VMRunner.java:69)"));

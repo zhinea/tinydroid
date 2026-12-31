@@ -90,7 +90,7 @@ impl Client {
             self.out.extend(format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {k}\r\n\r\n").bytes());
             self.up = true;
         } else {
-            let (st, b) = if local && q.starts_with("GET / ") { ("200 OK", lang::page(include_str!("serve.html")).replace("/* gamepad */", include_str!("../../web/www/gamepad.js"))) } else { ("404 Not Found", String::new()) };
+            let (st, b) = if local && q.starts_with("GET / ") { ("200 OK", lang::page(include_str!("serve.html")).replace("/* gamepad */", include_str!("gamepad.js"))) } else { ("404 Not Found", String::new()) };
             self.out.extend(format!("HTTP/1.1 {st}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\r\n{b}", b.len()).bytes());
         }
         true

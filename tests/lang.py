@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# lang.py: do the texts in the code and the languages in lang/ belong together? It needs Python and nothing else.
+# lang.py: do the texts in the code and the languages in core/lang/ belong together? It needs Python and nothing else.
 # Wrong is: a translation that no code asks for (any more), a text that stands there twice, places such as {0} that are not the same on both sides or in the call, and a text that the code
 # puts together instead of naming it. A text without a translation is wrong in the languages that have to be complete; the others show it in English, so there it is only counted.
 import os, re, sys
@@ -43,8 +43,8 @@ for top in ['java/tinydroid', 'apps/home/src', 'core/src', 'host/src']:
                 n = given(s, m.end())
                 if n != len(places(t)) and not (n == 0 and re.search(r'fill\($', s[:m.start()])): wrong.append(f'{line}: {n} for the places of {t!r}')
 
-for f in sorted(os.listdir('lang')):
-    name, at, there, rule = f[:-4], 'lang/' + f, {}, '1'
+for f in sorted(os.listdir('core/lang')):
+    name, at, there, rule = f[:-4], 'core/lang/' + f, {}, '1'
     l = open(at, encoding='utf-8').read().split('\n')
     i = 0
     while i < len(l):

@@ -1,9 +1,9 @@
-//! Compiles SQLite, the only C code in here, and makes a list of the languages in `lang/`.
+//! Compiles SQLite, the only C code in here, and makes a list of the languages in `lang/` of this crate.
 fn main() {
     println!("cargo:rerun-if-changed=sqlite");
-    println!("cargo:rerun-if-changed=../lang");
+    println!("cargo:rerun-if-changed=lang");
     // src/lang.rs takes this list in: every file there is a language, so that nothing else has to change for a new one
-    let mut l: Vec<_> = std::fs::read_dir("../lang").unwrap().map(|e| std::fs::canonicalize(e.unwrap().path()).unwrap()).filter(|p| p.extension().is_some_and(|x| x == "txt")).collect();
+    let mut l: Vec<_> = std::fs::read_dir("lang").unwrap().map(|e| std::fs::canonicalize(e.unwrap().path()).unwrap()).filter(|p| p.extension().is_some_and(|x| x == "txt")).collect();
     l.sort();
     let l: String = l.iter().map(|p| format!("({:?}, include_str!({:?})), ", p.file_stem().unwrap(), p)).collect();
     std::fs::write(std::path::Path::new(&std::env::var_os("OUT_DIR").unwrap()).join("lang.rs"), format!("const FILES: &[(&str, &str)] = &[{l}];\n")).unwrap();

@@ -3,6 +3,8 @@ name = "tinydroid"
 version = "0.11.5"
 edition = "2021"
 license = "PolyForm-Noncommercial-1.0.0"
+description = "Runs Android apps on Linux and Windows without an emulated computer: no virtual machine, no kernel to boot"
+repository = "https://github.com/zhinea/tinydroid"
 
 [features]
 default = ["trace"]
@@ -12,7 +14,8 @@ github = []
 lazy = ["tinydroid-core/lazy"]
 
 [dependencies]
-tinydroid-core = { path = "../core", default-features = false }
+# the version is the one of the crate that is on crates.io, which `cargo publish` needs, and it has to be the code that this one is built and tried with
+tinydroid-core = { path = "../core", version = "0.1", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -20,3 +23,17 @@ libc = "0.2"
 # win/heap.rs looks into its blocks, so this has to be the very version that was checked
 [target.'cfg(windows)'.dependencies]
 dlmalloc = "=0.2.13"
+
+# `cargo binstall` takes the program from the package of the release, and the image of Android from the folder of this user (docs/usage.md#linux).
+# The package holds the whole folder, whose name follows no pattern that binstall knows, and a build from source gives a program without an image: no way to install.
+[package.metadata.binstall]
+disabled-strategies = ["quick-install", "compile"]
+
+[package.metadata.binstall.overrides.'cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))']
+pkg-url = "{ repo }/releases/download/v{ version }/tinydroid-v{ version }-linux-x86_64.tar.xz"
+pkg-fmt = "txz"
+bin-dir = "tinydroid-linux-x86_64/{ bin }"
+
+[package.metadata.binstall.overrides.'cfg(all(target_os = "windows", target_arch = "x86_64"))']
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-v{ version }.exe"
+pkg-fmt = "bin"

@@ -28,7 +28,7 @@ If two of these are in each other's way, the first one wins.
 - Comments are plain English sentences that say why something is as it is, for a reader who was not there. What the code does can be read in the code. No remarks about how it was before, that is what the history is for.
 - Do not add a crate or a thread without a strong reason. Say the reason in the pull request.
 - `core` also runs in a browser. It uses no files, no threads and no `std::time::Instant` there; what it needs from the computer comes through the trait `Host`.
-- What people read in the window, the settings or a question is in English in the code, as `tr("...")` in Java and `tr!("...")` in Rust, and in Indonesian in [lang/id.txt](lang/id.txt). `python3 tests/lang.py` finds what is missing there. Whole sentences with places for names, please, because other languages have another order of words. The log, the console and messages for developers are in English only, without `tr`.
+- What people read in the window, the settings or a question is in English in the code, as `tr("...")` in Java and `tr!("...")` in Rust, and in Indonesian in [core/lang/id.txt](core/lang/id.txt). `python3 tests/lang.py` finds what is missing there. Whole sentences with places for names, please, because other languages have another order of words. The log, the console and messages for developers are in English only, without `tr`.
 - Translated code gives the same result as the interpreter, bit for bit. What cannot be translated is left to the interpreter.
 - A system service in Java is a plain object that several threads may call. What has to stay together in it needs a lock, and whoever holds the lock asks no database and calls no code of the app.
 - A change of what is written to `data/system` or to a cache changes the mark in the file as well, so that old files are ignored.
@@ -38,7 +38,7 @@ Do not copy or translate code of others unless its licence allows every use, als
 
 ## Translating
 
-For another language, copy [lang/id.txt](lang/id.txt), name the copy after the language (`de.txt`, or `pt-BR.txt` for one country) and put your words into the second line of each pair. The beginning of the file explains plurals and the places for names. No code has to change, and the file does not have to be complete: what is missing appears in English, and `python3 tests/lang.py -v` lists it. Where Android has the same text, take what it says in your language.
+For another language, copy [core/lang/id.txt](core/lang/id.txt), name the copy after the language (`de.txt`, or `pt-BR.txt` for one country) and put your words into the second line of each pair. The beginning of the file explains plurals and the places for names. No code has to change, and the file does not have to be complete: what is missing appears in English, and `python3 tests/lang.py -v` lists it. Where Android has the same text, take what it says in your language.
 
 ## Tests
 

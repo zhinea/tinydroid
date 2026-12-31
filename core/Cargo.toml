@@ -3,6 +3,8 @@ name = "tinydroid-core"
 version = "0.1.0"
 edition = "2021"
 license = "PolyForm-Noncommercial-1.0.0"
+description = "The runtime of Tinydroid: Android 11 and its framework in Rust, for the programs for Linux, Windows and the browser"
+repository = "https://github.com/zhinea/tinydroid"
 
 [features]
 default = ["trace"]

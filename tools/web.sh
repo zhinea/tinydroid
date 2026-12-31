@@ -11,7 +11,7 @@ X=$(ls -S $D/root/data/cache/classes-*.idx | head -1)
 rm -f web/www/*.pack
 python3 -I tools/mkpack.py "$I" target/tinydroid.dex "$X" web/www --known $D/root/data/system/apps "$@"
 cargo build --release -p tinydroid-web --target wasm32-unknown-unknown
-cp target/wasm32-unknown-unknown/release/tinydroid_web.wasm web/www/tinydroid.wasm; cp LICENSE web/www/LICENSE.txt; cp "$I/NOTICE.txt" web/www/NOTICE-android.txt
+cp target/wasm32-unknown-unknown/release/tinydroid_web.wasm web/www/tinydroid.wasm; cp LICENSE web/www/LICENSE.txt; cp host/src/gamepad.js web/www/gamepad.js; cp "$I/NOTICE.txt" web/www/NOTICE-android.txt
 # NOTICE says which apps are in it. Many are under the GPL, which wants to know where the source code of this very version is: F-Droid keeps it beside each app.
 python3 -I - $D/root/data/system/apps web/www/NOTICE.txt "$@" <<'P'
 import sys, urllib.request

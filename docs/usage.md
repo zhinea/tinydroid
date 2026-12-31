@@ -36,6 +36,8 @@ Drag an `.apk`, `.xapk`, `.apks`, `.apkm`, `.apk+` or a `.zip` with APKs into th
 
 Everything lies in the folder of the program. `image` is Android, `storage` has the apps, their data and the log `tinydroid.log`. If that folder cannot be written to, the data goes to `%LOCALAPPDATA%\Tinydroid`. To update, put the new program into the old folder and start it. To uninstall, delete the folder.
 
+With Rust, [cargo-binstall](https://github.com/cargo-bins/cargo-binstall) installs the program on its own: `cargo binstall tinydroid` puts `tinydroid.exe` in `~/.cargo/bin`, and the folder `image` of the ZIP goes into `%LOCALAPPDATA%\Tinydroid`, where the program finds it. `storage` is then in that folder, too, and a program that has its own `image` beside it does not look there. Until the crate is on crates.io, `cargo binstall --git https://github.com/zhinea/tinydroid tinydroid` does the same.
+
 ## Linux
 
 You need x86-64 and glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36), on a real computer: no virtual machine, no WSL and no container. A program that you have built yourself also needs a glibc that is not older than on the computer where it was built.
@@ -55,6 +57,19 @@ On a computer without a display, with 0.11.5 and older versions, or if you prefe
 Files that you drop on the page go to the Download folder of the device, APKs are installed. What you copy into `storage/data/app` is installed as well. `storage` is made next to the program, or at the top of the source tree if the program was started from `target`.
 
 With `--serve`, apps have no network unless you say `--net`.
+
+### With cargo-binstall
+
+With Rust, [cargo-binstall](https://github.com/cargo-bins/cargo-binstall) installs the program on its own, in `~/.cargo/bin`, and puts a new version there when you ask for one:
+
+    cargo binstall tinydroid
+
+The image of Android is 100 MB and does not fit beside a program that is installed on its own, so it lies in the folder of this user, `~/.local/share/tinydroid`, or `$XDG_DATA_HOME/tinydroid`. Unpack it there once from the `.tar.xz` of the same version:
+
+    mkdir -p ~/.local/share/tinydroid
+    tar -xJf tinydroid-v0.11.5-linux-x86_64.tar.xz -C ~/.local/share/tinydroid --strip-components=1 tinydroid-linux-x86_64/image
+
+The program takes that image if there is none beside it, and `storage` is then in the same folder. A program that has its own, from the `.tar.xz`, does not look there. Until the crate is on crates.io, `--git` does the same: `cargo binstall --git https://github.com/zhinea/tinydroid tinydroid`.
 
 ## Browser
 

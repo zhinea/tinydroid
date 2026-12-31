@@ -6,7 +6,7 @@ document.hasFocus = () => true;
 let pads = [], frame, events = [];
 const navigator = { getGamepads: () => pads };
 const page = { window, document, navigator, requestAnimationFrame(f) { assert(!frame); frame = f; return 1; }, cancelAnimationFrame() { frame = null; } };
-vm.runInNewContext(fs.readFileSync('web/www/gamepad.js', 'utf8'), page);
+vm.runInNewContext(fs.readFileSync('host/src/gamepad.js', 'utf8'), page);
 page.gamepad(canvas, (a, k) => events.push([a, k]));
 function tick() { const f = frame; frame = null; f(); }
 function expect(...wanted) { assert.deepEqual(events, wanted); events = []; }
