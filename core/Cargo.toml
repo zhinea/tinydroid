@@ -19,3 +19,6 @@ symphonia-codec-aac = "0.5"
 
 [build-dependencies]
 cc = "1"
+
+[target.'cfg(all(target_os = "macos", target_arch = "x86_64"))'.dev-dependencies]
+libc = "0.2"

@@ -417,6 +417,15 @@ pub fn present(s: &Shot, a: &Above) -> bool {
     d.cur = u64::MAX;
     true
 }
+
+pub fn submit(c: &Context) {
+    if let Some(g) = &c.gpu {
+        let d = card();
+        d.now(g.h);
+        d.glFlush();
+    }
+}
+
 pub fn note() -> Option<&'static str> { card().drv.note() }
 /// It does not cover the screen now: pixels are needed again.
 pub fn mixed(s: &Shot) { s.g.direct.set(env().3); }
@@ -617,7 +626,13 @@ fn astc(c: &mut Context, a: &A, part: bool, deep: bool) -> u64 {
     let lent = c.unpackb != 0;
     let src = if lent { dv.glMapBufferRange(0x88ec, p as isize, n as isize, 1) as *const u8 } else { p as usize as *const u8 };
     let mut px = vec![];
-    if src as usize >= 4096 && n > 0 { for k in 0..d { px.extend(astc::picture(f, w, h, unsafe { std::slice::from_raw_parts(src.add(k * one), one) }).unwrap_or_default()); } }
+    if src as usize >= 4096 && n > 0 {
+        let layers = unsafe { std::slice::from_raw_parts(src, n) }.chunks_exact(one);
+        for (k, layer) in layers.enumerate() {
+            let decoded = astc::picture(f, w, h, layer).unwrap_or_default();
+            if k == 0 { px = decoded; } else { px.extend(decoded); }
+        }
+    }
     if lent { dv.glUnmapBuffer(0x88ec); }
     let q = if px.is_empty() { std::ptr::null() } else { px.as_ptr() };
     if part && px.is_empty() { return 0; }

@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 /// What `eglCreateWindowSurface` and others gave out. `nat`: the native window with a size of its own
-pub struct Sf { pub rc: SurfaceRc, pub win: Option<SurfRc>, pub nat: crate::a64::ndk::Held, cfg: u32, /* not before this moment the next frame */ at: u64, tries: u32, tex: u32, /* the time that belongs to the next frame, if the app has said it */ pub stamp: Option<i64> }
+pub struct Sf { pub rc: SurfaceRc, pub win: Option<SurfRc>, pub nat: crate::a64::ndk::Held, cfg: u32, /* not before this moment the next frame */ at: u64, tries: u32, submitted: bool, tex: u32, /* the time that belongs to the next frame, if the app has said it */ pub stamp: Option<i64> }
 /// What an image of EGL is made of: a texture of our own renderer, one on the graphics card, or a picture from elsewhere
 #[derive(Clone)]
 pub enum Image { Tex(Rc<Common>), Card(host::Of), Hard(Rc<super::hard::Hard>) }
@@ -126,7 +126,7 @@ fn surface(vm: &mut Vm, cfg: u32, win: Option<SurfRc>, nat: u64, w: i32, h: i32)
     let e = egl(vm);
     e.next += 1;
     let h = 0x2000 + e.next * 16;
-    e.surfs.insert(h, Sf { rc, win, nat: crate::a64::ndk::Held::new(nat), cfg, at: 0, tries: 0, tex: 0, stamp: None });
+    e.surfs.insert(h, Sf { rc, win, nat: crate::a64::ndk::Held::new(nat), cfg, at: 0, tries: 0, submitted: false, tex: 0, stamp: None });
     h
 }
 pub fn create_window(vm: &mut Vm, cfg: u32, win: SurfRc, nat: u64) -> u64 {
@@ -169,6 +169,18 @@ pub fn query_surface(vm: &mut Vm, h: u64, a: i32) -> Option<i32> {
     Some(match a { 0x3057 => w, 0x3056 => hh, 0x3028 => s.cfg as i32, 0x3093 => if q.keep { 0x3094 } else { 0x3095 }, 0x3086 => 0x3084, 0x3058 => 0, 0x3090 | 0x3091 => 10000, 0x3092 => 10000, 0x3080 | 0x3081 => 0x305c, 0x3099 => 0x309a, 0x313d => 0, _ => { fail(vm, BAD_ATTRIBUTE); return None; } })
 }
 pub fn surface_attrib(vm: &mut Vm, h: u64, a: i32, v: i32) -> u64 { match egl(vm).surfs.get(&h) { Some(s) => { if a == 0x3093 { surf(&s.rc).keep = v == 0x3094; } 1 } None => fail(vm, BAD_SURFACE) } }
+fn submit_before_sleep(submitted: &mut bool, delay: u64) -> bool {
+    delay >= 2_000_000 && !std::mem::replace(submitted, true)
+}
+
+#[test]
+fn submit_only_once_during_a_long_wait() {
+    let mut sent = false;
+    assert!(!submit_before_sleep(&mut sent, 1_000_000));
+    assert!(submit_before_sleep(&mut sent, 2_000_000));
+    assert!(!submit_before_sleep(&mut sent, 3_000_000));
+}
+
 /// A frame is finished: it goes to the screen, and the thread waits until the one before it has been seen.
 pub fn swap(vm: &mut Vm, h: u64) -> NRes {
     let e = egl(vm);
@@ -184,7 +196,16 @@ pub fn swap(vm: &mut Vm, h: u64) -> NRes {
     let late = { let w = win.borrow(); match &w.line { Some(l) => l.full(now), None => w.st == 0 && w.dirty } };
     // a little later than the beat, so that the compositor comes first
     let until = if now < s.at { s.at + 300_000 } else if late && s.tries < 8 { now + 1_000_000 } else { 0 };
-    if until > now && until - now < 4 * every { s.tries += (now >= s.at) as u32; vm.t().wake_at = until; return Err(Trap::Block(Wait::Sleep)); }
+    if until > now && until - now < 4 * every {
+        s.tries += (now >= s.at) as u32;
+        // Give ANGLE time to render during the pacing sleep, once per swap.
+        if cfg!(target_os = "macos") && submit_before_sleep(&mut s.submitted, until - now) {
+            if let Some(c) = context(vm) { host::submit(c); }
+        }
+        vm.t().wake_at = until;
+        return Err(Trap::Block(Wait::Sleep));
+    }
+    s.submitted = false;
     s.tries = 0;
     let q = surf(&s.rc);
     let far = context(vm).filter(|c| c.gpu.is_some());
@@ -241,9 +262,9 @@ fn tell(vm: &mut Vm) {
     let now = vm.host.now();
     if e.told == 0 { e.told = now; }
     let (ns, t) = (crate::gl::show::NS.swap(0, Relaxed), crate::gl::show::TILES.swap(0, Relaxed));
-    if context(vm).is_some_and(|c| c.gpu.is_some()) {
-        let (calls, draws) = context(vm).map_or((0, 0), |c| (std::mem::take(&mut c.calls), std::mem::take(&mut c.draws)));
-        let s = format!("frame of {:.1} ms on the graphics card: {} draw calls of {}, {:.2} ms until it was fetched", (now - e.told) as f64 / 60e6, draws / 60, calls / 60, host::waited() as f64 / 60e6);
+    if let Some(c) = context(vm).filter(|c| c.gpu.is_some()) {
+        let (calls, draws) = (std::mem::take(&mut c.calls), std::mem::take(&mut c.draws));
+        let s = format!("frame of {:.1} ms on the graphics card: {} draw calls of {}, {:.2} ms until it was fetched", (now - e.told) as f64 / 60e6, draws / 60, calls / 60, host::waited() as f64 / 60e6) + &c.timings.report();
         e.told = now;
         return vm.log(4, "gl", &s);
     }

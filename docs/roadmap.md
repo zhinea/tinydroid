@@ -34,13 +34,13 @@ Nothing here has a date.
 | "Always" in the question which app opens something | `java/tinydroid/Atm.java` |
 | `window.opener` in a WebView, and input inside frames from other sites | `java/tinydroid/WebPage.java`, `host/src/web.rs` |
 | Input methods (Chinese, Japanese, Korean) in the window on Linux, and pictures of games that go from the graphics card straight into it | `host/src/unix/window.rs` |
-| Computers with an ARM64 processor. The program has not been tried there, and it would interpret everything, although the code of apps could run as it is | `core/src/a64/` |
 | A system image that is built from the sources of AOSP ([why](building.md#licences)) | `tools/mkimage.py` |
 
 ## Wrong, and not understood yet
 
 - With Mesa's OpenGL on Direct3D 12, which Microsoft offers for computers without a driver of their own, an app in game mode ended with E_INVALIDARG as soon as it drew.
-- The tests of the ARM64 translator crashed once with SIGSEGV after a few seconds, on a busy computer. More than a hundred attempts did not bring it back.
+- The tests of the ARM64 translator crashed once with SIGSEGV after a few seconds, on a busy computer with x86-64. More than a hundred attempts did not bring it back.
+- On the ARM64 computers of GitHub the unit tests crash almost every time if those of `a64::jit` are in the same process and cargo has set `LD_LIBRARY_PATH`: a new thread, of `gl::pool`, finds the last page of its thread-local memory empty. Without one of the two it never happened, nor in a container on the same computers, nor in a virtual machine with the same Ubuntu, nor while strace watched. The kernel's own record shows nobody who touches that page. So CI runs `a64::jit` in a process of its own there. The program itself never did this.
 - Once the installed apps in a data folder were gone: their folders in `/data/app` could not be read as packages. If that happens to you, the log has the contents of `/data/app`. Please send it.
 
 ## Faster and smaller

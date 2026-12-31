@@ -137,8 +137,10 @@ impl Web {
             4 => {
                 let k = text(m, "sessionId").unwrap_or("").to_string();
                 let w = match self.page(n) { Some(p) if !k.is_empty() => { p.session = k; std::mem::take(&mut p.wait) } _ => return None };
+                // on macOS a window that nobody sees is never in front, and its page would not hear that a field has got or lost the focus
+                if cfg!(target_vendor = "apple") { self.id += 1; self.made.push((self.id, n, 1)); let m = format!("{{\"id\":{},\"method\":\"Emulation.setFocusEmulationEnabled\",\"params\":{{\"enabled\":true}}}}", self.id); self.send(n, &m); }
                 for m in w { self.send(n, &m); }
-                Some((n, format!("{{\"method\":\"Tinydroid.ready\",\"params\":{{\"version\":\"{}\"}}}}", self.version)))
+                Some((n, format!("{{\"method\":\"Tinydroid.ready\",\"params\":{{\"version\":\"{}\",\"focus\":{}}}}}", self.version, cfg!(target_vendor = "apple"))))
             }
             _ => None,
         }

@@ -34,11 +34,11 @@ t_linux() {
 import atexit, fcntl, os, subprocess, sys, time
 b, image, t = sys.argv[1:]; every = []; atexit.register(lambda: [p.kill() for p in every])
 def start(n, args=None, **k): p = subprocess.Popen([b, *(args or ['--sys', image, '--data', f'{t}/{n}', '--no-adb', '--serve', '0'])], stdin=subprocess.DEVNULL, **k); every.append(p); return p
-s = os.open('/dev/full', os.O_RDWR); fcntl.flock(s, fcntl.LOCK_EX | fcntl.LOCK_NB); fcntl.lockf(s, fcntl.LOCK_EX | fcntl.LOCK_NB)
-has = dict(pass_fds=[s]); marked = dict(preexec_fn=lambda: fcntl.fcntl(s, fcntl.F_SETOWN, os.getpid()), **has)
+mac = sys.platform == 'darwin'; s, z = (os.open(n, os.O_RDWR) for n in (('/dev/null', '/dev/zero') if mac else ('/dev/full', '/dev/full'))); fcntl.flock(s, fcntl.LOCK_EX | fcntl.LOCK_NB); fcntl.lockf(z, fcntl.LOCK_EX | fcntl.LOCK_NB)
+has = dict(pass_fds=[s]); marked = has if mac else dict(preexec_fn=lambda: fcntl.fcntl(s, fcntl.F_SETOWN, os.getpid()), **has)
 l = [start(f'w{i}', **has) for i in range(3)] + [start('w3', **marked), start('w', args=['--program'], **has)]
 assert [p.wait(20) for p in l] == [3] * 5, 'it was enough to have it'
-fcntl.lockf(s, fcntl.LOCK_UN); one = start('w5', **marked); time.sleep(1.5); assert one.poll() is None, 'the one that has both is the device'
+fcntl.lockf(z, fcntl.LOCK_UN); one = start('w5', **marked); time.sleep(1.5); assert one.poll() is None, 'the one that has both is the device'
 two = start('w6', **marked); assert two.wait(9) == 3, 'two of them'
 time.sleep(.5); assert one.poll() is None, 'none of them'; one.kill(); one.wait(); os.close(s)
 # many at the same moment
@@ -56,7 +56,7 @@ END
   ok "and nobody got in between" "only3 20"
   # what scripts start
   for n in 1 2 3; do timeout 30 "$B" --sys $SYS --data $T/s$n --no-adb --log 5 --script "say in; wait 700; say out" >> $O/turns.log 2>&1 & done; wait
-  ok "scripts take turns" "[ \"\$(sed -n 's/^== //p' $O/turns.log | paste -sd' ')\" = 'in out in out in out' ]" $O/turns.log
+  ok "scripts take turns" "[ \"\$(sed -n 's/^== //p' $O/turns.log | paste -sd' ' -)\" = 'in out in out in out' ]" $O/turns.log
 }
 
 # in namespaces, which have networks, users and mounts of their own; and in containers and virtual machines, where none starts

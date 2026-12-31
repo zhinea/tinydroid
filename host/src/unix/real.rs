@@ -18,7 +18,9 @@ pub fn case(names: &[&str]) -> bool { std::fs::read_to_string("/sys/class/dmi/id
 /// What does the processor say? And every PC has parts: where there are none, the kernel is a program like others. (But a computer may keep it to itself what it has)
 pub fn guest() -> Option<String> {
     let none = || match std::fs::read_dir(BUS) { Ok(mut l) => l.next().is_none(), Err(e) => e.kind() == std::io::ErrorKind::NotFound };
-    crate::real::played(|l| { let r = std::arch::x86_64::__cpuid(l); [r.eax, r.ebx, r.ecx, r.edx] }, false).or_else(|| none().then(|| "no parts".into()))
+    #[cfg(target_arch = "x86_64")]
+    if let Some(reason) = crate::real::played(|l| { let r = std::arch::x86_64::__cpuid(l); [r.eax, r.ebx, r.ecx, r.edx] }, false) { return Some(reason); }
+    none().then(|| "no parts".into())
 }
 /// The parts on the bus
 pub fn parts() -> Vec<[u16; 4]> {

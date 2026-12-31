@@ -20,13 +20,13 @@ After you have used an app, one event `day`. It has the random ID. That is made 
 | Field | Example | What it is |
 |---|---|---|
 | `version` | `0.11.5` | the version of Tinydroid |
-| `system` | `windows` | `windows` or `linux` |
+| `system` | `windows` | `windows`, `linux` or `macos` |
 | `ram_mb` | `61` | the most RAM that Tinydroid used, in MB |
 | `fps` | `58` | frames per second while something on the screen was moving; missing if nothing did |
 | `crashes` | `3` | how many times an app or Tinydroid crashed |
 | `os` | `Windows 10.0.22631` | the system with its version; on Linux the name of the distribution, such as `ubuntu 24.04` |
 | `pc_ram_gb` | `16` | the RAM of the computer, in GB |
-| `cpu` | `AMD Ryzen 5 5600 6-Core Processor` | the name of the processor |
+| `cpu` | `AMD Ryzen 5 5600 6-Core Processor` | the name of the processor; empty on ARM64 |
 | `threads` | `12` | how many threads it has |
 | `arch` | `x86_64` | its kind: `x86_64` or `arm64` |
 | `gpu` | `NVIDIA GeForce RTX 3060 PCIe SSE2` | the name of the graphics card; missing unless a game has used it |

@@ -626,21 +626,28 @@ fn go(vm: &mut Vm, budget: u32, nudged: bool) -> NRes {
 }
 /// One call of the kernel
 pub(crate) fn kernel(vm: &mut Vm, c: &mut Ctx, nr: u64, a: [u64; 6]) -> NRes {
-    let r = if reach(nr, &a) { super::trap::catch(|| syscall(vm, c, nr, a)).unwrap_or_else(|| { let s = super::trap::said().0; if !s.is_empty() { vm.log(6, "native", &format!("syscall {nr}: {s}")); } Ok(-14i64 as u64) }) } else { Ok(-14i64 as u64) };
+    let r = if reach(vm, nr, &a) && allowed(vm, nr, &a) { super::trap::catch(|| syscall(vm, c, nr, a)).unwrap_or_else(|| { let s = super::trap::said().0; if !s.is_empty() { vm.log(6, "native", &format!("syscall {nr}: {s}")); } Ok(-14i64 as u64) }) } else { Ok(-14i64 as u64) };
     // whoever writes to a pipe that nobody reads hears that, and a program that has not said what is to be done then ends. (An app gets the error alone: it holds this signal back)
     if matches!(r, Ok(x) if x as i64 == -32) && !vm.proc().exe.is_empty() && match nr { 64 | 66 | 71 | 76 => true, 206 => a[3] & 0x4000 == 0, 211 => a[2] & 0x4000 == 0, _ => false } { super::signal::send(vm, c.tid, c.tid, 13); }
     r
 }
 /// Is there anything where a call that reads or writes a file wants to put it or have it from? To find out before somebody has the
 /// file in his hands is better than to fall with it.
-fn reach(nr: u64, a: &[u64; 6]) -> bool {
+fn reach(vm: &Vm, nr: u64, a: &[u64; 6]) -> bool {
     if !matches!(nr, 63 | 64 | 67 | 68 | 206 | 207) || a[2] == 0 { return true; }
     let (p, e) = (a[1], a[1].wrapping_add(a[2].min(1 << 30) - 1));
-    if p < 4096 || e < p || e >> 47 != 0 { return false; }
+    if p < 4096 || e < p || e >> super::cpu::SPACE != 0 { return false; }
+    if !vm.ext.files.fs.may(p, (e - p) as usize + 1, matches!(nr, 63 | 67 | 207)) { return false; }
     // what comes from a pipe is put there by ourselves: memory that may only be read shows itself before that
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     let into = matches!(nr, 63 | 67 | 207);
-    super::trap::catch(|| { #[cfg(target_arch = "x86_64")] if into { unsafe { std::arch::asm!("lock or byte ptr [{}], 0", in(reg) p as usize); } } let mut q = p; loop { unsafe { (q as usize as *const u8).read_volatile(); } if q >> 12 == e >> 12 { break; } q = (q | 4095) + 1; } }).is_some()
+    super::trap::catch(|| { #[cfg(target_arch = "x86_64")] if into { unsafe { std::arch::asm!("lock or byte ptr [{}], 0", in(reg) p as usize); } } #[cfg(target_arch = "aarch64")] if into { unsafe { std::arch::asm!("2: ldxrb {v:w}, [{p}]", "stxrb {r:w}, {v:w}, [{p}]", "cbnz {r:w}, 2b", p = in(reg) p as usize, v = out(reg) _, r = out(reg) _); } } let mut q = p; loop { unsafe { (q as usize as *const u8).read_volatile(); } if q >> 12 == e >> 12 { break; } q = (q | 4095) + 1; } }).is_some()
+}
+/// Where the pages of the computer are bigger than those of an app, some can be written to that the app has made read-only, and nothing falls (`Fs::may`). Whoever asks a call to write
+/// there wants to hear that it cannot: Chrome looks in this way whether what it protects is protected (getrlimit), and ends if it is not. These write a few bytes to one place.
+fn allowed(vm: &Vm, nr: u64, a: &[u64; 6]) -> bool {
+    let (p, n) = match nr { 163 | 113 | 114 => (a[1], 16), 169 => (a[0], 16), 261 => (a[3], 16), 80 => (a[1], 128), 79 => (a[2], 128), 160 => (a[0], 390), 165 => (a[1], 144), 278 => (a[0], a[1]), _ => return true };
+    p == 0 || n == 0 || vm.ext.files.fs.may(p, n.min(1 << 30) as usize, true)
 }
 /// Memory that may not be there, for reports.
 fn peek(a: u64) -> Option<[u8; 24]> { use std::io::{Read, Seek}; let mut b = [0; 24]; let mut f = std::fs::File::open("/proc/self/mem").ok()?; f.seek(std::io::SeekFrom::Start(a)).ok()?; f.read_exact(&mut b).ok()?; Some(b) }
@@ -1310,7 +1317,7 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
         }
         65 | 66 if crate::fw::proxy::is(vm, fd) => {
             let l: Vec<_> = (0..a[2]).map(|k| (r64(a[1] + k * 16), r64(a[1] + k * 16 + 8))).filter(|p| p.1 != 0).collect();
-            if l.iter().any(|(p, n)| !reach(nr - 2, &[a[0], *p, *n, 0, 0, 0])) { ok!(-14); }
+            if l.iter().any(|(p, n)| !reach(vm, nr - 2, &[a[0], *p, *n, 0, 0, 0])) { ok!(-14); }
             let l: Vec<_> = l.iter().map(|(p, n)| (*p as usize as *mut u8, *n as usize)).collect();
             let new = c.pend == Pend::None;
             match if nr == 65 { crate::fw::proxy::read(vm, fd, &l, None, new) } else { crate::fw::proxy::write(vm, fd, &l, None, new) } { Ok(Some(n)) => n as i64, Ok(None) => return block_fd(vm, c, u64::MAX, &[fd]), Err(x) => -(x as i64) }
@@ -1322,7 +1329,7 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
                 if l == 0 { continue; }
                 // (the last two have a place in the file)
                 let one = [a[0], p, l, a[3].wrapping_add(n as u64), 0, 0];
-                if !reach(nr - 2, &one) { if n == 0 { n = -14; } break; }
+                if !reach(vm, nr - 2, &one) { if n == 0 { n = -14; } break; }
                 match syscall(vm, c, nr - 2, one) { Ok(v) => { if (v as i64) < 0 { if n == 0 { n = v as i64; } break; } n += v as i64; if (v as u64) < l { break; } } Err(t) => if n == 0 { return Err(t); } else { break; } }
             }
             n

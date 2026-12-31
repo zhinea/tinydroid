@@ -165,7 +165,7 @@ pub fn open_dex(vm: &mut Vm, path: &str) -> Result<Vec<u32>, String> {
 }
 fn came(vm: &mut Vm, v: &[u32]) {
     crate::near::came(vm, v);
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     crate::dj::kept::came(vm, v);
 }
 /// Give a group of dex files its class index, from the cache if it is there.

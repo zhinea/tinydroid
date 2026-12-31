@@ -104,7 +104,8 @@ class Parts {
             s.test("a terminal", () -> { for (int k = 0; k < 2; k++) eq(terminal(), 24); });
         }
         s.test("programs without a linker", () -> {
-            for (int type = 2; type <= 3; type++) { File f = new File(s.getFilesDir(), "own" + type); java.nio.file.Files.write(f.toPath(), alone(type)); eq(f.setExecutable(true), true); Process p = new ProcessBuilder(f.getPath()).start(); eq(new BufferedReader(new InputStreamReader(p.getInputStream())).readLine(), "ok"); eq(p.waitFor(), 5); }
+            // (macOS keeps everybody away from the lowest four gigabytes, where those of type 2 want to lie)
+            for (int type = Suite.prop("debug.high").isEmpty() ? 2 : 3; type <= 3; type++) { File f = new File(s.getFilesDir(), "own" + type); java.nio.file.Files.write(f.toPath(), alone(type)); eq(f.setExecutable(true), true); Process p = new ProcessBuilder(f.getPath()).start(); eq(new BufferedReader(new InputStreamReader(p.getInputStream())).readLine(), "ok"); eq(p.waitFor(), 5); }
         });
         s.test("resources made at run time", () -> {
             Context c = s.createConfigurationContext(new Configuration()); int was = c.getColor(R.color.test_color);

@@ -2,13 +2,17 @@
 //! each of them would get a claim of its own. A container hides from its programs what else runs. So a device starts in none of them, and not where a program plays the processor either.
 //! This does not go by names. Whoever makes a virtual machine can give it those of any computer, and decides whether it says that it is one. But it has no body: every processor that can run this program has a
 //! thermometer and says so, and where there is nothing to measure there is none. And the parts on the bus of a computer were made by somebody who sells parts.
+#[cfg(not(target_vendor = "apple"))]
 use crate::os::real as its;
 
 /// Why there is no computer for a device here; None: there is one. In a few words of English: if this should ever be wrong about a real computer, somebody has to find out why
+#[cfg(not(target_vendor = "apple"))]
 pub fn not() -> Option<String> { its::apart().or_else(|| guest().filter(|_| !tests())) }
 /// The tests of this project run on computers of GitHub, and those are virtual ones of Microsoft and Amazon, with this on their case. What is built for the tests starts there; what people get, in no virtual machine at all
+#[cfg(not(target_vendor = "apple"))]
 pub fn tests() -> bool { cfg!(feature = "github") && std::env::var_os("GITHUB_ACTIONS").is_some() && its::case(&["7783-7084-3265-9085-8269-3286-77", "Amazon EC2"]) }
 /// Is this a virtual machine?
+#[cfg(not(target_vendor = "apple"))]
 pub fn guest() -> Option<String> { its::guest().or_else(|| parts(&its::parts())) }
 
 /// Does somebody only play this processor? `ask`: what it says about itself when it is asked for that number (CPUID: eax, ebx, ecx, edx). `windows`: it is Windows that runs on it
@@ -97,4 +101,19 @@ mod tests {
         assert_eq!(part("PCI\\VEN_15AD&DEV_0740").as_ref().map(|p| parts(&[*p]).is_some()), Some(true));
         assert_eq!((part(""), part("PCI\\VEN_80")), (None, None));
     }
+}
+
+#[cfg(target_vendor = "apple")]
+pub fn not() -> Option<String> {
+    for key in [c"sysctl.proc_translated", c"kern.hv_vmm_present"] {
+        let mut flag = 0i32;
+        let mut len = std::mem::size_of_val(&flag);
+        if unsafe { libc::sysctlbyname(key.as_ptr(), (&mut flag as *mut i32).cast(), &mut len, std::ptr::null_mut(), 0) } == 0 && flag != 0 {
+            return Some(key.to_string_lossy().into_owned());
+        }
+    }
+    #[cfg(target_arch = "x86_64")]
+    return played(|l| { let r = std::arch::x86_64::__cpuid(l); [r.eax, r.ebx, r.ecx, r.edx] }, false);
+    #[cfg(not(target_arch = "x86_64"))]
+    None
 }

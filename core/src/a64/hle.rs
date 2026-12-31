@@ -294,9 +294,18 @@ static TAKEN: [Sum; super::trap::PLACES] = [const { Sum(std::sync::atomic::Atomi
 #[inline(always)]
 fn count(n: i64) { let t = &TAKEN[super::trap::mine()].0; t.store(t.load(std::sync::atomic::Ordering::Relaxed) + n, std::sync::atomic::Ordering::Relaxed); }
 pub fn taken() -> u64 { TAKEN.iter().map(|t| t.0.load(std::sync::atomic::Ordering::Relaxed)).sum::<i64>().max(0) as u64 }
+fn large_zeroed(n: u64) -> Option<u64> {
+    if n < ghost::BIG as u64 { return None; }
+    let a = ghost::block(n as usize) as u64;
+    if a == 0 { return None; }
+    count(n as i64);
+    #[cfg(feature = "trace")]
+    holders::add(a, n);
+    Some(a)
+}
 pub fn g_alloc(n: u64, al: u64) -> u64 {
     if n >= HUGE || al > WIDE { return 0; }
-    if n >= ghost::BIG as u64 && al <= 4096 { let a = ghost::block(n as usize) as u64; if a != 0 { count(n as i64); #[cfg(feature = "trace")] holders::add(a, n); return a; } }
+    if al <= 4096 { if let Some(a) = large_zeroed(n) { return a; } }
     if blocks::on() { let (a, k) = blocks::alloc(n as usize, al as usize, false); if a != 0 { count(k as i64); #[cfg(feature = "trace")] holders::add(a as u64, n); return a as u64; } }
     let al = al.max(16);
     let total = n + al + 16;
@@ -316,7 +325,9 @@ pub fn g_alloc(n: u64, al: u64) -> u64 {
 #[inline] fn clean(p: u64, n: u64) { if p != 0 { unsafe { std::ptr::write_bytes(p as usize as *mut u8, 0, if super::blocks::strict::on() { n } else { n.max(1) + 15 & !15 } as usize); } } }
 /// Large zeroed blocks come straight from fresh pages, which stay untouched.
 pub fn g_alloc_zeroed(n: u64) -> u64 {
-    if n >= ghost::BIG as u64 { return g_alloc(n, 16); }
+    if n >= HUGE { return 0; }
+    // When ghost space is absent or full, reused pages still need the zeroing allocator.
+    if let Some(a) = large_zeroed(n) { return a; }
     if blocks::on() { let (a, k) = blocks::alloc(n as usize, 16, true); if a != 0 { count(k as i64); #[cfg(feature = "trace")] holders::add(a as u64, n); return a as u64; } }
     unsafe {
         let p = std::alloc::alloc_zeroed(std::alloc::Layout::from_size_align_unchecked((n + 32) as usize, 16)) as u64;
@@ -473,11 +484,11 @@ fn libc(r: &mut dyn Table) {
 
 // ---- the same functions for the usual cases: native code calls them without anybody noticing (cpu.rs, `leaf`) ----
 #[cfg(not(target_arch = "wasm32"))]
-fn find(p: u64, v: u8, n: u64) -> u64 { extern "C" { fn memchr(p: *const u8, v: i32, n: usize) -> *const u8; } unsafe { memchr(p as usize as *const u8, v as i32, n.min(1 << 47) as usize) as usize as u64 } }
+fn find(p: u64, v: u8, n: u64) -> u64 { extern "C" { fn memchr(p: *const u8, v: i32, n: usize) -> *const u8; } unsafe { memchr(p as usize as *const u8, v as i32, n.min(1 << super::cpu::SPACE) as usize) as usize as u64 } }
 #[cfg(target_arch = "wasm32")]
 fn find(p: u64, v: u8, n: u64) -> u64 { (0..n).find(|i| unsafe { *((p + i) as usize as *const u8) } == v).map_or(0, |i| p + i) }
 /// Addresses from which a program has something to read, or which it may write to: the rest gets an answer the long way.
-fn ok(p: u64) -> bool { p >= 4096 && p >> 47 == 0 }
+fn ok(p: u64) -> bool { p >= 4096 && p >> super::cpu::SPACE == 0 }
 /// What takes long uses up more of the slice.
 fn time(c: &mut Cpu, n: u64) { c.left = c.left.saturating_sub((n.min(1 << 22) >> 2) as i32); }
 fn copy(c: &mut Cpu) -> Option<u64> { let (d, s, n) = (c.x[0], c.x[1], c.x[2]); if n == 0 { return Some(d); } if !ok(d) || !ok(s) || n >= 256 && (ghost::inside(d as usize) || ghost::inside(s as usize)) { return None; } time(c, n); unsafe { std::ptr::copy(s as usize as *const u8, d as usize as *mut u8, n as usize); } Some(d) }
@@ -576,6 +587,20 @@ pub fn patch_libc(_vm: &mut Vm) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn large_calloc_clears_reused_memory() {
+        for n in [ghost::BIG as u64, 1280 * 720 * 4] {
+            let p = g_alloc(n, 16);
+            assert_ne!(p, 0);
+            unsafe { std::ptr::write_bytes(p as *mut u8, 0x10, n as usize); }
+            g_free(p);
+            let q = g_alloc_zeroed(n);
+            assert_ne!(q, 0);
+            assert!(unsafe { std::slice::from_raw_parts(q as *const u8, n as usize) }.iter().all(|&v| v == 0));
+            g_free(q);
+        }
+        assert_eq!(g_alloc_zeroed(HUGE), 0);
+    }
     /// What native code of an app takes it gives back as it is: `strict` looks at every size. Blocks with an alignment of 128 and more had
     /// been given back smaller than they are, and the allocator on Windows stopped the program for that.
     #[test]

@@ -90,6 +90,8 @@ pub trait Fs {
     fn madvise(&mut self, _a: u64, _n: usize, _k: i32) {}
     /// Write shared mappings in this range back to their files.
     fn msync(&mut self, _a: u64, _n: usize) {}
+    /// May the guest read this memory, or write to it (`into`), by what it has said itself? Only for a system that lets it do more (macOS): everywhere else whoever tries it finds out.
+    fn may(&self, _a: u64, _n: usize, _into: bool) -> bool { true }
     fn mapped(&mut self, _a: u64, _n: usize) -> bool { true }
     /// Make whole pages read as zero by dropping them; false if that is not possible.
     fn zero(&mut self, _a: u64, _n: usize) -> bool { false }
@@ -287,6 +289,7 @@ impl Fs for Named {
     fn move_to(&mut self, a: u64, o: usize, n: usize, to: u64) -> Result<u64, i32> { self.fs.move_to(a, o, n, to) }
     fn madvise(&mut self, a: u64, n: usize, k: i32) { self.fs.madvise(a, n, k) }
     fn msync(&mut self, a: u64, n: usize) { self.fs.msync(a, n) }
+    fn may(&self, a: u64, n: usize, into: bool) -> bool { self.fs.may(a, n, into) }
     fn mapped(&mut self, a: u64, n: usize) -> bool { self.fs.mapped(a, n) }
     fn zero(&mut self, a: u64, n: usize) -> bool { self.fs.zero(a, n) }
     fn forget(&mut self, d: &'static [u8]) { self.fs.forget(d) }

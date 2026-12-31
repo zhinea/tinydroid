@@ -35,7 +35,7 @@ pub fn keep(data: &str, name: &str, put: Option<&[u8]>) -> Option<Vec<u8>> {
 
 /// Files with code made from Java (dj/kept.rs in the core): `code-<app>.<n>`. One is written under another name until all of it is there, and never again. Those of
 /// the apps that were open last stay; what is mapped does not go on Windows, and what an app had before its update goes when it is opened.
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 pub fn shelf(data: &str, new: &mut Option<std::fs::File>, name: &str, what: tinydroid_core::dj::kept::Shelf) -> Option<usize> {
     use tinydroid_core::dj::kept::{Shelf::*, ANEW};
     use std::io::Write;
@@ -75,7 +75,7 @@ pub fn shelf(data: &str, new: &mut Option<std::fs::File>, name: &str, what: tiny
     }
 }
 /// So many apps have code of theirs kept, and one more is that of the platform (`code-android.0`), which each app asks for when it is opened
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 const MOST: usize = 13;
 /// This program, and when it was made
 pub fn program() -> Option<u64> {
@@ -86,7 +86,7 @@ pub fn program() -> Option<u64> {
     Some(h)
 }
 
-#[cfg(all(test, target_arch = "x86_64"))]
+#[cfg(all(test, any(target_arch = "x86_64", target_arch = "aarch64")))]
 mod tests {
     use super::*;
     use tinydroid_core::dj::kept::Shelf;

@@ -210,16 +210,53 @@ pub fn picture(f: u32, w: usize, h: usize, d: &[u8]) -> Option<Vec<u8>> {
     let some = rows.div_ceil(n).max(1);
     let job = |o: &mut [u8], d: &[u8]| {
         let mut px = [[0u8; 4]; 144];
+        let mut previous = None;
         for (o, d) in o.chunks_mut(w * 4 * bh).zip(d.chunks(line)) {
             for (bx, b) in d.chunks_exact(16).enumerate() {
-                block(b.try_into().unwrap(), bw, bh, srgb, &mut px);
+                if previous != Some(b) {
+                    block(b.try_into().unwrap(), bw, bh, srgb, &mut px);
+                    previous = Some(b);
+                }
                 let n = bw.min(w - bx * bw);
-                for (y, l) in o.chunks_mut(w * 4).enumerate() { for x in 0..n { l[(bx * bw + x) * 4..][..4].copy_from_slice(&px[y * bw + x]); } }
+                for (y, l) in o.chunks_mut(w * 4).enumerate() { l[bx * bw * 4..][..n * 4].copy_from_slice(px[y * bw..][..n].as_flattened()); }
             }
         }
     };
     // these threads are gone again in a moment, and the host does not know them: a page that has to be brought first comes here (see hands.rs, `hello`)
     if n > 1 { for p in d.chunks(4096) { std::hint::black_box(p[0]); } std::hint::black_box(d[d.len() - 1]); }
-    if n == 1 { job(&mut o, d); } else { std::thread::scope(|s| for (o, d) in o.chunks_mut(w * 4 * bh * some).zip(d.chunks(line * some)) { s.spawn(move || job(o, d)); }); }
+    if n == 1 { job(&mut o, d); } else {
+        std::thread::scope(|s| {
+            let mut parts = o.chunks_mut(w * 4 * bh * some).zip(d.chunks(line * some));
+            let first = parts.next().unwrap();
+            for (out, data) in parts { s.spawn(move || job(out, data)); }
+            job(first.0, first.1);
+        });
+    }
     Some(o)
+}
+
+#[test]
+fn clipped_astc_blocks_keep_their_colours() {
+    let mut data = [0xff; 64];
+    for (i, b) in data.chunks_exact_mut(16).enumerate() {
+        b[0] = 0xfc;
+        b[1] = 0xfd;
+        b[9] = i as u8;
+    }
+    let pixels = picture(0x93b0, 7, 5, &data).unwrap();
+    assert_eq!(pixels.len(), 7 * 5 * 4);
+    for (i, px) in pixels.chunks_exact(4).enumerate() {
+        assert_eq!(px, &[(i % 7 / 4 + i / 7 / 4 * 2) as u8, 255, 255, 255]);
+    }
+}
+
+#[test]
+fn repeated_blocks_across_rows() {
+    let mut data = [0xff; 64];
+    for b in data.chunks_exact_mut(16) { b[0] = 0xfc; b[1] = 0xfd; }
+    data[57] = 0;
+    let pixels = picture(0x93b0, 8, 8, &data).unwrap();
+    for (i, px) in pixels.chunks_exact(4).enumerate() {
+        assert_eq!(px, &[if i >= 32 && i % 8 >= 4 { 0 } else { 255 }, 255, 255, 255]);
+    }
 }

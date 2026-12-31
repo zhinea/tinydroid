@@ -683,11 +683,54 @@ pub fn find(n: &str) -> Option<usize> {
     None
 }
 pub fn fun(k: usize) -> Option<(&'static str, Fun)> { API.get(k).or_else(|| super::one::API.get(k - API.len())).copied() }
+/// Host elapsed time including driver waits, without forcing a GPU sync.
+#[derive(Default)]
+pub struct Timings(Vec<Cost>);
+#[derive(Default)]
+struct Cost { name: &'static str, calls: u64, ns: u64, peak: u64 }
+impl Timings {
+    fn add(&mut self, k: usize, name: &'static str, ns: u64) {
+        if self.0.len() <= k { self.0.resize_with(k + 1, Cost::default); }
+        let t = &mut self.0[k];
+        t.name = name;
+        t.calls += 1;
+        t.ns += ns;
+        t.peak = t.peak.max(ns);
+    }
+    pub fn report(&mut self) -> String {
+        use std::fmt::Write;
+        let mut active: Vec<_> = self.0.iter_mut().filter(|t| t.calls > 0).map(std::mem::take).collect();
+        active.sort_unstable_by_key(|t| std::cmp::Reverse(t.ns));
+        let mut out = String::new();
+        for t in active.iter().take(5) {
+            let _ = write!(out, "; {} {}x {:.2} ms total, max {:.2} ms", t.name, t.calls, t.ns as f64 / 1e6, t.peak as f64 / 1e6);
+        }
+        out
+    }
+}
+
+#[test]
+fn gpu_timings_reset_after_report() {
+    let mut t = Timings::default();
+    t.add(2, "glDrawArrays", 2_000_000);
+    t.add(0, "glFinish", 4_000_000);
+    t.add(2, "glDrawArrays", 3_000_000);
+    assert_eq!(t.report(), "; glDrawArrays 2x 5.00 ms total, max 3.00 ms; glFinish 1x 4.00 ms total, max 4.00 ms");
+    assert!(t.report().is_empty());
+}
+
 /// Call a function by its number.
 #[inline]
 pub fn call(c: &mut Context, k: usize, a: &A) -> u64 {
     c.calls += 1;
-    if c.gpu.is_some() { return super::host::call(c, k, a); }
+    if c.gpu.is_some() {
+        if watch() & 8 == 0 { return super::host::call(c, k, a); }
+        let start = super::show::now();
+        let result = super::host::call(c, k, a);
+        let elapsed = super::show::now().saturating_sub(start);
+        if let Some((name, _)) = fun(k) { c.timings.add(k, name, elapsed); }
+        return result;
+    }
     let Some((n, f)) = fun(k) else { return 0 };
     if watch() == 0 { return f(c, a); }
     let e = c.err;

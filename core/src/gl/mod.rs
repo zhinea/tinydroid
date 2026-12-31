@@ -202,6 +202,7 @@ pub struct Context {
     pub ztest: bool, pub zfunc: u8, pub zmask: bool, pub zclear: f32, pub sttest: bool, pub sten: [Side; 2], pub sclear: u8,
     pub mix: [Mix; DRAWS], pub clear: [f32; 4], pub cull: bool, pub cullf: u32, pub ccw: bool, pub poff: bool, pub poly: (f32, f32), pub line: f32, pub restart: bool, pub nodraw: bool, pub dither: bool,
     pub pack: Store, pub unpack: Store, pub queries: HashMap<u32, (u32, bool)>, pub query: [u32; 2], pub xfbs: HashMap<u32, Xfb>, pub xfb: u32,
+    pub timings: api::Timings,
     /// what is being drawn into the framebuffer object `fd`
     pub pass: Option<Pass>, pub dirty: bool, pub last: Option<draw::Last>, pub tmp: draw::Tmp, pub fixed: Option<Box<one::Fixed>>, pub strs: Vec<(u32, std::ffi::CString)>, pub vsh: Option<(u32, u32, Vec<W>)>, pub calls: u64, pub draws: u64, pub prims: u64, pub dns: u64, /* draw calls since somebody looked how much is written down */ pub since: u32, pub tris: u64, pub labels: Vec<String>,
     /// The graphics card draws, and most of the above is not used.
@@ -213,7 +214,7 @@ impl Context {
         let mut c = Context {
             ver, asked: ver, sh, err: 0, draw: None, read: None, unit: 0, units: [[0; 5]; UNITS], usamp: [0; UNITS], arr: 0, ubo: 0, cpr: 0, cpw: 0, packb: 0, unpackb: 0, xbuf: 0, ubind: [Range::default(); 36], vaos: HashMap::new(), vao: 0, cur: [[0, 0, 0, 0x3f80_0000]; ATTRS], prog: 0, fbos: HashMap::new(), fd: 0, fr: 0, rb: 0,
             view: [0; 4], near: 0., far: 1., sci: false, scis: [0; 4], ztest: false, zfunc: 1, zmask: true, zclear: 1., sttest: false, sten: [Side::default(); 2], sclear: 0, mix: [Mix::default(); DRAWS], clear: [0.; 4], cull: false, cullf: 0x405, ccw: true, poff: false, poly: (0., 0.), line: 1., restart: false, nodraw: false, dither: true,
-            pack: Store::default(), unpack: Store::default(), queries: HashMap::new(), query: [0; 2], xfbs: HashMap::new(), xfb: 0, pass: None, dirty: true, last: None, tmp: Default::default(), fixed: if ver == 1 { Some(Box::new(one::Fixed::new())) } else { None }, strs: vec![], vsh: None, calls: 0, draws: 0, prims: 0, dns: 0, since: 0, tris: 0, labels: vec![], gpu: None,
+            pack: Store::default(), unpack: Store::default(), queries: HashMap::new(), query: [0; 2], xfbs: HashMap::new(), xfb: 0, pass: None, dirty: true, last: None, tmp: Default::default(), fixed: if ver == 1 { Some(Box::new(one::Fixed::new())) } else { None }, strs: vec![], vsh: None, timings: Default::default(), calls: 0, draws: 0, prims: 0, dns: 0, since: 0, tris: 0, labels: vec![], gpu: None,
         };
         c.vaos.insert(0, Vao::default());
         c.xfbs.insert(0, Xfb::default());

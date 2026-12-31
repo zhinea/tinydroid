@@ -75,9 +75,11 @@ impl Default for Cpu { fn default() -> Cpu { Cpu { x: [0; 32], sp: 0, pc: 0, v: 
 
 /// Lowest address a program may touch; anything below is a null pointer.
 const LOW: u64 = 0x1000;
+/// Bits of an address. Linux gives a program on ARM64 one more than on x86-64, and uses it from the top.
+pub const SPACE: u32 = if cfg!(target_arch = "aarch64") { 48 } else { 47 };
 /// End of the address space. In a web page that is the end of memory.
 #[cfg(not(target_arch = "wasm32"))]
-#[inline(always)] fn top() -> u64 { 1 << 47 }
+#[inline(always)] fn top() -> u64 { 1 << SPACE }
 #[cfg(target_arch = "wasm32")]
 #[inline(always)] fn top() -> u64 { (core::arch::wasm32::memory_size(0) as u64 * 65536) - 16 }
 impl Cpu {
@@ -92,13 +94,13 @@ impl Cpu {
     /// Where an address that was just used leads, without its top byte if that says something of its own
     fn home(&self, a: u64) -> u64 { if self.plain(a) { a } else { a & 0x00ff_ffff_ffff_ffff } }
     // memory that is not there faults here (trap.rs): nothing may have changed yet, and nothing may be left out because nobody needs the result
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     #[inline(always)] pub fn ld<T: Copy + Default>(&mut self, a: u64) -> T { let mut a = a; if a.wrapping_sub(LOW) >= top() - LOW { a = self.far(a); if a == 0 { return T::default(); } } let v = unsafe { (a as usize as *const T).read_volatile() }; std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst); v }
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     #[inline(always)] pub fn st<T: Copy>(&mut self, a: u64, v: T) { let mut a = a; if a.wrapping_sub(LOW) >= top() - LOW { a = self.far(a); if a == 0 { return; } } unsafe { (a as usize as *mut T).write_volatile(v) } std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst); }
-    #[cfg(not(target_arch = "x86_64"))]
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     #[inline(always)] pub fn ld<T: Copy + Default>(&mut self, a: u64) -> T { if self.bad(a) { return T::default(); } unsafe { (a as usize as *const T).read_unaligned() } }
-    #[cfg(not(target_arch = "x86_64"))]
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     #[inline(always)] pub fn st<T: Copy>(&mut self, a: u64, v: T) { if self.bad(a) { return; } unsafe { (a as usize as *mut T).write_unaligned(v) } }
     pub fn cond(&self, c: u32) -> bool {
         let r = match c >> 1 { 0 => self.z, 1 => self.c, 2 => self.n, 3 => self.vf, 4 => self.c && !self.z, 5 => self.n == self.vf, 6 => self.n == self.vf && !self.z, _ => return true };
@@ -125,7 +127,7 @@ impl Cpu {
 
     /// Execute up to `n` instructions.
     pub fn run(&mut self, n: u32) -> (Stop, u32) {
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         if super::jit::on() { return super::jit::run(self, n); }
         self.interpret(n)
     }
@@ -134,25 +136,25 @@ impl Cpu {
     /// Not further than to the end of a block
     pub fn walk(&mut self, n: u32) -> (Stop, u32) { self.go(n, 1) }
     /// One block after the other, as long as there is no better way (jit::further)
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     pub fn stroll(&mut self, n: u32) -> (Stop, u32) { self.go(n, 2) }
     fn go(&mut self, n: u32, how: u32) -> (Stop, u32) {
         self.stop = None;
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         let used = {
-            extern "sysv64" fn steps(c: u64, n: u64) -> u64 { unsafe { &mut *(c as *mut Cpu) }.steps((n >> 2) as u32, n as u32 & 3) as u64 }
+            super::trap::plain! { fn steps(c: u64, n: u64) -> u64 { unsafe { &mut *(c as *mut Cpu) }.steps((n >> 2) as u32, n as u32 & 3) as u64 } }
             self.fetch = false;
             match super::trap::guard(steps, self as *mut Cpu as u64, (n as u64) << 2 | how as u64) {
                 Some(k) => k as u32,
                 None => { if self.fetch { self.fetch = false; self.pc += 4; } self.stop = Some(Stop::Fault(super::trap::address())); 1 }
             }
         };
-        #[cfg(not(target_arch = "x86_64"))]
+        #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
         let used = self.steps(n, how);
         match self.stop.take() { None => (Stop::Budget, used), Some(s) => { if matches!(s, Stop::Undef(_) | Stop::Fault(_) | Stop::Brk(_)) { self.pc -= 4; } (s, used) } }
     }
     /// Can there be an instruction? Whoever jumps to nowhere gets a fault for the address he jumped to.
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     #[inline(never)]
     fn page(&mut self, pc: u64) -> bool {
         if pc & 3 != 0 || self.bad(pc) { self.stop = Some(Stop::Fault(pc)); self.pc = pc + 4; return false; }
@@ -163,19 +165,19 @@ impl Cpu {
     fn steps(&mut self, n: u32, how: u32) -> u32 {
         let t = table();
         let mut left = n;
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         let mut page = 1;
         while left != 0 {
             left -= 1;
             let pc = self.pc;
-            #[cfg(target_arch = "x86_64")]
+            #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
             if pc >> 12 != page || pc & 3 != 0 { if !self.page(pc) { break; } page = pc >> 12; }
             let i = unsafe { *(pc as usize as *const u32) };
             self.pc = pc + 4;
             t[(i >> 21) as usize](self, i);
             if self.stop.is_some() { break; }
             if how != 0 && i >> 26 & 7 == 5 && i >> 22 != 0x354 {
-                #[cfg(target_arch = "x86_64")]
+                #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
                 if how == 2 && super::jit::further(self) { continue; }
                 break;
             }
@@ -289,7 +291,7 @@ fn br(c: &mut Cpu, i: u32) {
 /// count the work of threads are for the long way.
 fn clock(c: &mut Cpu) -> bool {
     let (k, p) = (c.x[0], c.x[1]);
-    if p < 4096 || p & 7 != 0 || p >> 47 != 0 { return false; }
+    if p < 4096 || p & 7 != 0 || p >> SPACE != 0 { return false; }
     let ns = match (k, unsafe { (CLOCK, WALL) }) { (1 | 4 | 6 | 7, (Some(f), _)) => f(), (0 | 5, (_, Some(f))) => f(), _ => return false };
     c.st(p, [ns / 1_000_000_000, ns % 1_000_000_000]);
     if c.stop.is_none() { c.x[0] = 0; }
@@ -530,9 +532,9 @@ fn regoff(c: &mut Cpu, i: u32) {
 fn ldsz(c: &mut Cpu, a: u64, sz: u32) -> u64 { match sz { 0 => c.ld::<u8>(a) as u64, 1 => c.ld::<u16>(a) as u64, 2 => c.ld::<u32>(a) as u64, _ => c.ld::<u64>(a) } }
 fn stsz(c: &mut Cpu, a: u64, sz: u32, v: u64) { match sz { 0 => c.st(a, v as u8), 1 => c.st(a, v as u16), 2 => c.st(a, v as u32), _ => c.st(a, v) } }
 /// Does only one thread of the program run at a time? Then an exclusive store has to look at nothing but the address, as in translated code.
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 fn alone() -> bool { !super::jit::many() }
-#[cfg(not(target_arch = "x86_64"))]
+#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn alone() -> bool { true }
 /// `new` for 1 << sz bytes at `a` if there is still `old`, and nobody comes between. What was there
 fn swap_if(a: u64, sz: u32, old: u64, new: u64) -> u64 {
@@ -554,6 +556,13 @@ fn swap_two(a: u64, sz: u32, old: [u64; 2], new: [u64; 2]) -> [u64; 2] {
         unsafe fn go(a: u64, old: u128, new: u128) -> u128 { core::arch::x86_64::cmpxchg16b(a as usize as *mut u128, old, new, S, S) }
         let j = |v: [u64; 2]| v[0] as u128 | (v[1] as u128) << 64;
         if a & 15 == 0 { let v = unsafe { go(a, j(old), j(new)) }; return [v as u64, (v >> 64) as u64]; }
+    }
+    #[cfg(target_arch = "aarch64")]
+    if a & 15 == 0 {
+        let (x, y): (u64, u64);
+        unsafe { std::arch::asm!("2: ldaxp {x}, {y}, [{a}]", "cmp {x}, {p}", "ccmp {y}, {q}, #0, eq", "b.ne 3f", "stlxp {t:w}, {n}, {m}, [{a}]", "cbnz {t:w}, 2b", "b 4f", "3: clrex", "4:",
+            a = in(reg) a, p = in(reg) old[0], q = in(reg) old[1], n = in(reg) new[0], m = in(reg) new[1], x = out(reg) x, y = out(reg) y, t = out(reg) _); }
+        return [x, y];
     }
     let p = a as usize as *mut [u64; 2];
     unsafe { let v = p.read_volatile(); if v == old { p.write_volatile(new); } v }

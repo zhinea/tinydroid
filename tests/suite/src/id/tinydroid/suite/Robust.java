@@ -20,6 +20,7 @@ final class Robust {
     }
     static native long form(android.graphics.Bitmap b);
     static native int sound();
+    static native int probe();
     static native int lock(Bitmap b, long[] at);
     static native void content(long at, int n);
     static native int release(Bitmap b);
@@ -193,6 +194,7 @@ final class Robust {
         });
         s.test("references given back twice", () -> eq(twice("one", new Object()), 0));
         s.test("absurd sizes in native code", () -> eq(large(), 0));
+        s.test("calls that are to write where nobody may", () -> eq(probe(), 0));
         s.test("descriptors used wrongly", () -> eq(pipe(), 0));
         s.test("a descriptor outlives its owner for a while", () -> {
             File f = new File(s.getFilesDir(), "left"); Suite.write(f, "left"); byte[] b = new byte[4]; long t = android.os.SystemClock.elapsedRealtime(); FileDescriptor d = borrow(f), e = borrow(f);

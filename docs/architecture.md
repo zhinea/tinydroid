@@ -12,7 +12,7 @@ This document explains the ideas and says in which files they are. [Building](bu
 |---|---|
 | `core/src/interp.rs`, `vm.rs`, `class.rs`, `dex.rs` | virtual machine for DEX code, threads and their scheduler |
 | `core/src/heap.rs`, `steps.rs`, `seeds.rs`, `visits.rs`, `moves.rs` | Java heap and garbage collector |
-| `core/src/dj/` | translator from DEX to x86-64 |
+| `core/src/dj/` | translator from DEX to x86-64 and ARM64 |
 | `core/src/a64/` | ARM64: interpreter, translator (`jit/`), system calls (`proc.rs`), functions of libc in Rust (`hle.rs`), `malloc` (`blocks.rs`), JNI |
 | `core/src/hands.rs` | more processor cores for native code |
 | `core/src/fw/` | native side of the framework: `view.rs` screen, `pulse.rs` time of the frames, `input.rs`, `text.rs`, `res.rs`, `audio.rs`, `os.rs` |
@@ -27,7 +27,7 @@ This document explains the ideas and says in which files they are. [Building](bu
 | `java/tinydroid/` | system services: `Boot` start, `Pm` packages, `Atm` activities, `Am` processes, `Wm` windows, `Media`, `Installer`, `Settings` and others |
 | `apps/home/` | home screen, file manager, settings page |
 | `lang/` | what Tinydroid says, in other languages than English |
-| `host/src/` | the program for Linux (`unix/`) and Windows (`win/`); `main.rs` has the options and the script commands |
+| `host/src/` | the program for Linux (`unix/`), macOS (`mac/`, and what it shares with Linux in `unix/`) and Windows (`win/`); `main.rs` has the options and the script commands |
 | `web/` | the browser version |
 | `tests/`, `tools/` | tests, and what builds the system image and the packages |
 
@@ -64,7 +64,7 @@ Which registers of a frame hold references is worked out when the garbage collec
 
 ### The translator
 
-All Java code starts in the interpreter (`interp.rs`). On x86-64, methods that do a lot of work are translated to machine code (`core/src/dj/`: `mod.rs` runs, counts, enters and leaves, `gen.rs` generates code). One rule holds everywhere: the result is the same as that of the interpreter, bit for bit, and what cannot be translated is left to it.
+All Java code starts in the interpreter (`interp.rs`). Methods that do a lot of work are translated to machine code (`core/src/dj/`: `mod.rs` runs, counts, enters and leaves, `gen.rs` generates code). There is one translator for both processors: it asks for instructions of x86-64, and on ARM64 `arm.rs` makes one to three of its own out of each. One rule holds everywhere: the result is the same as that of the interpreter, bit for bit, and what cannot be translated is left to it.
 
 - Finding hot methods costs nothing for each call. The interpreter works in portions of 2000 units, and whoever is working when a portion ends is noted. The translator starts only when the interpreter was busy for a tenth of a second within one second, so small apps never carry its memory. The threshold doubles with every 384 KB of code, up to a limit of 4 MB (`dj::room`; games get more).
 - The frame remains that of the interpreter, the values do not. As long as nobody else can look, values stay in 8 integer and 14 floating-point registers, across blocks and loops. An exit is one call followed by four bytes: which instruction, why, and where the list of values is that are not in the frame yet. `land` writes them there. So exceptions, the garbage collector, stack traces and thread switches need to know nothing about translated code.
@@ -102,7 +102,7 @@ To find mistakes, a development build knows these variables:
 
 ### Interpreter and translator
 
-All code starts in the interpreter (`cpu.rs`, `simd.rs`, `fast.rs`). In a browser and on processors other than x86-64 it stays there. On x86-64, what runs often is translated (`core/src/a64/jit/`):
+All code starts in the interpreter (`cpu.rs`, `simd.rs`, `fast.rs`). In a browser it stays there. What runs often is translated (`core/src/a64/jit/`), into code for x86-64 or, much simpler, for ARM64 itself: there an instruction stays as it is but for the numbers of its registers (`gen_arm.rs`), and most of what follows is about x86-64:
 
 - A unit is a group of blocks that have been passed through before, at most 384 instructions, so that a loop does not leave the processor registers. Condition flags are computed only if somebody reads them. Targets that are known only at run time are looked up in a table without leaving translated code. An instruction that has no translation calls its function in the interpreter.
 - "Often" begins at 60 times and doubles with every 256 KB of code, up to 480. The space is a ring of 3 MB (64 MB for games); when it is full, the oldest 384 KB go, and what is still in use soon comes back.
@@ -283,6 +283,7 @@ The renderer is in `core/src/gl/`. It needs no graphics card and no other librar
 - Native code can also draw into a window without OpenGL (`ANativeWindow`, `a64/ndk.rs`): RGBA, RGBX, RGB565, RGBA_1010102, YV12, NV21 and P010.
 
 `TINYDROID_GL=record=<file>` records all calls of an app; `tools/gl/harness` plays them again here and in Mesa, and compares the pictures. `TINYDROID_GL=errors,time,shaders,calls` reports while an app runs, `slow` turns the fast ways off.
+With GPU rendering, `TINYDROID_GL=time` lists the five calls with the highest total host time in the presenting context every 60 frames. Counts, totals and single-call maxima cover the interval. Time includes driver waits and does not measure asynchronous GPU execution.
 
 ### With a graphics card
 
@@ -416,3 +417,15 @@ The log explains slow frames without any tools, also in released versions, and o
 - Memory: what it consists of, what is packed, and how many pages a second had to be opened again (`made_of` in `core/src/machine.rs`).
 
 [Testing](testing.md) describes the tools for looking closer.
+
+## macOS
+
+The program for Macs has the same core and both translators. These things are different (`host/src/mac/`):
+
+- **Pages.** Apps and Intel Macs use 4 KiB pages. Apple silicon uses 16 KiB. `mem.rs` does the memory calls of an app: a page of the system that holds pages of several mappings is memory of its own with copies of what belongs there, and allows whatever one of them allows. So an app that writes to memory it has made read-only may get away with it. A library whose parts lie in its file in steps of 4 KiB takes more memory than on Linux, because parts of it are copied.
+- **Code.** Memory that is written is never executable at the same address: the same pages lie at two places (`code.rs`). Code in files is only executed if it is signed, so translated Java code that was kept (`dj/kept.rs`) is copied into memory, and counts as ours.
+- **Memory is not packed**, because `cold.rs` works with pages of 4 KiB. macOS compresses what nobody uses by itself, in its own time.
+- **The lowest 4 GB of addresses belong to nobody.** Programs that are linked for a fixed address there, such as some that Go makes, do not start.
+- **The claim of the device** is a lock on `/dev/null` (`one.rs`), because there is no `/dev/full`.
+- **Files.** The usual file system of macOS takes `a` and `A` for the same name. An app that has both in one folder finds one of them.
+- The optional ANGLE libraries provide OpenGL ES through Metal. Otherwise the core draws everything. The browser receives no addresses from the app.

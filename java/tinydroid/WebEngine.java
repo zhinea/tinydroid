@@ -21,6 +21,8 @@ final class WebEngine {
 
     /** Is it running? Are pages windows that lie over ours, instead of pictures? (Only with WebView2: host/src/win/web.rs) */
     static boolean up, own;
+    /** The browser tells every page that it has the focus, whatever happens to its window (macOS). */
+    static boolean focus;
     private static int ids, count;
     private static final SparseArray<Done> waits = new SparseArray<>();
     static final SparseArray<WebPage> pages = new SparseArray<>();
@@ -129,6 +131,7 @@ final class WebEngine {
         WebPage p = pages.get(Integer.parseInt(s.substring(0, i)));
         JSONObject a = m.getJSONObject("params");
         if (k.equals("Tinydroid.ready")) {
+            focus = a.optBoolean("focus");
             String v = a.optString("version");
             if (!v.isEmpty() && !v.equals(version)) { version = v; Apps.write(new File("/data/system/web"), v.getBytes()); }
         }
