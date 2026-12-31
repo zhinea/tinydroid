@@ -344,6 +344,8 @@ pub trait Host {
     fn font(&mut self, _script: &str) -> Option<(&'static [u8], usize)> { None }
     /// The driver of the graphics card, or why there is none
     fn gl(&mut self) -> Result<Box<dyn crate::gl::host::Driver>, String> { Err("no driver for it here".into()) }
+    /// A decoder for MPEG-2 pictures by the video unit of the graphics card; None: there is none
+    fn film(&mut self) -> Option<Box<dyn crate::mpeg2::Film>> { None }
     /// Does anybody want to hear the device?
     fn listening(&self) -> bool { false }
     /// 48 kHz stereo, just played.

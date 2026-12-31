@@ -245,6 +245,8 @@ impl Decoder {
     pub fn new() -> Decoder { Decoder::with(crate::h264::reader()) }
     /// H.265
     pub fn hevc() -> Decoder { Decoder::with(crate::h265::reader()) }
+    /// MPEG-2; `unit`: the video unit that decodes the pictures, None: they stay grey
+    pub fn mpeg2(unit: crate::mpeg2::Unit) -> Decoder { Decoder::with(crate::mpeg2::reader(unit)) }
     fn with(r: Box<dyn Reader>) -> Decoder {
         Decoder { c: Rc::new_cyclic(|w| {
             let mut plan = r.fresh(true);

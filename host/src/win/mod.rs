@@ -5,6 +5,7 @@ pub mod carry;
 pub mod check;
 pub mod code;
 pub mod count;
+pub mod film;
 pub mod fs;
 pub mod gl;
 pub mod heap;

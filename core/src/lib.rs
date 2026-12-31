@@ -33,6 +33,7 @@ pub mod front;
 pub mod gl;
 pub mod h264;
 pub mod h265;
+pub mod mpeg2;
 pub mod video;
 pub mod heap;
 pub mod inflate;
