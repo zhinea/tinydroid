@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 pub enum Ask { Install(String), Say(String), /* an address from the browser */ Link(String), Net, Fps(u32), /* hold it another way */ Turn, /* count pictures */ Meter, /* fill the monitor */ Full(bool), Game(&'static str), Close }
 enum In { Touch(i32, f32, f32), /* where the mouse is, how far to go, whether that is a notch of a wheel */ Wheel(f32, f32, f32, f32, bool), /* down or up, code, shift and the like */ Key(bool, i32, i32), Text(String), /* what an input method is working on */ Half(String) }
 struct State {
-    wnd: H, tick: H, dev: (i32, i32), dots: i32, bar: i32, client: (i32, i32), at: Rect,
+    wnd: H, tick: H, dev: (i32, i32), dots: i32, bar: i32, /* dots per inch of the monitor the window is on */ mdpi: i32, client: (i32, i32), at: Rect,
     input: Vec<In>, asks: Vec<Ask>, down: bool, hover: i32, press: i32, high: u16,
     /// the sheet with the picture (carry.rs), if there is one: whether every part of it is right, when it was needed last
     whole: bool, need: Option<Instant>, /* when the last picture came */ came: Option<Instant>, /* when the graphics card has last drawn into the window without us */ alone: Option<Instant>, /* what has come of the picture that is on its way */ parts: carry::Parts, /* a part of the window that has to be drawn again */ again: Rect, 
@@ -32,7 +32,7 @@ struct State {
     game: bool, how: u8, /* when the mouse has moved last and where, and whether one sees it */ mouse: (i32, i32), moved: Option<Instant>, gone: bool,
 }
 static mut S: State = State {
-    wnd: 0, tick: 0, dev: (0, 0), dots: 320, bar: 44, client: (0, 0), at: Rect { l: 0, t: 0, r: 0, b: 0 }, input: Vec::new(), asks: Vec::new(), down: false, hover: -1, press: -1, high: 0,
+    wnd: 0, tick: 0, dev: (0, 0), dots: 320, bar: 44, mdpi: 96, client: (0, 0), at: Rect { l: 0, t: 0, r: 0, b: 0 }, input: Vec::new(), asks: Vec::new(), down: false, hover: -1, press: -1, high: 0,
     whole: false, need: None, came: None, alone: None, parts: carry::Parts::NONE, again: Rect { l: 0, t: 0, r: 0, b: 0 }, when: 0, about: true,
     net: true, fps: 0, shown: false, old: 0, font: 0, leaving: false, modal: false, busy: false, turn: None, helper: 0, first: None, drawn: false, next: 0, place: Rect { l: 0, t: 0, r: 0, b: 0 },
     big: false, wish: false, up: false, back: Rect { l: 0, t: 0, r: 0, b: 0 }, later: None, zoom: 1., wide: false, askew: false, held: Vec::new(), half: false, caret: [0; 4], typing: false, mute: false, game: false, how: 0, mouse: (0, 0), moved: None, gone: false,
@@ -51,14 +51,70 @@ const GONE: u32 = 0x8001;
 /// Before anything asks for sizes: pixels are pixels.
 pub fn aware() { unsafe { let f = far("user32.dll", c"SetProcessDpiAwarenessContext"); if f != 0 { let f: unsafe extern "system" fn(isize) -> i32 = std::mem::transmute(f); f(-4); } } }
 fn dpi() -> i32 { unsafe { let d = GetDC(0); let v = GetDeviceCaps(d, 88); ReleaseDC(0, d); v.max(96) } }
-fn frame(w: i32, h: i32) -> (i32, i32) { let mut r = Rect { l: 0, t: 0, r: w, b: h }; unsafe { AdjustWindowRectEx(&mut r, STYLE, 0, 0x10); } (r.r - r.l, r.b - r.t) }
+/// Dots per inch of a monitor
+fn monitor_dpi(m: H) -> i32 {
+    unsafe {
+        static F: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+        let p = *F.get_or_init(|| far("shcore.dll", c"GetDpiForMonitor"));
+        if p != 0 && m != 0 {
+            let f: unsafe extern "system" fn(H, i32, *mut u32, *mut u32) -> i32 = std::mem::transmute(p);
+            let (mut x, mut y) = (0u32, 0u32);
+            if f(m, 0, &mut x, &mut y) == 0 && x >= 96 { return x as i32; }
+        }
+        dpi()
+    }
+}
+/// Dots per inch of the monitor that shows a window
+fn window_dpi(w: H) -> i32 {
+    unsafe {
+        static F: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+        let p = *F.get_or_init(|| far("user32.dll", c"GetDpiForWindow"));
+        if p != 0 && w != 0 {
+            let f: unsafe extern "system" fn(H) -> u32 = std::mem::transmute(p);
+            let v = f(w) as i32;
+            if v >= 96 { return v; }
+        }
+        if w != 0 { monitor_dpi(MonitorFromWindow(w, 2)) } else { dpi() }
+    }
+}
+/// The frame of a window with this many pixels inside, in pixels of a monitor with `dpi`
+fn frame_at(w: i32, h: i32, dpi: i32) -> (i32, i32) {
+    let mut r = Rect { l: 0, t: 0, r: w, b: h };
+    unsafe {
+        static F: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+        let p = *F.get_or_init(|| far("user32.dll", c"AdjustWindowRectExForDpi"));
+        if p != 0 {
+            let f: unsafe extern "system" fn(*mut Rect, u32, i32, u32, u32) -> i32 = std::mem::transmute(p);
+            f(&mut r, STYLE, 0, 0x10, dpi as u32);
+        } else {
+            AdjustWindowRectEx(&mut r, STYLE, 0, 0x10);
+        }
+    }
+    (r.r - r.l, r.b - r.t)
+}
+fn frame(w: i32, h: i32) -> (i32, i32) { frame_at(w, h, s().mdpi) }
+/// Work area and dots per inch of the monitor where a new window belongs: the one it follows, or where a broken one was, or the main one
+unsafe fn target() -> (Rect, i32) {
+    let t = s();
+    let (w, o) = (t.wnd, t.old);
+    let on = |h: H| h != 0 && IsWindow(h) != 0;
+    let m = if on(w) { MonitorFromWindow(w, 2) } else if on(o) { MonitorFromWindow(o, 2) } else if t.place.r - t.place.l > 100 && t.place.b - t.place.t > 100 { MonitorFromRect(&t.place, 2) } else { 0 };
+    if m != 0 {
+        let d = if on(w) { window_dpi(w) } else if on(o) { window_dpi(o) } else { monitor_dpi(m) };
+        return (monitor_rect(m, false), d);
+    }
+    let mut a = Rect::default();
+    SystemParametersInfoW(0x30, 0, &mut a, 0);
+    (a, dpi())
+}
 /// The biggest usual screen that fits on this one without scaling: width, height, dots per inch
 pub fn fit() -> (i32, i32, i32) {
     let mut a = Rect::default();
     unsafe { SystemParametersInfoW(0x30, 0, &mut a, 0); }
-    let bar = 44 * dpi() / 96;
+    let d = dpi();
+    let bar = 44 * d / 96;
     let l = [(720, 1280, 320), (600, 1066, 266), (540, 960, 240), (480, 854, 213), (432, 768, 192)];
-    l.into_iter().find(|s| { let (w, h) = frame(s.0, s.1 + bar); w <= a.r - a.l && h <= a.b - a.t }).unwrap_or((360, 640, 160))
+    l.into_iter().find(|s| { let (w, h) = frame_at(s.0, s.1 + bar, d); w <= a.r - a.l && h <= a.b - a.t }).unwrap_or((360, 640, 160))
 }
 /// Does a picture of this size have to grow a lot to fill the monitor?
 pub fn grows(w: i32, h: i32) -> bool { unsafe { GetSystemMetrics(0) * 5 >= w * 6 && GetSystemMetrics(1) * 5 >= h * 6 } }
@@ -82,7 +138,7 @@ pub fn shows(lies: bool) -> Option<(i32, i32, i32)> {
         if o == 0 || IsIconic(o) != 0 || GetWindowLongPtrW(o, -16) & 0xc0_0000 == 0 { return None; }
         let mut r = Rect::default();
         GetClientRect(o, &mut r);
-        let (w, h) = (r.r, r.b - 44 * dpi() / 96);
+        let (w, h) = (r.r, r.b - 44 * window_dpi(o) / 96);
         let n = if IsZoomed(o) == 0 { w.min(h) } else if lies { h.min(w * 9 / 16) } else { w.min(h * 9 / 16) };
         Some(enough(n)).filter(|x| x.0 > fit().0)
     }
@@ -103,15 +159,15 @@ pub fn open(w: i32, h: i32, net: bool) {
         let t = s();
         t.dev = (w, h);
         t.net = net;
-        t.bar = 44 * dpi() / 96;
+        let (a, d) = target();
+        t.mdpi = d;
+        t.bar = 44 * d / 96;
         t.tick = CreateWaitableTimerExW(0, 0, 2, 0x1f_0003);
         if t.tick == 0 { t.tick = CreateWaitableTimerExW(0, 0, 0, 0x1f_0003); }
-        let (fw, fh) = frame(w, h + t.bar);
-        let mut a = Rect::default();
-        SystemParametersInfoW(0x30, 0, &mut a, 0);
+        let (fw, fh) = frame_at(w, h + t.bar, d);
         // a screen that was asked for and is too big starts scaled
         let k = ((a.b - a.t) as f32 / fh as f32).min((a.r - a.l) as f32 / fw as f32).min(1.);
-        let (fw, fh) = if k < 1. { frame((w as f32 * k) as i32, ((h + t.bar) as f32 * k) as i32) } else { (fw, fh) };
+        let (fw, fh) = if k < 1. { frame_at((w as f32 * k) as i32, ((h + t.bar) as f32 * k) as i32, d) } else { (fw, fh) };
         t.zoom = k;
         t.wnd = CreateWindowExW(0x10, name.as_ptr(), name.as_ptr(), STYLE, (a.l + a.r - fw) / 2, (a.t + a.b - fh) / 2, fw, fh, 0, 0, inst, 0);
         ime(false);
@@ -121,8 +177,10 @@ pub fn open(w: i32, h: i32, net: bool) {
 }
 /// Where the bar begins. When the window fills the monitor there is none, unless the mouse asks for it at the lower edge.
 fn bar_top() -> i32 { let t = s(); t.client.1 - if t.big && !t.up { 0 } else { t.bar } }
+/// A monitor: all of it, or without the bar of tasks.
+unsafe fn monitor_rect(m: H, all: bool) -> Rect { let mut i = [0i32; 10]; i[0] = 40; if GetMonitorInfoW(m, i.as_mut_ptr()) == 0 { let mut a = Rect::default(); SystemParametersInfoW(0x30, 0, &mut a, 0); return a; } let k = if all { 1 } else { 5 }; Rect { l: i[k], t: i[k + 1], r: i[k + 2], b: i[k + 3] } }
 /// The monitor that shows this window: all of it, or without the bar of tasks.
-unsafe fn monitor_of(w: H, all: bool) -> Rect { let mut i = [0i32; 10]; i[0] = 40; if GetMonitorInfoW(MonitorFromWindow(w, 2), i.as_mut_ptr()) == 0 { let mut a = Rect::default(); SystemParametersInfoW(0x30, 0, &mut a, 0); return a; } let k = if all { 1 } else { 5 }; Rect { l: i[k], t: i[k + 1], r: i[k + 2], b: i[k + 3] } }
+unsafe fn monitor_of(w: H, all: bool) -> Rect { monitor_rect(MonitorFromWindow(w, 2), all) }
 /// Give the window the shape of the device, around the middle of `r` and as far as there is room on the monitor.
 unsafe fn shape(r: Rect) {
     let t = s();
@@ -237,7 +295,7 @@ fn inside((cw, ch): (i32, i32), (w, h): (i32, i32)) -> Rect {
     Rect { l, t: y, r: l + aw, b: y + ah }
 }
 /// The same for the window of another process, which does not fill the monitor (check.rs presses there)
-pub fn seen(w: H, dev: (i32, i32)) -> Rect { let mut r = Rect::default(); unsafe { GetClientRect(w, &mut r); } inside((r.r, r.b - 44 * dpi() / 96), dev) }
+pub fn seen(w: H, dev: (i32, i32)) -> Rect { let mut r = Rect::default(); unsafe { GetClientRect(w, &mut r); } inside((r.r, r.b - 44 * window_dpi(w) / 96), dev) }
 /// Does the picture fit as it is? Otherwise it is scaled, and that needs all of it.
 fn fits() -> bool { let t = s(); (t.at.r - t.at.l, t.at.b - t.at.t) == t.dev }
 /// The way from the sheet into the window, for this part of the picture or all of it
@@ -586,7 +644,8 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
             if m == 0x232 && !t.big && IsZoomed(w) == 0 { t.zoom = (t.at.r - t.at.l) as f32 / t.dev.0 as f32; }
         }
         0x113 => { if t.modal { step(); } return 0; }
-        0x2e0 => { let r = &*(b as *const Rect); t.bar = 44 * (a & 0xffff) as i32 / 96; if t.font != 0 { DeleteObject(t.font); t.font = 0; } SetWindowPos(w, 0, r.l, r.t, r.r - r.l, r.b - r.t, 0x14); return 0; }
+        // the monitor has another scale: the bar and its letters follow, while the rectangle stays as the program placed it (Windows's suggested one would scale the window at every handover)
+        0x2e0 => { t.mdpi = (a & 0xffff) as i32; t.bar = 44 * t.mdpi / 96; if t.font != 0 { DeleteObject(t.font); t.font = 0; } if t.wnd == w { layout(); InvalidateRect(w, std::ptr::null(), 0); } return 0; }
         _ => {}
     }
     DefWindowProcW(w, m, a, b)
@@ -968,4 +1027,25 @@ pub fn helper(d: &str, owner: H, files: &[String]) -> i32 {
     let r = match (app, kept.len()) { (Some(a), _) => a, (None, 0) => return 4, (None, 1) => format!("say {}", tr!("Copied to Downloads: {0}", kept[0])), (None, n) => format!("say {}", tr!("{0} {0|file|files} copied to Downloads", n)) };
     let _ = std::fs::write(picked(d), r);
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::os::api::{DestroyWindow, GetWindowRect, Rect};
+    #[test]
+    fn a_scale_change_keeps_the_rect() {
+        super::aware();
+        super::open(432, 768, true);
+        let w = super::handle();
+        let mut before = Rect::default();
+        unsafe { GetWindowRect(w, &mut before); }
+        // Windows suggests the same rectangle scaled by the new scale; taking it would shrink the window on every handover
+        let suggested = Rect { l: before.l + 20, t: before.t + 20, r: before.r - 40, b: before.b - 40 };
+        unsafe { super::message(w, 0x2e0, (96 << 16) | 96, &suggested as *const Rect as isize); }
+        let mut after = Rect::default();
+        unsafe { GetWindowRect(w, &mut after); }
+        assert_eq!(after, before);
+        assert_eq!(super::s().bar, 44);
+        unsafe { DestroyWindow(w); }
+    }
 }
