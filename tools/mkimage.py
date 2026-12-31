@@ -375,7 +375,7 @@ def main():
         s = os.path.join(S, d)
         if os.path.isdir(s): shutil.copytree(s, P(d), symlinks=True, dirs_exist_ok=True)
     add_certs(P('system/etc/security/cacerts'), opt.get('certs', MOZILLA))
-    for f in ('libc.so', 'libm.so', 'libdl.so', 'libdl_android.so', 'libstdc++.so', 'libz.so', 'liblog.so', 'libandroid.so', 'libEGL.so', 'libGLESv1_CM.so', 'libGLESv2.so', 'libGLESv3.so', 'libOpenSLES.so', 'libOpenMAXAL.so', 'libaaudio.so', 'libmediandk.so', 'libjnigraphics.so', 'libvulkan.so', 'libnativewindow.so', 'libcamera2ndk.so', 'libsync.so', 'libbinder_ndk.so', 'libc++.so'):
+    for f in ('libc.so', 'libm.so', 'libdl.so', 'libdl_android.so', 'libstdc++.so', 'libz.so', 'liblog.so', 'libandroid.so', 'libEGL.so', 'libGLESv1_CM.so', 'libGLESv2.so', 'libGLESv3.so', 'libOpenSLES.so', 'libOpenMAXAL.so', 'libaaudio.so', 'libmediandk.so', 'libjnigraphics.so', 'libnativewindow.so', 'libcamera2ndk.so', 'libsync.so', 'libbinder_ndk.so', 'libc++.so'):
         s = os.path.join(S, 'system/lib64', f); os.makedirs(P('system/lib64'), exist_ok=True)
         if os.path.lexists(s): shutil.copy(s, P('system/lib64', f), follow_symlinks=False)
     # TLS and certificates; other names, because apps bring a libcrypto.so and libssl.so of their own
