@@ -1,5 +1,6 @@
 <script>
   import { base, link, releases, repo, sponsors, url } from '../../site.config.mjs';
+  import GitHubMark from './GitHubMark.svelte';
   import Logo from './Logo.svelte';
 
   let { page, data, source, assets, children, docs = false } = $props();
@@ -53,7 +54,7 @@
     <nav class="top-nav" aria-label="Main">
       {#each nav as [path, name]}<a href={link(path)} aria-current={page.path === path ? 'page' : undefined}>{name}</a>{/each}
       <a href={releases}>Download</a>
-      <a href={repo}>GitHub</a>
+      <a class="github" href={repo}><GitHubMark />GitHub</a>
     </nav>
     <button class="search-open" type="button" data-search={link('/search.json')} hidden>Search</button>
     <details class="menu">
@@ -61,7 +62,7 @@
       <nav aria-label="Main, small screen">
         {#each nav as [path, name]}<a href={link(path)} aria-current={page.path === path ? 'page' : undefined}>{name}</a>{/each}
         <a href={releases}>Download</a>
-        <a href={repo}>GitHub</a>
+        <a class="github" href={repo}><GitHubMark />GitHub</a>
       </nav>
     </details>
   </div>

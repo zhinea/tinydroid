@@ -83,8 +83,11 @@ button, input { font: inherit; color: inherit; }
 .logo-body { fill: var(--blue); }
 .top-nav { display: flex; gap: 1.75rem; }
 .top-nav a, .search-open, .menu summary { color: var(--text); font-size: 1rem; text-decoration: none; }
+.top-nav a { display: inline-flex; align-items: center; gap: 0.35rem; }
 .top-nav a:hover { text-decoration: underline; }
 .top-nav [aria-current] { font-weight: 700; }
+.github { display: inline-flex; align-items: center; gap: 0.4rem; }
+.github-mark { width: 1.05em; height: 1.05em; flex: none; fill: currentColor; }
 .search-open, .menu summary { min-height: 2.75rem; padding: 0.4rem 1rem; border: 1px solid var(--line); border-radius: var(--round); background: var(--raised); cursor: pointer; }
 .search-open:hover, .menu summary:hover { border-color: var(--soft); }
 .menu { display: none; position: relative; }
@@ -92,6 +95,7 @@ button, input { font: inherit; color: inherit; }
 .menu summary::-webkit-details-marker { display: none; }
 .menu nav { position: absolute; right: 0; top: calc(100% + 0.5rem); z-index: 2; width: 14rem; padding: 0.5rem; border: 1px solid var(--line); border-radius: var(--round); background: var(--raised); }
 .menu nav a { display: block; padding: 0.65rem 0.75rem; color: var(--text); text-decoration: none; }
+.menu nav a.github { display: flex; align-items: center; gap: 0.45rem; }
 .menu nav a[aria-current] { font-weight: 700; }
 @media (max-width: 52rem) {
   .top-row { gap: 0.6rem; }
