@@ -18,6 +18,8 @@ mod cold;
 mod console;
 mod disk;
 mod fonts;
+#[cfg(any(windows, test))]
+mod gamepad;
 mod link;
 mod net;
 mod one;

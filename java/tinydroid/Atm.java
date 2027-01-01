@@ -371,7 +371,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         // an answer from the browser is for somebody who waits for it: he is there again first
         boolean answer = i != null && i.hasCategory(Intent.CATEGORY_BROWSABLE);
         if ((plain || answer) && restore(Apps.state(Pm.get().app.packageName))) { if (answer) start(i, null, null, -1); return; }
-        if (i != null && start(i, null, null, -1) >= 0) return;
+        if (i != null && start(i, i.getType(), null, -1) >= 0) return;
         home();
     }
     /** Start the main activity of the installed app. */
@@ -419,7 +419,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
             // somebody else's: that app takes over, this one is put away
             String n = i.getComponent() != null ? i.getComponent().getPackageName() : i.getPackage();
             Apps.App a = r != null ? Apps.find(r.activityInfo.packageName) : n == null || n.equals(Pm.get().app.packageName) ? null : Apps.find(n);
-            if (a != null && !(r != null && Store.ours(r.activityInfo.name))) { i = new Intent(i); if (r != null) i.setComponent(new ComponentName(a.pkg, r.activityInfo.name)); leave("open " + a.file + " " + i.toUri(Intent.URI_INTENT_SCHEME)); return 0; }
+            if (a != null && !(r != null && Store.ours(r.activityInfo.name))) { i = new Intent(i); if (r != null) i.setComponent(new ComponentName(a.pkg, r.activityInfo.name)); if (Share.carries(i)) return start(Share.give(i, a.pkg), null, to, req, who, wish); leave("open " + a.file + " " + i.toUri(Intent.URI_INTENT_SCHEME)); return 0; }
         }
         if (r == null && i.getComponent() == null && i.getPackage() == null && Share.takes(i)) return start(Share.sheet(i), null, to, req, who, wish);
         android.net.Uri g = r == null || r.activityInfo.name.equals("tinydroid.Install") ? Install.play(i) : null;

@@ -1,5 +1,5 @@
-//! ASTC, the small textures of newer phones, for graphics cards that do not know them (most of those in PCs): blocks of 16
-//! bytes for 4x4 to 12x12 pixels become plain pixels. Only what is in colours of eight bits; anything else is magenta, as in
+//! ASTC, the small textures of newer phones, for our own renderer and for graphics cards that do not know them (most of those
+//! in PCs): blocks of 16 bytes for 4x4 to 12x12 pixels become plain pixels. Only what is in colours of eight bits; anything else is magenta, as in
 //! the specification.
 
 /// Width and height of the blocks of a format, and whether its colours are sRGB

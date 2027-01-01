@@ -1,6 +1,6 @@
 //! Pictures: how they lie in memory, and how colours are read from them. They stay as they were given; what is packed
-//! (ETC) gets unpacked a block at a time when somebody looks at it.
-use super::etc;
+//! (ETC, ASTC) gets unpacked a block at a time when somebody looks at it.
+use super::{astc, etc};
 use super::math::*;
 use super::parse::Dim;
 use crate::h264::Shot;
@@ -28,17 +28,21 @@ pub enum F {
     I(u8, u8, bool), Rgb10a2ui,
     // depth and stencil; D24 has its bits at the top
     D16, D24, D24s8, D32f, D32s8, S8,
+    // width and height of a block; read as four times eight bits, and as floats if it is sRGB
+    Astc(u8, u8), Sastc(u8, u8),
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Class { Bytes, Floats, Ints, Depth }
 impl F {
-    pub fn class(self) -> Class { use F::*; match self { R8 | Rg8 | Rgb8 | Rgba8 | L8 | A8 | La8 | Rgb565 | Rgba4 | Rgb5a1 | Etc1 | Etc2 | Etc2a1 | Etc2a8 => Class::Bytes, I(..) | Rgb10a2ui => Class::Ints, D16 | D24 | D24s8 | D32f | D32s8 | S8 => Class::Depth, _ => Class::Floats } }
-    /// Bytes of a pixel, or of a block of four by four
-    pub fn size(self) -> usize { use F::*; match self { R8 | L8 | A8 | R8s | S8 => 1, Rg8 | La8 | Rgb565 | Rgba4 | Rgb5a1 | Rg8s | R16f | D16 => 2, Rgb8 | Srgb8 | Rgb8s => 3, Rgb16f => 6, Rgba16f | Rg32f | D32s8 | Etc1 | Etc2 | Etc2a1 | Setc2 | Setc2a1 | R11 | R11s => 8, Rgb32f => 12, Rgba32f | Etc2a8 | Setc2a8 | Rg11 | Rg11s => 16, I(n, b, _) => n as usize * b as usize / 8, _ => 4 } }
-    pub fn blocks(self) -> bool { use F::*; matches!(self, Etc1 | Etc2 | Etc2a1 | Etc2a8 | Setc2 | Setc2a1 | Setc2a8 | R11 | R11s | Rg11 | Rg11s) }
-    pub fn alpha(self) -> bool { use F::*; match self { Rgba8 | A8 | La8 | Rgba4 | Rgb5a1 | Etc2a1 | Etc2a8 | Srgba8 | Setc2a1 | Setc2a8 | Rgba8s | Rgb10a2 | Rgba16f | Rgba32f | Rgb10a2ui => true, I(n, ..) => n == 4, _ => false } }
+    pub fn class(self) -> Class { use F::*; match self { R8 | Rg8 | Rgb8 | Rgba8 | L8 | A8 | La8 | Rgb565 | Rgba4 | Rgb5a1 | Etc1 | Etc2 | Etc2a1 | Etc2a8 | Astc(..) => Class::Bytes, I(..) | Rgb10a2ui => Class::Ints, D16 | D24 | D24s8 | D32f | D32s8 | S8 => Class::Depth, _ => Class::Floats } }
+    /// Bytes of a pixel, or of a block
+    pub fn size(self) -> usize { use F::*; match self { R8 | L8 | A8 | R8s | S8 => 1, Rg8 | La8 | Rgb565 | Rgba4 | Rgb5a1 | Rg8s | R16f | D16 => 2, Rgb8 | Srgb8 | Rgb8s => 3, Rgb16f => 6, Rgba16f | Rg32f | D32s8 | Etc1 | Etc2 | Etc2a1 | Setc2 | Setc2a1 | R11 | R11s => 8, Rgb32f => 12, Rgba32f | Etc2a8 | Setc2a8 | Rg11 | Rg11s | Astc(..) | Sastc(..) => 16, I(n, b, _) => n as usize * b as usize / 8, _ => 4 } }
+    pub fn blocks(self) -> bool { use F::*; matches!(self, Etc1 | Etc2 | Etc2a1 | Etc2a8 | Setc2 | Setc2a1 | Setc2a8 | R11 | R11s | Rg11 | Rg11s | Astc(..) | Sastc(..)) }
+    /// Width and height of a block
+    pub fn grid(self) -> (usize, usize) { match self { F::Astc(w, h) | F::Sastc(w, h) => (w as usize, h as usize), _ => (4, 4) } }
+    pub fn alpha(self) -> bool { use F::*; match self { Rgba8 | A8 | La8 | Rgba4 | Rgb5a1 | Etc2a1 | Etc2a8 | Srgba8 | Setc2a1 | Setc2a8 | Rgba8s | Rgb10a2 | Rgba16f | Rgba32f | Rgb10a2ui | Astc(..) | Sastc(..) => true, I(n, ..) => n == 4, _ => false } }
     /// Bytes of a row of pixels or blocks, number of such rows
-    pub fn rows(self, w: usize, h: usize) -> (usize, usize) { if self.blocks() { (w.div_ceil(4) * self.size(), h.div_ceil(4)) } else { (w * self.size(), h) } }
+    pub fn rows(self, w: usize, h: usize) -> (usize, usize) { if self.blocks() { let (bw, bh) = self.grid(); (w.div_ceil(bw) * self.size(), h.div_ceil(bh)) } else { (w * self.size(), h) } }
 }
 /// The bytes of a picture: its own ones, or a plane of a video's picture, which nobody changes any more
 #[derive(Clone)]
@@ -178,8 +182,22 @@ impl Snap {
     pub fn quads(&self) -> bool { self.smp.mip != 0 && self.n > 1 || self.smp.min != self.smp.mag }
 }
 /// Unpacked blocks that were looked at last
-pub struct Blocks { tag: [usize; 128], px: [[u32; 16]; 128] }
-impl Blocks { pub fn new() -> Blocks { Blocks { tag: [0; 128], px: [[0; 16]; 128] } } pub fn clear(&mut self) { self.tag = [0; 128]; } }
+pub struct Blocks { tag: [usize; 128], px: [[u32; 16]; 128], /* those of ASTC, which are up to nine times as large: room comes with the first one */ astc: Vec<(usize, [[u8; 4]; 144])> }
+impl Blocks {
+    pub fn new() -> Blocks { Blocks { tag: [0; 128], px: [[0; 16]; 128], astc: vec![] } }
+    pub fn clear(&mut self) { self.tag = [0; 128]; for b in &mut self.astc { b.0 = 0; } }
+    /// A pixel of ASTC, in a picture that begins at `p`
+    unsafe fn astc(&mut self, q: F, p: *const u8, row: i32, x: i32, y: i32) -> [u8; 4] {
+        let (bw, bh) = q.grid();
+        let (x, y) = (x as usize, y as usize);
+        let at = p.add(y / bh * row as usize + x / bw * 16);
+        if self.astc.is_empty() { self.astc = vec![(0, [[0; 4]; 144]); 64]; }
+        // (rows of blocks are often a power of two apart: without this they would take each other's places)
+        let b = &mut self.astc[((at as usize >> 4) as u32).wrapping_mul(0x9e37_79b1) as usize >> 26];
+        if b.0 != at as usize { b.0 = at as usize; astc::block(&*(at as *const [u8; 16]), bw, bh, matches!(q, F::Sastc(..)), &mut b.1); }
+        b.1[y % bh * bw + x % bw]
+    }
+}
 
 /// Where a value comes from: eight lanes at a time, `1` further each time, or always the same
 #[derive(Clone, Copy)]
@@ -236,6 +254,13 @@ unsafe fn fetch4(q: F, p: *const u8, row: &In, x: &In, y: &In) -> [Fl; 4] {
     }
     o
 }
+/// Between four colours, by `fx` and `fy` of 256
+#[inline(always)]
+fn mix4(c: &[[Fl; 4]; 4], fx: &In, fy: &In) -> [Fl; 4] {
+    let mut o = [[0f32; 8]; 4];
+    for i in 0..4 { o[i] = each!(k, { let (fx, fy) = (fx[k] as f32 / 256., fy[k] as f32 / 256.); let p = c[0][i][k] + (c[1][i][k] - c[0][i][k]) * fx; let q = c[2][i][k] + (c[3][i][k] - c[2][i][k]) * fx; p + (q - p) * fy }); }
+    o
+}
 /// Between two colours of four times eight bits, by `w` of 256
 #[inline(always)]
 pub fn mix8(p: &[u32; 8], q: &[u32; 8], w: &In) -> [u32; 8] {
@@ -251,6 +276,7 @@ pub enum Col { Bytes([u32; 8]), Floats([Fl; 4]) }
 unsafe fn level(t: &Snap, l: &Lv, u: &Fl, v: &Fl, extra: &In, linear: bool, off: [f32; 2], refer: Option<&Fl>, bl: &mut Blocks) -> Col {
     #[cfg(target_arch = "x86_64")]
     if t.fast && off == [0.; 2] { return Col::Bytes(super::fast::texels8(t, l, u, v, linear)); }
+    if let F::Astc(..) | F::Sastc(..) = t.f { return astc8(t, l, u, v, extra, linear, off, bl); }
     let (w, h): (Fl, Fl) = ([l.w as f32; 8], [l.h as f32; 8]);
     let (x0, x1, fx) = place(u, t.smp.wrap[0], &w, linear, off[0]);
     let (y0, y1, fy) = place(v, t.smp.wrap[1], &h, linear, off[1]);
@@ -275,9 +301,19 @@ unsafe fn level(t: &Snap, l: &Lv, u: &Fl, v: &Fl, extra: &In, linear: bool, off:
     if four { c[1] = fetch4(t.f, l.p, &row, &x1, &y0); c[2] = fetch4(t.f, l.p, &row, &x0, &y1); c[3] = fetch4(t.f, l.p, &row, &x1, &y1); }
     if let (Some(r), Some(cmp)) = (refer, t.smp.cmp) { for c in c.iter_mut() { for k in 0..8 { c[0][k] = compare(cmp, clamp(r[k], 0., 1.), c[0][k]) as u32 as f32; } } }
     if !four { return Col::Floats(c[0]); }
-    let mut o = [[0f32; 8]; 4];
-    for i in 0..4 { o[i] = each!(k, { let (fx, fy) = (fx[k] as f32 / 256., fy[k] as f32 / 256.); let p = c[0][i][k] + (c[1][i][k] - c[0][i][k]) * fx; let q = c[2][i][k] + (c[3][i][k] - c[2][i][k]) * fx; p + (q - p) * fy }); }
-    Col::Floats(o)
+    Col::Floats(mix4(&c, &fx, &fy))
+}
+/// The same for ASTC. By itself, because the other formats get slower with it in between.
+#[inline(never)]
+unsafe fn astc8(t: &Snap, l: &Lv, u: &Fl, v: &Fl, extra: &In, linear: bool, off: [f32; 2], bl: &mut Blocks) -> Col {
+    let (x0, x1, fx) = place(u, t.smp.wrap[0], &[l.w as f32; 8], linear, off[0]);
+    let (y0, y1, fy) = place(v, t.smp.wrap[1], &[l.h as f32; 8], linear, off[1]);
+    let mut look = |x: &In, y: &In| -> [[u8; 4]; 8] { each!(k, bl.astc(t.f, l.p.add(extra[k] as usize * l.slice), l.row, x[k], y[k])) };
+    let mut c = [look(&x0, &y0), [[0; 4]; 8], [[0; 4]; 8], [[0; 4]; 8]];
+    if linear { c[1] = look(&x1, &y0); c[2] = look(&x0, &y1); c[3] = look(&x1, &y1); }
+    if t.f.class() == Class::Bytes { let [a, b, c, d] = c.map(|c| c.map(u32::from_le_bytes)); return Col::Bytes(if linear { mix8(&mix8(&a, &b, &fx), &mix8(&c, &d, &fx), &fy) } else { a }); }
+    let c = c.map(|c| { let mut o = [[0f32; 8]; 4]; for k in 0..8 { let c = get(F::Srgba8, c[k].as_ptr()); for i in 0..4 { o[i][k] = c[i]; } } o });
+    Col::Floats(if linear { mix4(&c, &fx, &fy) } else { c[0] })
 }
 /// Colours of video: each plane is read by itself, chroma at half the size.
 #[inline(always)]
@@ -325,7 +361,7 @@ pub unsafe fn sample(t: &Snap, a: &Ask, bl: &mut Blocks) {
                 let l = &t.lv[l[k] as usize];
                 if x < 0 || y < 0 || z < 0 || x >= l.w || y >= l.h || z >= l.d { continue; }
                 let p = l.p.add(z as usize * l.slice);
-                let c = if t.f.class() == Class::Bytes { unpack4(fetch8(t.f, p, &[l.row; 8], &[x; 8], &[y; 8], bl)[0]) } else { let c = fetch4(t.f, p, &[l.row; 8], &[x; 8], &[y; 8]); [c[0][0], c[1][0], c[2][0], c[3][0]] };
+                let c = if let F::Astc(..) | F::Sastc(..) = t.f { get(if t.f.class() == Class::Bytes { F::Rgba8 } else { F::Srgba8 }, bl.astc(t.f, p, l.row, x, y).as_ptr()) } else if t.f.class() == Class::Bytes { unpack4(fetch8(t.f, p, &[l.row; 8], &[x; 8], &[y; 8], bl)[0]) } else { let c = fetch4(t.f, p, &[l.row; 8], &[x; 8], &[y; 8]); [c[0][0], c[1][0], c[2][0], c[3][0]] };
                 for j in 0..4 { o[j][k] = c[j]; }
             }
             give(i, &Col::Floats(o));

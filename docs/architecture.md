@@ -276,7 +276,7 @@ An activity that another activity has started waits until other threads that hav
 The renderer is in `core/src/gl/`. It needs no graphics card and no other libraries. Native code and Java use the same functions (`fw/gl.rs`).
 
 - Commands are recorded. Vertices are computed at once, because the app may overwrite its data, and triangles are sorted into tiles of 64 by 64. `eglSwapBuffers` hands the recording to the compositor, which draws it tile by tile into its strips. Colour, depth and stencil exist for one tile only, so a screen needs no buffer of its own. The pixels of a whole screen are made only if somebody reads them.
-- Textures stay as they were sent: RGB565 stays 565, ETC1, ETC2 and EAC stay compressed. Pages of a large atlas that nobody has written take no memory.
+- Textures stay as they were sent: RGB565 stays 565, ETC1, ETC2, EAC and ASTC stay compressed. Pages of a large atlas that nobody has written take no memory.
 - There is never more than one sample for a pixel in memory. `GL_EXT_multisampled_render_to_texture` lets apps draw into a texture at once.
 - Shaders in GLSL ES 1.00 and 3.00 become a graph of scalar values (`lex.rs`, `parse.rs`, `lower.rs`, `ir.rs`, `code.rs`). Functions are inlined, short loops unrolled, branches become choices. What is the same for the whole picture is computed once, the rest for eight pixels at a time. With AVX2, straight pieces become machine code (`jit.rs`), and reading textures, testing depth and blending have loops of their own (`fast.rs`). Without AVX2 the result is the same, to the last bit.
 - Helper threads exist only while OpenGL is in use, three at most.
@@ -338,7 +338,7 @@ When several activities take an intent equally well, `Pm.resolveIntent` answers 
 
 - `People`, `Dates`, `Calls` and `Texts` (on top of `Table.java`) are empty until an app writes something, and have no files before that. When a repeating event takes place is worked out for each question (`Repeat.java`, RFC 5545). No message or call goes out or comes in; `SmsManager` answers `RESULT_ERROR_NO_SERVICE`.
 - The media store (`Media.java`, `Index.java`) learns about files from whoever changes them (`core/src/watch.rs`). The size of pictures and the length of videos are read only when somebody asks for those columns.
-- File picker, share sheet and file manager are activities that run in the process of the app that asks for them. A file that another app shall get is copied to a place that the provider of documents can read, before the process changes.
+- File picker, share sheet and file manager are activities that run in the process of the app that asks for them. A file that another app shall get is copied to a place that the provider of documents can read, before the process changes. The same page does that without a question when an app opens a certain other one with files of its own (`Share.give`).
 - A statement of SQLite runs on a stack of its own on the same thread (`core/src/fiber.rs`). After 3 ms it steps aside.
 
 ### The way back from the browser

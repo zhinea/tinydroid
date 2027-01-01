@@ -1,6 +1,7 @@
 //! The device in a window of its own: picture, mouse, wheel, keys, and files that are dropped on it.
 //! There is one window, so its state is static; everything runs on the thread of the device.
 use super::api::*;
+use crate::gamepad::{self, Pad};
 use super::{carry, one};
 use tinydroid_core::gfx::geom::IRect;
 use tinydroid_core::machine::Machine;
@@ -14,7 +15,7 @@ pub enum Ask { Install(String), Say(String), /* an address from the browser */ L
 enum In { Touch(i32, f32, f32), /* where the mouse is, how far to go, whether that is a notch of a wheel */ Wheel(f32, f32, f32, f32, bool), /* down or up, code, shift and the like */ Key(bool, i32, i32), Text(String), /* what an input method is working on */ Half(String) }
 struct State {
     wnd: H, tick: H, dev: (i32, i32), dots: i32, bar: i32, /* dots per inch of the monitor the window is on */ mdpi: i32, client: (i32, i32), at: Rect,
-    input: Vec<In>, asks: Vec<Ask>, down: bool, hover: i32, press: i32, high: u16,
+    focus: bool, pad: Pad, input: Vec<In>, asks: Vec<Ask>, down: bool, hover: i32, press: i32, high: u16,
     /// the sheet with the picture (carry.rs), if there is one: whether every part of it is right, when it was needed last
     whole: bool, need: Option<Instant>, /* when the last picture came */ came: Option<Instant>, /* when the graphics card has last drawn into the window without us */ alone: Option<Instant>, /* what has come of the picture that is on its way */ parts: carry::Parts, /* a part of the window that has to be drawn again */ again: Rect, 
     /// the moment of the fine clock before which the next picture is not to be seen
@@ -31,8 +32,11 @@ struct State {
     /* which keys are down, and what each went down as */ held: Vec<(usize, i32)>, /* an input method works on something; where its list of words belongs, in points of the device */ half: bool, caret: [i32; 4], typing: bool, mute: bool,
     game: bool, how: u8, /* when the mouse has moved last and where, and whether one sees it */ mouse: (i32, i32), moved: Option<Instant>, gone: bool,
 }
+impl State {
+    fn unpad(&mut self) { self.pad.reset(|d, c| self.input.push(In::Key(d, c, 0))); }
+}
 static mut S: State = State {
-    wnd: 0, tick: 0, dev: (0, 0), dots: 320, bar: 44, mdpi: 96, client: (0, 0), at: Rect { l: 0, t: 0, r: 0, b: 0 }, input: Vec::new(), asks: Vec::new(), down: false, hover: -1, press: -1, high: 0,
+    wnd: 0, tick: 0, dev: (0, 0), dots: 320, bar: 44, mdpi: 96, client: (0, 0), at: Rect { l: 0, t: 0, r: 0, b: 0 }, focus: false, pad: Pad::NEW, input: Vec::new(), asks: Vec::new(), down: false, hover: -1, press: -1, high: 0,
     whole: false, need: None, came: None, alone: None, parts: carry::Parts::NONE, again: Rect { l: 0, t: 0, r: 0, b: 0 }, when: 0, about: true,
     net: true, fps: 0, shown: false, old: 0, font: 0, leaving: false, modal: false, busy: false, turn: None, helper: 0, first: None, drawn: false, next: 0, place: Rect { l: 0, t: 0, r: 0, b: 0 },
     big: false, wish: false, up: false, back: Rect { l: 0, t: 0, r: 0, b: 0 }, later: None, zoom: 1., wide: false, askew: false, held: Vec::new(), half: false, caret: [0; 4], typing: false, mute: false, game: false, how: 0, mouse: (0, 0), moved: None, gone: false,
@@ -521,6 +525,7 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
         }
         0x14 => return 1,
         0x05 => {
+            if a == 1 { t.unpad(); }
             // the size it had before it was maximized may be that of a device that stood
             if a == 0 && t.wide && !t.big { t.askew = true; }
             if a != 1 { t.wide = a == 2; }
@@ -567,7 +572,9 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
         0x2a3 => { if t.hover >= 0 { t.hover = -1; bar_changed(); } if t.up { bar_changed(); t.up = false; } return 0; }
         // a mouse that rests is in the way of a film or a game
         0x20 => { if t.gone && b as u16 == 1 { SetCursor(0); return 1; } }
-        0x08 => { release(); return 0; }
+        0x07 => { t.focus = true; }
+        0x219 if a == 7 => t.pad.devices_changed(Instant::now()), // WM_DEVICECHANGE, DBT_DEVNODES_CHANGED
+        0x08 => { t.focus = false; t.unpad(); release(); return 0; }
         0x205 | 0x20c => { key(4); return if m == 0x20c { 1 } else { 0 }; }
         // the wheel is a finger that drags (Wm.wheel); a touchpad sends the same in small steps, and to the side as well
         0x20a | 0x20e => {
@@ -636,7 +643,7 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
         }
         // while a window is moved, Windows runs a loop of its own: the device goes on with a timer
         // (and a menu keeps it for itself when a key comes up)
-        0x231 | 0x211 => { if m == 0x211 { release(); } t.modal = true; SetTimer(w, 1, 10, 0); }
+        0x231 | 0x211 => { t.unpad(); if m == 0x211 { release(); } t.modal = true; SetTimer(w, 1, 10, 0); }
         0x232 | 0x212 => {
             t.modal = false;
             KillTimer(w, 1);
@@ -669,6 +676,7 @@ pub fn run(turn: &mut dyn FnMut() -> u64) -> ! {
             let mut d = step();
             let t = s();
             if !t.input.is_empty() || !t.asks.is_empty() { continue; }
+            d = d.min(t.pad.wait());
             if t.helper != 0 { d = d.min(100_000_000); }
             if d > 200_000 {
                 // the timer, and the bell of the sockets
@@ -695,6 +703,9 @@ pub fn pump(m: &mut Machine) {
         t.askew = false;
         unsafe { if !t.big && IsZoomed(t.wnd) == 0 && IsIconic(t.wnd) == 0 && (t.client.0 > t.client.1 - t.bar) != (t.dev.0 > t.dev.1) { let mut r = Rect::default(); GetWindowRect(t.wnd, &mut r); shape(r); } }
     }
+    if m.vm.ext.fw.keymap.wants_pad() && t.shown && t.focus && !t.modal && !t.leaving && unsafe { IsIconic(t.wnd) == 0 } {
+        t.pad.poll(Instant::now(), gamepad::read, |d, c| t.input.push(In::Key(d, c, 0)));
+    } else { t.unpad(); }
     for i in std::mem::take(&mut t.input) { match i { In::Touch(a, x, y) => m.touch(a, x, y), In::Wheel(x, y, dx, dy, n) => m.wheel(x, y, dx, dy, n), In::Key(d, c, k) => m.key(!d as i32, c, k), In::Text(x) => m.text(&x), In::Half(x) => m.compose(&x) } }
     let r = std::mem::take(&mut t.again);
     if r.r > r.l { m.expose(IRect::new(r.l, r.t, r.r, r.b)); }

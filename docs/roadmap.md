@@ -23,9 +23,7 @@ Nothing here has a date.
 | Camera, microphone, location, sensors | `java/tinydroid/Services.java`, `core/src/fw/bits.rs` |
 | A decoder for AV1 and one for VP9; now only apps that bring their own can play these | `core/src/h265/` shows how one is built in |
 | HE-AAC with its high frequencies | `core/src/sound/` |
-| MKV and WebM in `MediaPlayer`; `MediaExtractor` reads them already | `java/tinydroid/Player.java`, `Mkv.java` |
 | Video encoders, `AMediaCodec_createEncoderByType` among them | `java/tinydroid/Codec.java` |
-| ASTC textures without a graphics card | `core/src/gl/` |
 | Showing PDF files (`PdfRenderer`) | `core/src/fw/pdf.rs` |
 | Printing on paper; now a page becomes a PDF file | `java/tinydroid/Paper.java` |
 | RenderScript that an app brings itself; the ready-made scripts work | `core/src/fw/script.rs` |

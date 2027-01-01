@@ -124,6 +124,16 @@ final class Gl {
             glViewport(0, 0, 16, 16); glClearColor(0, 1, 0, 1); glClear(GL_COLOR_BUFFER_BIT); near(pixel(5, 5), 0x00ff00ff, 0); glBindFramebuffer(GL_FRAMEBUFFER, 0); glViewport(0, 0, W, H); all(); near(pixel(5, 5), 0x00ff00ff, 0);
             close();
         });
+        s.test("textures in astc", () -> {
+            open(2); eq((" " + glGetString(GL_EXTENSIONS) + " ").contains(" GL_KHR_texture_compression_astc_ldr "), true);
+            // two by two blocks of 6 x 6 pixels, each of one colour, and then another one in place of the last
+            int[] l = { 0xff0000ff, 0x00ff0080, 0x0000ffff, 0x20406080, 0xf0c010ff }; ByteBuffer b = ByteBuffer.allocateDirect(80); for (int c : l) { b.putLong(0xfcfdffffffffffffL); for (int k = 24; k >= 0; k -= 8) b.put((byte) (c >> k)).put((byte) (c >> k)); }
+            texture(GL_TEXTURE_2D); glCompressedTexImage2D(GL_TEXTURE_2D, 0, 0x93b4, 12, 12, 0, 64, b.position(0)); eq(glGetError(), 0);
+            program("attribute vec2 a; varying vec2 v; void main() { v = a * .5 + .5; gl_Position = vec4(a, 0., 1.); }", "precision mediump float; varying vec2 v; uniform sampler2D s; void main() { gl_FragColor = texture2D(s, v); }"); all();
+            near(pixel(8, 6), l[0], 0); near(pixel(56, 6), l[1], 0); near(pixel(8, 42), l[2], 0); near(pixel(56, 42), l[3], 0);
+            glCompressedTexSubImage2D(GL_TEXTURE_2D, 0, 6, 6, 6, 6, 0x93b4, 16, b.position(64)); all(); near(pixel(56, 42), l[4], 0); near(pixel(8, 42), l[2], 0);
+            close();
+        });
         s.test("opengl es 3", () -> {
             open(3);
             int[] n = new int[4]; GLES30.glGenVertexArrays(1, n, 0); GLES30.glBindVertexArray(n[0]); glGenBuffers(2, n, 1);

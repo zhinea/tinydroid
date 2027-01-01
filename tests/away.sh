@@ -48,4 +48,27 @@ timeout 20 $B --sys $I --data $T/l target/nowhere.apk --script "wait 500" > $T/l
 ok "a file that is not there" "[ $C = 2 ] && grep -qx 'There is no file target/nowhere.apk.' $T/log && [ ! -e $T/l ]"
 mkdir -p $T/l/data/app; ln -s nowhere.apk $T/l/data/app/gone.apk; $B --sys $I --data $T/l --log 4 --script "until tinydroid.home 20000; wait 1000" > $T/log 2>&1
 ok "a file that has gone" "grep -q 'Drawn(\"id.tinydroid.home' $T/log && [ \$(grep -c 'cannot install' $T/log) -le 1 ]"
+# what an app gives to one certain other app arrives there, although whoever could be asked for it has gone by then
+sed 's/package="id.tinydroid.gives"/package="id.tinydroid.takes"/; s/authorities="id.tinydroid.gives/authorities="id.tinydroid.takes/' tests/gives/AndroidManifest.xml > $T/takes.xml; cp -r tests/gives $T/takes; mv $T/takes.xml $T/takes/AndroidManifest.xml; mkdir -p $T/p/data/app
+bash tests/apk.sh tests/gives $T/p/data/app/gives.apk > $T/log 2>&1 && bash tests/apk.sh $T/takes $T/p/data/app/takes.apk > $T/log 2>&1; ok "two apps to give and to take" "[ -f $T/p/data/app/takes.apk ]"
+$B --sys $I --data $T/p --log 4 --script "until tinydroid.home 20000; wait 2000" > $T/log 2>&1
+gives() { $B --sys $I --data $T/p --log 4 --open "/data/app/gives.apk intent:#Intent;component=id.tinydroid.gives/.Gives;S.how=$1;end" --script "until Takes 8000; wait 500" > $T/log 2>&1; ok "given to one app: $1" "grep -q 'id.tinydroid.takes $2\.\s*$' $T/log"; }
+gives package "stream: file one, clip: file one, text: words"
+gives class "stream: file one, clip: file one"
+gives several "stream: file one, stream: file two, clip: file one, clip: file two"
+gives list "stream: file one, stream: file two, clip: file one, clip: file two"
+gives address "stream: https://example.test/x, clip: https://example.test/x"
+gives text "text: words"
+gives view "data: file one"
+gives own "data: file one"
+gives clip "stream: file one, clip: file one"
+gives open "data: file one"
+gives both "data: geo:1,2, stream: file one, clip: file one"
+gives place "data: geo:1,2"
+# what is not a file, and what the other app may not read on a phone either, arrives as it is
+gives row "data: unreadable row"
+gives private "data: unreadable one"
+# while a file is still being copied somebody goes back, turns the device, or goes home and comes back: it arrives once, or not at all
+slow() { $B --sys $I --data $T/p --log 4 --open "/data/app/gives.apk intent:#Intent;component=id.tinydroid.gives/.Gives;S.how=slow;end" --script "wait 1000; $1; wait 4000; say done" > $T/log 2>&1; ok "given slowly, and then $1" "[ \$(grep -c 'id.tinydroid.takes stream: file slow' $T/log) = $2 ] && grep -q done $T/log"; }
+slow "wait 1" 1; slow "key 4" 0; slow rotate 1; slow "key 3; wait 1000; app id.tinydroid.gives" 0
 rm -rf $T; echo "$N ok, $F failed"; [ $F = 0 ]

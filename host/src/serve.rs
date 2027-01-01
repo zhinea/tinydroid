@@ -47,8 +47,8 @@ pub trait Front {
     /// It is not there any more, and will not come back.
     fn gone(&self) -> bool { false }
 }
-/// `data`: the storage folder, for files that are dropped on the page. `open`: an app that came that way.
-pub struct Serve { l: TcpListener, c: Option<Client>, pub data: String, pub open: Option<String>, pub size: (i32, i32) }
+/// `guests`: who has come and is not the screen. `data`: the storage folder, for files that are dropped on the page. `open`: an app that came that way.
+pub struct Serve { l: TcpListener, c: Option<Client>, guests: Vec<Client>, pub data: String, pub open: Option<String>, pub size: (i32, i32) }
 /// A file on its way in: what is there so far, where it goes, and how many bytes are missing
 struct Gift { f: std::fs::File, part: String, dir: String, name: String, left: u64 }
 /// `busy`: so many parts of the picture are on their way to the window; `new`: it has not got any yet; `held`: the keys that are down there;
@@ -91,7 +91,7 @@ impl Client {
             self.up = true;
         } else {
             let (st, b) = if local && q.starts_with("GET / ") { ("200 OK", lang::page(include_str!("serve.html")).replace("/* gamepad */", include_str!("../../web/www/gamepad.js"))) } else { ("404 Not Found", String::new()) };
-            self.out.extend(format!("HTTP/1.1 {st}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\r\n{b}", b.len()).bytes());
+            self.out.extend(format!("HTTP/1.1 {st}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{b}", b.len()).bytes());
         }
         true
     }
@@ -151,8 +151,16 @@ pub fn take(data: &str, path: &str) -> Option<(String, bool)> {
     g.done()
 }
 impl Serve {
-    pub fn new(port: u16) -> Result<Serve, String> { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("port {port}: {e}"))?; let _ = l.set_nonblocking(true); Ok(Serve { l, c: None, data: String::new(), open: None, size: (0, 0) }) }
-    pub fn resume(s: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::os::sock::alone(raw(&l)); Some(Serve { data: String::new(), open: None, size: (0, 0), l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); c.sound = v.get(2) == Some(&"1"); c }) }) } }
+    pub fn new(port: u16) -> Result<Serve, String> { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("port {port}: {e}"))?; let _ = l.set_nonblocking(true); Ok(Serve { l, c: None, guests: vec![], data: String::new(), open: None, size: (0, 0) }) }
+    pub fn resume(s: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::os::sock::alone(raw(&l)); Some(Serve { guests: vec![], data: String::new(), open: None, size: (0, 0), l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); c.sound = v.get(2) == Some(&"1"); c }) }) } }
+    /// Answers whoever comes, and waits for nobody: browsers open connections ahead and say nothing on them. Back comes a page that wants the screen.
+    fn meet(&mut self) -> Option<Client> {
+        while crate::os::sock::knock(raw(&self.l)) { match self.l.accept() { Ok(x) => self.guests.push(Client::new(x.0, false)), Err(_) => break } }
+        // no browser needs that many, and each one takes a descriptor
+        self.guests.drain(..self.guests.len().saturating_sub(16));
+        self.guests.retain_mut(|g| g.flow() && (g.up || g.hello()));
+        self.guests.iter().position(|g| g.up).map(|i| self.guests.remove(i))
+    }
     /// The page is gone, or another one takes its place: nobody says any more that a key comes up there.
     fn part(&mut self, m: &mut Machine) {
         if let Some(c) = self.c.take() {
@@ -170,7 +178,7 @@ impl Front for Serve {
     fn sleep(&self, ns: u64, more: Vec<(crate::os::sock::Sock, bool)>) {
         let mut l = more;
         l.push((raw(&self.l), false));
-        if let Some(c) = &self.c { l.push((raw(&c.s), !c.out.is_empty())); }
+        for c in self.c.iter().chain(&self.guests) { l.push((raw(&c.s), !c.out.is_empty())); }
         crate::os::sock::wait(&l, ns);
     }
     fn tell(&mut self, s: &str) { if let Some(c) = &mut self.c { if c.up { c.send(1, s.as_bytes()); } } }
@@ -182,13 +190,7 @@ impl Front for Serve {
     }
     /// Input in, pixels out.
     fn pump(&mut self, m: &mut Machine) {
-        while crate::os::sock::knock(raw(&self.l)) {
-            let s = match self.l.accept() { Ok(x) => x.0, Err(_) => break };
-            // a page load is answered at once and does not take the window away
-            let mut n = Client::new(s, false);
-            for _ in 0..200 { if !n.flow() { break; } if !n.up && !n.hello() { break; } if n.up || n.out.is_empty() && n.inp.is_empty() && { std::thread::sleep(std::time::Duration::from_millis(1)); false } { break; } }
-            if n.up { self.part(m); self.c = Some(n); }
-        }
+        if let Some(n) = self.meet() { self.part(m); self.c = Some(n); }
         let c = match &mut self.c { Some(c) => c, None => return };
         // (it may know from an app that was there before that somebody writes)
         if std::mem::take(&mut c.new) { c.send(1, format!("fps {}", m.vm.ext.fw.pulse.rate).as_bytes()); c.send(1, format!("typing {}", m.vm.ext.fw.keymap.typing as i32).as_bytes()); m.expose(IRect::new(0, 0, i32::MAX >> 1, i32::MAX >> 1)); }
@@ -247,6 +249,7 @@ impl Front for Serve {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Read;
     fn client() -> Client { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap(); Client::new(TcpStream::connect(l.local_addr().unwrap()).unwrap(), true) }
     /// A piece of a message as a browser sends it
     fn piece(op: u8, last: bool, d: &[u8]) -> Vec<u8> {
@@ -308,5 +311,24 @@ mod tests {
             c.inp = [&[0x80, 0xff][..], &(if before == 0 { u64::MAX } else { 1 }).to_be_bytes(), &[0; 4]].concat();
             assert_eq!(c.next(), Some((8, vec![])));
         }
+    }
+    #[test]
+    fn connections_that_say_nothing() {
+        // browsers open some ahead, and the device must not stand still for them
+        let mut s = Serve::new(0).unwrap();
+        let at = s.l.local_addr().unwrap();
+        let mut quiet: Vec<_> = (0..10).map(|_| TcpStream::connect(at).unwrap()).collect();
+        let t = std::time::Instant::now();
+        assert!(s.meet().is_none());
+        assert!(t.elapsed().as_millis() < 1000, "the device stood still for {} ms", t.elapsed().as_millis());
+        // one of them asks for the page later
+        quiet[3].write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+        for _ in 0..2 { assert!(s.meet().is_none()); }
+        let mut b = [0; 15];
+        quiet[3].read_exact(&mut b).unwrap();
+        assert_eq!(&b, b"HTTP/1.1 200 OK");
+        // and another one for the screen
+        quiet[7].write_all(b"GET /ws HTTP/1.1\r\nHost: localhost\r\nOrigin: http://localhost\r\n\r\n").unwrap();
+        assert!(s.meet().is_some_and(|c| c.up));
     }
 }
