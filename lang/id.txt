@@ -1146,3 +1146,13 @@ Tekan tombol yang akan menjadi tombol lain.
 
 Space
 Spasi
+
+Portrait
+Potret
+
+The screen is taller than it is wide, as on a phone.
+Layar lebih tinggi daripada lebarnya, seperti pada ponsel.
+
+The screen is wider than it is tall, as on a desktop.
+Layar lebih lebar daripada tingginya, seperti pada komputer.
+

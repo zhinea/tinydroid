@@ -77,7 +77,15 @@ public final class Prefs {
     /** May this app go on in the background? (PowerManager.isIgnoringBatteryOptimizations) */
     static boolean stays(String pkg) { return get("background." + pkg, "0").equals("1"); }
     static void stays(boolean on) { put(own("background"), on ? "1" : null); }
-    static void held(int r) { put(own("rotate"), r == 0 ? null : "" + r); }
+    static void held(int r) { put(own("rotate"), r == lying() ? null : "" + r); }
+    /** What Settings chose for every app that was not turned by itself: 1 lying, 0 standing */
+    private static int lying() { return !wide() && get("orient", "").equals("landscape") ? 1 : 0; }
+    /** Was the device made wider than it is tall? `Wm.user` counts from how it was made. */
+    public static boolean wide() { int[] d = Sys.display(); return (d[4] & 1) == 0 ? d[0] > d[1] : d[1] > d[0]; }
+    /** How the screen is held now, for the marks in Settings */
+    public static boolean landscape() { return (Wm.user & 1) != 0; }
+    /** From Settings: this way up and no other, and it is kept for the next start. */
+    public static void landscape(boolean on) { put("orient", on ? "landscape" : null); put(own("rotate"), null); Wm.user(on ? "1" : "0"); }
     /** From the window. The first time it says how one gets out again. */
     static void full(String v) {
         boolean on = !v.equals("0");
@@ -167,7 +175,7 @@ public final class Prefs {
     /** The app is known: what was chosen for it, and what it needs. */
     static void begin() {
         String s = android.os.SystemProperties.get("tinydroid.rotate", "");
-        try { Wm.user = Integer.parseInt(s.isEmpty() ? get(own("rotate"), "0") : s) & 3; } catch (NumberFormatException e) { }
+        try { Wm.user = Integer.parseInt(s.isEmpty() ? get(own("rotate"), "" + lying()) : s) & 3; } catch (NumberFormatException e) { }
         if (get(own("full"), "0").equals("1")) Sys.host("full 1");
         // (another one may have opened instead)
         String e = get("edit-keys", ""); keys(null);

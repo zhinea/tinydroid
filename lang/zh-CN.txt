@@ -1146,3 +1146,13 @@ Press the key that is to be another one.
 
 Space
 空格
+
+Portrait
+竖向
+
+The screen is taller than it is wide, as on a phone.
+屏幕比宽度高，与手机相同。
+
+The screen is wider than it is tall, as on a desktop.
+屏幕比高度宽，与电脑相同。
+
