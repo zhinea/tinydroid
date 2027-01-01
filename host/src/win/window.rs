@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 /// What the window wants from the program
 #[derive(Debug, Clone, PartialEq)]
-pub enum Ask { Install(String), Say(String), /* an address from the browser */ Link(String), Net, Fps(u32), /* hold it another way */ Turn, /* count pictures */ Meter, /* fill the monitor */ Full(bool), Game(&'static str), Close }
+pub enum Ask { Install(String), Say(String), /* an address from the browser */ Link(String), /* an installed app, by its package name */ Launch(String), Net, Fps(u32), /* hold it another way */ Turn, /* count pictures */ Meter, /* fill the monitor */ Full(bool), Game(&'static str), Close }
 enum In { Touch(i32, f32, f32), /* where the mouse is, how far to go, whether that is a notch of a wheel */ Wheel(f32, f32, f32, f32, bool), /* down or up, code, shift and the like */ Key(bool, i32, i32), Text(String), /* what an input method is working on */ Half(String) }
 struct State {
     wnd: H, tick: H, dev: (i32, i32), dots: i32, bar: i32, client: (i32, i32), at: Rect,
@@ -444,6 +444,8 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
             let s = String::from_utf8_lossy(std::slice::from_raw_parts(c.p, c.n as usize)).into_owned();
             match (c.kind, s.split_once('\n')) {
                 (one::LINK, Some((d, u))) if d.eq_ignore_ascii_case(&data()) => t.asks.push(Ask::Link(u.into())),
+                // a package name has no newline in it
+                (one::LAUNCH, _) => t.asks.push(Ask::Launch(s.into())),
                 // (one helper at a time)
                 (one::FILES, _) if t.helper == 0 => take(&s.lines().map(String::from).collect::<Vec<_>>()),
                 _ => return 0,

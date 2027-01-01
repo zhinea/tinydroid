@@ -161,6 +161,15 @@ pub fn outside(data: &str, share: &str, guest: &str) -> Option<String> {
 }
 /// The APK of what is opened: "<apk>", or "<apk> intent:..." with what for. Its name may have spaces.
 fn apk(open: &str) -> &str { open.split(" intent:").next().unwrap_or("") }
+/// The APK of an installed app, by the name of its package
+fn installed(data: &str, pkg: &str) -> Option<String> {
+    for e in std::fs::read_dir(format!("{data}/data/app")).ok()?.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let stem = name.strip_suffix(".apk").unwrap_or(&name);
+        if let Ok(t) = disk::text(format!("{data}/data/system/apps/data-app-{stem}.txt")) { if t.lines().nth(1) == Some(pkg) { return Some(format!("/data/app/{name}")); } }
+    }
+    None
+}
 /// The browser has started this process with an address. False: another one has it now, or nobody waits for it.
 fn linked(o: &mut Opt) -> bool {
     let Some(u) = &o.link else { return true };
@@ -173,7 +182,7 @@ fn become_(open: &str, script: &str, age: f64, keep: Option<String>, m: &mut Mac
     let mut v: Vec<String> = ["--open", open, "--script", script, "--age"].iter().map(|x| x.to_string()).collect();
     v.push(age.to_string());
     let mut a = std::env::args().skip(1);
-    while let Some(x) = a.next() { if ["--open", "--script", "--age", "--fds", "--adb-fds"].contains(&x.as_str()) { a.next(); } else if x == "--link" { break; } else { v.push(x); } }
+    while let Some(x) = a.next() { if ["--open", "--script", "--age", "--fds", "--adb-fds", "--launch"].contains(&x.as_str()) { a.next(); } else if x == "--link" { break; } else { v.push(x); } }
     if let Some(k) = keep { v.push("--fds".into()); v.push(k); }
     if let Some(a) = adb { a.finish(m); v.push("--adb-fds".into()); v.push(a.keep()); }
     leave(m);
@@ -192,12 +201,13 @@ fn leave(m: &mut Machine) {
 /// How much went to the disk
 fn wrote() -> String { format!("written to the disk: {:.1} MB; only in RAM: {:.1} MB", os::written() as f64 / 1048576., disk::ram() as f64 / 1048576.) }
 #[cfg(windows)]
-const FIRST: &str = "  (nothing)        a window with the home screen; --offline: without network\n  --check [FILE]   try out whether everything works on this computer; what comes out is a text\n";
+const FIRST: &str = "  (nothing)        a window with the home screen; --offline: without network\n  --launch PKG     an installed app by its package name, straight away\n  --check [FILE]   try out whether everything works on this computer; what comes out is a text\n";
 #[cfg(not(windows))]
 const FIRST: &str = "  (nothing)        a window with the home screen, on the display that DISPLAY names; --offline: without network\n";
 const HELP: &str = "  --serve PORT     show the screen at http://localhost:PORT
   --app FILE       install an APK for this run (repeatable); APKs in storage/data/app stay.
                    An archive (.xapk .apks .apkm .apk+ .zip) is installed for good, a folder with base.apk and its parts is used where it is
+  --launch PKG     open an installed app by its package name straight away
   --net            let apps use the network of this computer
   --proxy URL      reach it through an HTTP proxy
   --no-stats       send no statistics in this run (docs/privacy.md); --no-telemetry is the same
@@ -220,7 +230,7 @@ const HELP: &str = "  --serve PORT     show the screen at http://localhost:PORT
   --script \"...\"  headless: wait ms; tap x y; swipe x y x y ms; key n; text s; rotate 0|1; shot f.png; mem.
                    What touches or reads an app (tap, swipe, key, text ...) works for apps under development (android:debuggable)
   --log 2..7       least important message to print";
-struct Opt { /* a window of X11 (unix/screen.rs) */ screen: bool, link: Option<String>, speaks: Option<String>, console: bool, #[cfg(windows)] window: bool, #[cfg(windows)] from: isize, #[cfg(windows)] died: Option<String>, #[cfg(windows)] rose: Option<(u32, u32)>, nopack: bool, program: bool, adb: Option<u16>, afds: Option<String>, serve: Option<u16>, fds: Option<String>, proxy: Option<String>, apk: String, apps: Vec<String>, open: Option<String>, age: f64, share: String, script: String, cfg: Config, trace: u32, sys: String, data: String, dex: String, quiet: i32, stats: bool }
+struct Opt { /* a window of X11 (unix/screen.rs) */ screen: bool, link: Option<String>, speaks: Option<String>, console: bool, #[cfg(windows)] window: bool, #[cfg(windows)] from: isize, #[cfg(windows)] died: Option<String>, #[cfg(windows)] rose: Option<(u32, u32)>, nopack: bool, program: bool, adb: Option<u16>, afds: Option<String>, serve: Option<u16>, fds: Option<String>, proxy: Option<String>, apk: String, apps: Vec<String>, open: Option<String>, /* --launch: the package name of an installed app to open straight away */ launch: Option<String>, age: f64, share: String, script: String, cfg: Config, trace: u32, sys: String, data: String, dex: String, quiet: i32, stats: bool }
 /// A number behind an option, or the program ends saying which option wanted one: a typo is no panic
 fn num<T: std::str::FromStr>(o: &str, v: &str) -> T { match v.parse() { Ok(n) => n, Err(_) => { eprintln!("{o} wants a number, not {v:?}\n{FIRST}{HELP}"); std::process::exit(2); } } }
 /// The kinds of --trace, by name
@@ -234,7 +244,7 @@ fn main() {
     if std::env::var("TINYDROID_HEAP").is_ok() { prof::begin(); }
     #[cfg(feature = "trace")]
     if std::env::var_os("TINYDROID_USED").is_some() { tinydroid_core::dex::used::ON.store(true, std::sync::atomic::Ordering::Relaxed); }
-    let mut o = Opt { screen: false, link: None, speaks: None, console: false, #[cfg(windows)] window: true, #[cfg(windows)] from: 0, #[cfg(windows)] died: None, #[cfg(windows)] rose: None, nopack: false, program: false, adb: None, afds: None, serve: None, fds: None, proxy: None, apk: String::new(), apps: vec![], open: None, age: 0., share: String::new(), script: "wait 3000; shot /tmp/shot.png; mem".into(), cfg: Config::default(), trace: 0, sys: String::new(), data: String::new(), dex: String::new(), quiet: 4, stats: false };
+    let mut o = Opt { screen: false, link: None, speaks: None, console: false, #[cfg(windows)] window: true, #[cfg(windows)] from: 0, #[cfg(windows)] died: None, #[cfg(windows)] rose: None, nopack: false, program: false, adb: None, afds: None, serve: None, fds: None, proxy: None, apk: String::new(), apps: vec![], open: None, launch: None, age: 0., share: String::new(), script: "wait 3000; shot /tmp/shot.png; mem".into(), cfg: Config::default(), trace: 0, sys: String::new(), data: String::new(), dex: String::new(), quiet: 4, stats: false };
     let a: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
     let mut raw: Vec<String> = vec![];
@@ -286,6 +296,7 @@ fn main() {
             "--budget" => o.cfg.budget_mb = num("--budget", &v),
             "--app" => o.apps.push(v),
             "--open" => o.open = Some(v),
+            "--launch" => o.launch = Some(v),
             // it comes from outside: whatever stands behind it is a part of it and no option
             "--link" => { o.link = Some(a[i - 1..].join(" ")); break; }
             "--age" => o.age = num("--age", &v),
@@ -485,6 +496,8 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
     for a in &o.apps { let p = std::path::Path::new(a); let mut n = p.file_stem().map_or("app".into(), |x| x.to_string_lossy().into_owned()); if n == "base" { n = p.parent().and_then(|x| x.file_name()).map_or(n, |x| x.to_string_lossy().into_owned()); } lend(&mut fs, a, &n); }
     if !lent.is_empty() { o.cfg.props.push(("tinydroid.lent".into(), lent.join("/"))); }
     if let Some(g) = &o.open { guest = g.clone(); }
+    // --launch (or a package name alone): an installed app, by the name of its package. The runtime looks one up that is not known here yet, or says that there is none
+    if guest.is_empty() { if let Some(p) = &o.launch { guest = installed(&o.data, p).unwrap_or_else(|| format!("package:{p}")); } }
     // (only the home screen gets to know the key, and sees what waits to be sent)
     if let (Some(s), true) = (tally::begin(&o.data), guest.is_empty()) { o.cfg.props.push(("tinydroid.stats".into(), s)); vault::HOME.store(true, std::sync::atomic::Ordering::Relaxed); }
     card::of(&o.data, apk(&guest));
@@ -983,7 +996,7 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
     if let Some((code, at)) = o.died.as_ref().map(|c| (u32::from_str_radix(c, 16).unwrap_or(0), 0)).or(o.rose) { tally::broke(code, at); }
     let mut talk = if o.console { console::Talk::new(&mut m, o.from) } else { None };
     // what this process was started with, without what was for it alone
-    let same = || { let (mut v, mut a) = (vec![], std::env::args().skip(1)); while let Some(x) = a.next() { if ["--open", "--age", "--from", "--adb-fds", "--died", "--rose"].contains(&x.as_str()) { a.next(); } else if x == "--link" { break; } else { v.push(x); } } v };
+    let same = || { let (mut v, mut a) = (vec![], std::env::args().skip(1)); while let Some(x) = a.next() { if ["--open", "--age", "--from", "--adb-fds", "--died", "--rose", "--launch"].contains(&x.as_str()) { a.next(); } else if x == "--link" { break; } else { v.push(x); } } v };
     {
         let old = ["--age".to_string(), t0.elapsed().as_secs_f64().max(1.).to_string()];
         let app = [&["--open".to_string(), guest.clone()], &old[..], &same()].concat();
@@ -1043,6 +1056,8 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
                 }
                 Ask::Game(how) => m.game(how),
                 Ask::Net => { let on = !o.cfg.net; let _ = std::fs::write(format!("{}\\network", std::env::var("TINYDROID_DATA").unwrap_or_default()), if on { "1" } else { "0" }); go(&guest, &mut m, &mut adb) }
+                // another start asked for an installed app by its package name: the window is in front already, and an app that is here stays as it is
+                Ask::Launch(p) => { let to = installed(&o.data, &p).unwrap_or_else(|| format!("package:{p}")); if to != guest || guest.is_empty() { go(&to, &mut m, &mut adb); } }
                 // an app in front gets the time to save, as if somebody had pressed Home
                 Ask::Close => { if guest.is_empty() || close.is_some() { end(&mut m); } close = Some(std::time::Instant::now()); m.key(0, 3, 0); m.key(1, 3, 0); }
             }

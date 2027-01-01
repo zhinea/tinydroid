@@ -547,6 +547,9 @@ Paketnya tidak lengkap atau rusak.
 There is no app in it.
 Tidak ada aplikasi di dalamnya.
 
+There is no app with the package name {0}.
+Tidak ada aplikasi dengan nama paket {0}.
+
 This is only a part of the app. Use the whole package (.xapk, .apks, .apkm).
 Ini hanya sebagian dari aplikasinya. Pakai paket lengkapnya (.xapk, .apks, .apkm).
 

@@ -139,6 +139,7 @@ pub fn version() -> usize { env!("CARGO_PKG_VERSION").split('.').fold(1, |a, x| 
 #[repr(C)] pub struct Copied { pub kind: usize, pub n: u32, pub p: *const u8 }
 pub const LINK: usize = 0x4d4c_4e4b;
 pub const FILES: usize = 0x4d4c_4e4c;
+pub const LAUNCH: usize = 0x4d4c_4e4d;
 unsafe fn front(w: H) { if IsIconic(w) != 0 { ShowWindow(w, 9); } SetForegroundWindow(w); }
 /// Give one of these to the device that runs, and bring it to the front. False: no window has an ear for it just now.
 pub fn tell(kind: usize, s: &str) -> bool {
@@ -163,9 +164,11 @@ unsafe fn find() -> Option<(H, u32, bool)> {
         hidden = Some((w, p, false));
     }
 }
+/// Ask the device that runs to open this installed app by its package name.
+pub fn launch(pkg: &str) -> bool { tell(LAUNCH, pkg) }
 /// Another device is there, or, if this process has the claim already (`have`), maybe one of a version that knows nothing about claims. Its window comes to the front and gets the files of
-/// this start; or it makes room, because it is of another version or does not get on. None: this process is the device. Otherwise it ends with this code.
-pub fn meet(mut have: bool, files: &[String]) -> Option<i32> {
+/// this start, or opens the app of `launch`; or it makes room, because it is of another version or does not get on. None: this process is the device. Otherwise it ends with this code.
+pub fn meet(mut have: bool, files: &[String], launch: Option<&str>) -> Option<i32> {
     aware();
     let t = Instant::now();
     // it was told to go, and has time until then; or it is to stay, although it is of another version
@@ -202,9 +205,12 @@ pub fn meet(mut have: bool, files: &[String]) -> Option<i32> {
                     // its app writes down first what it needs
                     if !stays { PostMessageW(w, 0x10, 0, 0); until = Some(Instant::now() + Duration::from_secs(20)); continue; }
                 }
-                if files.is_empty() { front(w); return Some(0); }
                 // one that changes to another app has no ear for a moment, and one that shows a dialog for files has none until that is closed
-                if tell(FILES, &files.join("\n")) { return Some(0); }
+                match launch {
+                    Some(p) => if tell(LAUNCH, p) { return Some(0); },
+                    None if files.is_empty() => { front(w); return Some(0); }
+                    None => if tell(FILES, &files.join("\n")) { return Some(0); },
+                }
                 if late >= 10 { front(w); say(&[tr!("The Tinydroid that is open can't take files right now. Try again later.")]); return Some(TAKEN); }
             },
             // it starts just now, which takes long where a scanner for viruses reads all of it first

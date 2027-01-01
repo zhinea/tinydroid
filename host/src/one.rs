@@ -43,7 +43,7 @@ pub fn claim(o: &mut Opt, turn: bool) {
     #[cfg(windows)]
     if o.window && !check && !matches!(c, Claim::Unknown(_)) {
         let files: Vec<String> = Some(&o.apk).filter(|a| !a.is_empty()).into_iter().chain(&o.apps).map(|a| std::path::absolute(a).map_or(a.clone(), |p| p.to_string_lossy().into_owned())).collect();
-        if let Some(code) = os::one::meet(matches!(c, Claim::New), &files) { std::process::exit(code); }
+        if let Some(code) = os::one::meet(matches!(c, Claim::New), &files, o.launch.as_deref()) { std::process::exit(code); }
         c = Claim::New;
     }
     if cfg!(feature = "trace") && turn { while let Claim::Taken = c { c = within(Duration::from_secs(60)); } }

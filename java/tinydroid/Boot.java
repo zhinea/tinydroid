@@ -113,6 +113,21 @@ public final class Boot {
 
     /** Opens the app, or the home screen if that is not possible: then it says why. */
     private static String open() throws Exception {
+        // --launch: an installed app by the name of its package
+        if (file.startsWith("package:")) {
+            String pkg = file.substring(8);
+            Apps.App a = Apps.find(pkg);
+            // an app that was installed a moment ago and not looked into yet
+            if (a == null) { for (java.io.File f : Apps.files()) if (Apps.load(f) == null) Apps.add(f.getPath()); a = Apps.find(pkg); }
+            if (a == null) {
+                android.util.Log.e("tinydroid", "no such installed app: " + pkg);
+                Sys.host("toast 6000 " + tr("There is no app with the package name {0}.", pkg));
+                file = "/system/app/home.apk";
+                Pm.get().install(file);
+                return null;
+            }
+            file = a.file;
+        }
         if (!new java.io.File(Bundles.base(file)).exists()) file = Apps.now(file);
         String name = file.substring(file.lastIndexOf('/') + 1), why;
         if (file.startsWith("/system/")) { Pm.get().install(file); return null; }

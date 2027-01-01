@@ -66,7 +66,7 @@ fn back(data: &str) -> Vec<String> {
     let mut a = std::env::args().skip(1);
     while let Some(x) = a.next() {
         match x.as_str() {
-            "--open" | "--script" | "--age" | "--fds" | "--adb-fds" | "--from" | "--died" | "--rose" | "--data" => { a.next(); }
+            "--open" | "--script" | "--age" | "--fds" | "--adb-fds" | "--from" | "--died" | "--rose" | "--data" | "--launch" => { a.next(); }
             "--console" => {}
             "--sys" | "--share" | "--app" | "--dex" => { v.push(x); v.push(full(&a.next().unwrap_or_default())); }
             _ => v.push(if !x.starts_with('-') && std::path::Path::new(&x).exists() { full(&x) } else { x }),
