@@ -134,7 +134,7 @@ The port is open to this computer only, and it does not ask for a key. The shell
 
 ## Language
 
-Tinydroid speaks the language of the computer if it knows it, and otherwise English. So far it knows English, Indonesian and Simplified Chinese; [another language is one text file](../CONTRIBUTING.md#translating). "Language and region" in Settings changes it at once, for Tinydroid and for the apps. The words of Android itself, such as Copy and Paste, are there in 80 languages. The log, the console and `--help` are always in English.
+Tinydroid speaks the language of the computer if it knows it, and otherwise English. So far it knows English, Indonesian, Polish and Simplified Chinese; [another language is one text file](../CONTRIBUTING.md#translating). "Language and region" in Settings changes it at once, for Tinydroid and for the apps. The words of Android itself, such as Copy and Paste, are there in 80 languages. The log, the console and `--help` are always in English.
 
 ## Frame rate
 

@@ -182,8 +182,8 @@ that begin with java, host, lang, apps or tools are complete.
       Copyright (C) 2005-2020 The Android Open Source Project
     Licence: [Apache-2.0]
 
-  Android Open Source Project, words for people that Android has as well, in English and Indonesian
-    (questions for permissions, buttons, names of settings): lang/id.txt, and the files of
+  Android Open Source Project, words for people that Android has as well, in English, Indonesian and Polish
+    (questions for permissions, buttons, names of settings): lang/id.txt, lang/pl.txt, and the files of
     java/tinydroid and apps/home that show them
       Copyright (C) 2005-2020 The Android Open Source Project
     Licence: [Apache-2.0]
