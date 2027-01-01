@@ -63,6 +63,22 @@ The flags for this target are in `.cargo/config.toml`. `RUSTFLAGS` in the enviro
 
 Under Wine it starts for [our tests on GitHub](testing.md#windows-and-the-browser) only, because no program can see from in there what else runs on the computer. To try it yourself, make a [package](#packages) and start that on a computer with Windows.
 
+## macOS (Apple Silicon)
+
+On an Apple Silicon Mac (macOS 13 or later) with Xcode Command Line Tools and Rust:
+
+    cargo build --locked --profile quick -p tinydroid
+    target/quick/tinydroid --check
+    cargo test --locked --profile quick -p tinydroid-core -p tinydroid
+
+`--check` verifies physical-Mac detection, the exclusive device claim, and 4 KiB guest page enforcement on 16 KiB host pages without needing an Android image. With `image/` present, `target/quick/tinydroid` opens the AppKit desktop window (software rendering by default, `--gl gpu` for Apple Silicon OpenGL 4.1 Core, `--no-jit` to disable the ARM64 translator).
+
+To build a signed `Tinydroid.app` bundle (Hardened Runtime with `com.apple.security.cs.allow-jit`) and its companion `openjdk-classes-src.tar.gz`:
+
+    tools/dist-mac.sh image tinydroid-macos-arm64.zip
+
+Set `SIGN_ID` to a Developer ID Application certificate and `NOTARY_PROFILE` to a `notarytool` keychain profile for distribution. When launched from `Tinydroid.app`, writable storage lives under `~/Library/Application Support/Tinydroid/storage` so the bundle seal stays intact.
+
 ## WebAssembly
 
     rustup target add wasm32-unknown-unknown

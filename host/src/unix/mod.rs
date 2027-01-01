@@ -2,7 +2,10 @@
 #[cfg(target_arch = "x86_64")]
 pub mod browser;
 pub mod code;
+mod mappings;
 pub mod fs;
+const PAGE: usize = 4096;
+fn errno(e: i32) -> i32 { e }
 pub mod gl;
 pub mod link;
 pub mod one;
@@ -17,12 +20,12 @@ mod sound;
 mod window;
 #[cfg(target_os = "linux")]
 mod x11;
-use std::os::fd::AsRawFd;
+mod common;
+pub use common::*;
 
 /// The program's own code and that of the C library: what starting up has mapped goes, what is used comes back.
 pub fn init() {
-    // apps have hundreds of files open, and many systems let a program have a thousand unless it asks for more
-    unsafe { let mut l: libc::rlimit = std::mem::zeroed(); if libc::getrlimit(libc::RLIMIT_NOFILE, &mut l) == 0 && l.rlim_cur < 32768 { l.rlim_cur = l.rlim_max.min(32768); libc::setrlimit(libc::RLIMIT_NOFILE, &l); } }
+    limits();
     for l in std::fs::read_to_string("/proc/self/maps").unwrap_or_default().lines() { let w: Vec<&str> = l.split_whitespace().collect(); if w.len() > 5 && w[5].starts_with('/') && !w[1].contains('w') { if let Some((a, e)) = w[0].split_once('-') { if let (Ok(a), Ok(e)) = (usize::from_str_radix(a, 16), usize::from_str_radix(e, 16)) { exact(a, e - a); if w[1].contains('x') { fs::note(a, e - a); unsafe { libc::madvise(a as *mut _, e - a, libc::MADV_DONTNEED); } } } } } }
 }
 /// Linux maps sixteen pages of a file for every one that is touched, if it has them at hand. Most of
@@ -41,12 +44,6 @@ pub fn exact(a: usize, n: usize) {
     let f = FD.load(Ordering::Relaxed);
     if f >= 0 { let mut r = [a as u64, ((n + 4095) & !4095) as u64, 2, 0]; unsafe { libc::ioctl(f, 0xc020_aa00, r.as_mut_ptr()); } }
 }
-pub fn random(b: &mut [u8]) { use std::io::Read; std::fs::File::open("/dev/urandom").unwrap().read_exact(b).unwrap(); }
-/// There is nothing here that seals something for a user: his files are his.
-pub fn seal(b: &[u8]) -> Option<Vec<u8>> { Some(b.to_vec()) }
-pub fn unseal(b: &[u8]) -> Option<Vec<u8>> { Some(b.to_vec()) }
-/// A file that nobody else can read
-pub fn private(p: &str, b: &[u8]) -> std::io::Result<()> { use std::io::Write; use std::os::unix::fs::OpenOptionsExt; let _ = std::fs::remove_file(p); std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(p)?.write_all(b) }
 /// Give the pages of mapped files back.
 pub fn forget(d: &[u8]) { if !fs::is_file(d) { return; } let a = (d.as_ptr() as usize + 4095) & !4095; let e = (d.as_ptr() as usize + d.len()) & !4095; if e > a { unsafe { libc::madvise(a as *mut _, e - a, libc::MADV_DONTNEED); } } }
 /// Memory for translated code, for the whole program: 8 MiB are enough for everything that apps run often, only games get all of it.
@@ -94,48 +91,5 @@ pub fn maps() {
     v.sort_by_key(|x| std::cmp::Reverse(x.1[0]));
     for (n, r) in v.iter().take(18) { println!("    {:>7} KiB resident ({:>6} dirty) of {:>7}  {n}", r[0], r[2], r[1]); }
 }
-/// What this computer calls its time zone, a line for each name, and minutes east of Greenwich in the last one (core/src/zone.rs)
-pub fn zone() -> String {
-    let link = std::fs::read_link("/etc/localtime").ok().and_then(|p| Some(p.to_str()?.split_once("zoneinfo/")?.1.to_string()));
-    let v = [std::env::var("TZ").ok().map(|t| t.trim_start_matches(':').rsplit("zoneinfo/").next().unwrap_or("").to_string()), link, std::fs::read_to_string("/etc/timezone").ok().map(|s| s.trim().to_string()), east().map(|m| format!("{m:+}"))];
-    v.into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n")
-}
-fn east() -> Option<i32> { unsafe { let t = libc::time(std::ptr::null_mut()); let mut m: libc::tm = std::mem::zeroed(); if libc::localtime_r(&t, &mut m).is_null() { None } else { Some((m.tm_gmtoff / 60) as i32) } } }
-/// The languages of this computer, the best one first
-pub fn languages() -> String {
-    let of = |v: &[&str]| v.iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty())).unwrap_or_default().split('.').next().unwrap().replace('_', "-");
-    let main = of(&["LC_ALL", "LC_MESSAGES", "LANG"]);
-    let mut v = vec![main.clone()];
-    if main != "C" && !main.is_empty() { v.splice(0..0, std::env::var("LANGUAGE").unwrap_or_default().split(':').map(|l| l.replace('_', "-"))); }
-    tinydroid_core::machine::languages(&v, &of(&["LC_ALL", "LC_TIME", "LANG"]))
-}
-/// Has its clock 24 hours? None: as the language has it
-pub fn hours() -> Option<bool> { None }
-/// Seconds of work so far
-pub fn cpu() -> f64 { unsafe { let mut u: libc::rusage = std::mem::zeroed(); libc::getrusage(libc::RUSAGE_SELF, &mut u); (u.ru_utime.tv_sec + u.ru_stime.tv_sec) as f64 + (u.ru_utime.tv_usec + u.ru_stime.tv_usec) as f64 / 1e6 } }
-/// The same in ns, as exact as there is
-pub fn spent() -> u64 { unsafe { let mut t: libc::timespec = std::mem::zeroed(); libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, &mut t); t.tv_sec as u64 * 1_000_000_000 + t.tv_nsec as u64 } }
-/// The same for this thread alone
-pub fn alone() -> u64 { unsafe { let mut t: libc::timespec = std::mem::zeroed(); libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t); t.tv_sec as u64 * 1_000_000_000 + t.tv_nsec as u64 } }
-/// A whole file in memory, page by page as it is read.
-pub fn map(p: &str) -> Result<&'static [u8], String> {
-    let f = std::fs::File::open(p).map_err(|e| format!("{p}: {e}"))?;
-    let n = f.metadata().map_err(|e| e.to_string())?.len() as usize;
-    unsafe {
-        let a = libc::mmap(std::ptr::null_mut(), n, libc::PROT_READ, libc::MAP_PRIVATE, f.as_raw_fd(), 0);
-        if a == libc::MAP_FAILED { return Err(format!("{p}: mmap")); }
-        libc::madvise(a, n, libc::MADV_RANDOM);
-        exact(a as usize, n);
-        fs::note(a as usize, n);
-        #[cfg(feature = "lazy")]
-        fs::hide(a as usize, n);
-        Ok(std::slice::from_raw_parts(a as *const u8, n))
-    }
-}
 /// Start this program again in the same process, with other arguments.
 pub fn again(args: &[String]) -> ! { use std::os::unix::process::CommandExt; one::keep(); let e = std::process::Command::new("/proc/self/exe").args(args).exec(); panic!("exec: {e}") }
-/// A game runs: this process may take more of the computer than others. Not without asking somebody here.
-pub fn game(_on: bool) {}
-pub fn crowd() { sock::crowd(); }
-/// Keep a socket open over `again`.
-pub fn inherit(s: sock::Sock) { unsafe { libc::fcntl(s, libc::F_SETFD, 0); } }

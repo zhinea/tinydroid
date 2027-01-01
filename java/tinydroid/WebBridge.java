@@ -22,11 +22,12 @@ final class WebBridge {
     /** The script that the page has got, and its number there */
     String told; private String id;
     WebBridge(WebPage p) { page = p; }
-    void add(String name, Object x) { if (name == null) return; if (x == null) all.remove(name); else all.put(name, x); }
+    void add(String name, Object x) { if (name == null) return; synchronized (given) { if (x == null) all.remove(name); else all.put(name, x); } }
 
     /** From the next document on they are there. */
     void tell() {
-        String s = all.isEmpty() ? null : script();
+        String s;
+        synchronized (given) { s = all.isEmpty() ? null : script(); }
         if (Objects.equals(s, told)) return;
         if (id != null && told != null) page.say("Page.removeScriptToEvaluateOnNewDocument", WebEngine.o("identifier", id), null);
         told = s;
@@ -35,8 +36,9 @@ final class WebBridge {
     }
     /** The browser takes the focus away for each prompt() and gives it back, and the page would hear of both once its own work is done: first what has the focus, then the
      *  window, and the other way round. A page that calls the app whenever it gets the focus would do so for ever. Not one of those events is news, so nobody gets them. */
-    private static final String STILL = "const D=document,T=setTimeout,C=clearTimeout;let k=0,g=0,z=0;for(const t of['blur','focus','focusin','focusout'])addEventListener(t,e=>{if(!k&&!g||!e.isTrusted)return;if(e.target===window&&!--k){g=1;T(()=>{g=0},0)}e.stopImmediatePropagation()},true);"
-        + "const P=(a,b)=>{if(D.hasFocus())k+=2;const r=p(a,b);C(z);z=T(()=>{k=0},500);return r};";
+    // A real blur changes the active element. A prompt only deactivates the window, and on macOS it may not fire blur at all.
+    private static final String STILL = "const D=document,T=setTimeout,C=clearTimeout;let k=0,g=0,z=0,b=0;for(const t of['blur','focus','focusin','focusout'])addEventListener(t,e=>{if(!k&&!g||!e.isTrusted)return;if((t==='blur'||t==='focusout')&&e.target!==window&&e.target!==D.activeElement){k=g=b=0;return}if((t==='focus'||t==='focusin')&&e.target!==window&&!b){k=g=0;return}if(e.target===window){if(t==='blur')b=1;if(!--k){g=1;b=0;T(()=>{g=0},0)}}e.stopImmediatePropagation()},true);"
+        + "const P=(a,b)=>{if(D.hasFocus()){k=2;b=0;}const r=p(a,b);C(z);z=T(()=>{k=b=0},500);return r};";
     private String script() {
         StringBuilder b = new StringBuilder("(()=>{const w=" + JSONObject.quote(word) + ",p=window.prompt.bind(window),S=JSON.stringify,J=JSON.parse,A=Array.from;" + STILL
             + "const f=(o,m)=>function(){const r=P(w+o+'.'+m,S(A(arguments,x=>x===undefined?null:x)));if(!r)return;const a=J(r);if('e'in a)throw new Error(a.e);if('o'in a)return O(a.o,a.m);return a.v};"
@@ -59,9 +61,10 @@ final class WebBridge {
 
     // ---- calls ----
     private Handler h;
+    private boolean dead;
     /** On a phone all of this happens on a thread of its own, and apps rely on that: they wait there for the main thread. */
-    synchronized void run(Runnable r) { if (h == null) { HandlerThread t = new HandlerThread("JavaBridge"); t.start(); h = new Handler(t.getLooper()); } h.post(r); }
-    synchronized void end() { if (h != null) h.getLooper().quitSafely(); h = null; }
+    synchronized void run(Runnable r) { if (dead) return; if (h == null) { HandlerThread t = new HandlerThread("JavaBridge"); t.start(); h = new Handler(t.getLooper()); } h.post(r); }
+    synchronized void end() { dead = true; if (h != null) h.getLooper().quitSafely(); h = null; synchronized (given) { given.clear(); } }
     /** Is this prompt a call? Then it gets its answer from here. */
     boolean asks(String m, String args) {
         if (!m.startsWith(word)) return false;

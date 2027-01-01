@@ -614,7 +614,19 @@ pub fn register(n: &mut Nats) {
     n.n("getFinalizerTimeoutMs", |_, _| Ok(10_000));
     n.n("newUnpaddedArray", |vm, a| { let c = vm.class_from_mirror(a.r(1)); let c = vm.array_of(c); Ok(vm.new_array(c, a.u(2))? as u64) });
     n.n("newNonMovableArray", |vm, a| { let c = vm.class_from_mirror(a.r(1)); let c = vm.array_of(c); vm.make_room(c, a.u(2))?; Ok(vm.heap.new_pinned(c, a.u(2)) as u64) });
-    n.n("addressOf", |vm, a| Ok(vm.heap.ptr(a.r(1)) as u64 + 8));
+    n.n("addressOf", |vm, a| {
+        let r = a.r(1);
+        let p = vm.heap.ptr(r) as u64 + 8;
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        if r != 0 && vm.heap.fixed(r) {
+            let l = vm.heap.layouts[vm.heap.class_of(r) as usize];
+            if l.kind == crate::heap::K_PRIM {
+                let len = (vm.heap.len(r) as u64) << l.shift;
+                vm.heap.buffers.borrow_mut().insert(p, (r, p + len));
+            }
+        }
+        Ok(p)
+    });
     n.n("runHeapTasks", |_, _| Err(Trap::Block(Wait::Never)));
     n.n("requestConcurrentGC", |vm, _| { vm.heap.gc_request = true; Ok(0) });
     n.n("concurrentGC", |vm, _| { vm.heap.gc_request = true; Ok(0) });

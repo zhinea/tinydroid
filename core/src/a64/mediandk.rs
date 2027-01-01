@@ -31,6 +31,15 @@ pub fn key(name: &str) -> Option<u64> {
         "PUSH_BLANK_BUFFERS_ON_STOP" => "push-blank-buffers-on-shutdown".into(), "TEMPORAL_LAYERING" => "ts-schema".into(), "GRID_COLUMNS" => "grid-cols".into(),
         k => k.to_ascii_lowercase().replace('_', "-"),
     };
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    {
+        let p = g_alloc(k.len() as u64 + 1, 16);
+        if p != 0 {
+            sl(p, k.len() as u64).copy_from_slice(k.as_bytes());
+            sl(p + k.len() as u64, 1)[0] = 0;
+            return Some(p);
+        }
+    }
     Some(std::ffi::CString::new(k).unwrap().into_raw() as usize as u64)
 }
 fn call(vm: &mut Vm, c: &mut Ctx, op: u32) -> NRes {

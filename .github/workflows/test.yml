@@ -70,3 +70,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup target add wasm32-unknown-unknown
       - run: cargo build --release -p tinydroid-web --target wasm32-unknown-unknown
+
+  macos:
+    if: ${{ !github.event.repository.private }}
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: cargo check --locked -p tinydroid --all-targets --all-features
+      - run: cargo test --locked --profile quick -p tinydroid-core --lib
+      - run: cargo test --locked --profile quick -p tinydroid --bin tinydroid
+      - run: cargo test --locked --no-default-features -p tinydroid --bin tinydroid
+      - run: xcrun clang -std=c11 -O2 -Wall -Wextra -Werror tests/mac-audio/queue.c -framework AudioToolbox -o target/mac-queue && target/mac-queue
+      - run: bash -n tools/dist-mac.sh
+      - run: cargo build --locked --release --no-default-features -p tinydroid
+      - name: hardened runtime signing preserves MAP_JIT entitlement
+        run: |
+          cp target/release/tinydroid target/tinydroid-signed
+          codesign --force --options runtime --entitlements tools/mac/entitlements.plist --sign - target/tinydroid-signed
+          codesign --verify --strict target/tinydroid-signed
+          codesign -dvv target/tinydroid-signed 2>&1 | grep -q 'flags=.*runtime'
+          codesign -d --entitlements - --xml target/tinydroid-signed | tr -d '\n\t ' | grep -q '<key>com.apple.security.cs.allow-jit</key><true/>'

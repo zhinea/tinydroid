@@ -2,6 +2,17 @@
 //! `zig rc /:auto-includes none /:output-format coff /:target x64 tinydroid.rc tinydroid.o`.
 //! And with TINYDROID_OWN=<file.zip> those parts of the image that belong to this very version: see `own.rs`.
 fn main() {
+    #[cfg(target_os = "macos")]
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rerun-if-changed=src/mac/window.m");
+        cc::Build::new().file("src/mac/window.m").flag("-fobjc-arc").compile("window");
+        println!("cargo:rerun-if-changed=src/mac/sound.c");
+        cc::Build::new().file("src/mac/sound.c").flag("-std=c11").compile("sound");
+        println!("cargo:rustc-link-lib=framework=AudioToolbox");
+        println!("cargo:rustc-link-lib=framework=AppKit");
+        println!("cargo:rustc-link-lib=framework=AuthenticationServices");
+        println!("cargo:rustc-link-lib=framework=QuartzCore");
+    }
     println!("cargo:rerun-if-changed=win/tinydroid.o");
     if std::env::var("CARGO_CFG_WINDOWS").is_ok() {
         let win = format!("{}/win", std::env::var("CARGO_MANIFEST_DIR").unwrap());

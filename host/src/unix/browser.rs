@@ -26,12 +26,13 @@ pub struct Proc { child: Child, r: RawFd, w: RawFd }
 impl Proc {
     pub fn start(exe: &str, args: &[String]) -> Result<Proc, String> {
         use std::os::unix::process::CommandExt;
-        let (mut a, mut b) = ([0; 2], [0; 2]);
-        unsafe { if libc::pipe2(a.as_mut_ptr(), libc::O_CLOEXEC) != 0 || libc::pipe2(b.as_mut_ptr(), libc::O_CLOEXEC) != 0 { return Err(std::io::Error::last_os_error().to_string()); } }
+        use std::os::fd::{AsRawFd, IntoRawFd};
+        let (input, writer) = std::io::pipe().map_err(|e| e.to_string())?;
+        let (reader, output) = std::io::pipe().map_err(|e| e.to_string())?;
         let mut c = Command::new(exe);
         c.args(args).stdin(Stdio::null()).stdout(Stdio::null());
         if std::env::var("TINYDROID_WEB_LOG").is_err() { c.stderr(Stdio::null()); }
-        let (r, w, me) = (a[0], b[1], unsafe { libc::getpid() });
+        let (r, w, me) = (input.as_raw_fd(), output.as_raw_fd(), unsafe { libc::getpid() });
         unsafe {
             c.pre_exec(move || {
                 // out of the way first: they may be 3 and 4 the other way round
@@ -45,18 +46,29 @@ impl Proc {
                 Ok(())
             });
         }
-        let child = c.spawn();
-        unsafe { libc::close(a[0]); libc::close(b[1]); }
-        let child = match child { Ok(c) => c, Err(e) => { unsafe { libc::close(a[1]); libc::close(b[0]); } return Err(format!("{exe}: {e}")); } };
-        unsafe {
-            for f in [a[1], b[0]] { libc::fcntl(f, libc::F_SETFL, libc::O_NONBLOCK); }
-            // a picture comes in one go
-            #[cfg(target_os = "linux")]
-            libc::fcntl(b[0], libc::F_SETPIPE_SZ, 1 << 20);
+        let mut child = c.spawn().map_err(|e| format!("{exe}: {e}"))?;
+        let (r, w) = (reader.as_raw_fd(), writer.as_raw_fd());
+        for f in [r, w] {
+            if unsafe { libc::fcntl(f, libc::F_SETFL, libc::O_NONBLOCK) } < 0 {
+                let e = std::io::Error::last_os_error();
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(e.to_string());
+            }
         }
-        super::sock::watch(a[1]);
-        super::sock::watch(b[0]);
-        Ok(Proc { child, r: b[0], w: a[1] })
+        #[cfg(target_os = "linux")]
+        {
+            unsafe { libc::fcntl(r, libc::F_SETPIPE_SZ, 1 << 20); }
+            super::sock::watch(w);
+            super::sock::watch(r);
+        }
+        #[cfg(target_os = "macos")]
+        if !super::sock::pipe(w, true) || !super::sock::pipe(r, false) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("cannot watch the browser pipes".into());
+        }
+        Ok(Proc { child, r: reader.into_raw_fd(), w: writer.into_raw_fd() })
     }
     pub fn id(&self) -> u32 { self.child.id() }
     /// As many bytes as go out now
@@ -83,6 +95,7 @@ impl Proc {
 }
 impl Drop for Proc { fn drop(&mut self) { self.hang_up(); } }
 /// Memory of this process and its children that nobody else uses, in KiB
+#[cfg(target_os = "linux")]
 pub fn kb(pid: u32) -> u64 {
     let mut all: Vec<(u32, u32)> = vec![];
     for e in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
@@ -100,4 +113,27 @@ pub fn kb(pid: u32) -> u64 {
         let (r, s) = (v.next()?, v.next()?);
         Some((r - s.min(r)) * 4)
     }).sum()
+}
+
+#[cfg(target_os = "macos")]
+pub fn kb(pid: u32) -> u64 {
+    let mut tree = vec![pid as i32];
+    let mut total = 0;
+    let mut at = 0;
+    while at < tree.len() {
+        let pid = tree[at];
+        at += 1;
+        let mut children = [0i32; 64];
+        unsafe {
+            let mut info = std::mem::zeroed::<libc::rusage_info_v2>();
+            if libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V2, (&raw mut info).cast()) == 0 {
+                total += info.ri_phys_footprint >> 10;
+            }
+            let n = libc::proc_listchildpids(pid, children.as_mut_ptr().cast(), std::mem::size_of_val(&children) as i32);
+            for &c in children.iter().take(n.max(0) as usize) {
+                if c > 0 && !tree.contains(&c) { tree.push(c); }
+            }
+        }
+    }
+    total
 }

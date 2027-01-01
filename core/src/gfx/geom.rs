@@ -82,8 +82,21 @@ pub const CLOSE: u8 = 5;
 /// How Skia keeps a path in Android 11 (SkPathRef): androidx.graphics.path, which all of Compose walks along paths with, reads it out of the memory behind Path.mNativePath.
 #[repr(C)]
 #[derive(Debug)]
-struct Ref { count: i32, bounds: [f32; 4], points: u64, room_p: i32, points_n: i32, verbs: u64, room_v: i32, verbs_n: i32, weights: u64, room_w: i32, weights_n: i32, rest: [u64; 4] }
+struct Ref { count: i32, bounds: [f32; 4], pad: u32, points: u64, room_p: i32, points_n: i32, verbs: u64, room_v: i32, verbs_n: i32, weights: u64, room_w: i32, weights_n: i32, rest: [u64; 4],
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    snapshot: Option<Snapshot>,
+}
+// The path can grow while a native iterator still has the old points. Never grant
+// access to a Vec allocation that the next lineTo may have given back.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[derive(Debug)]
+struct Snapshot {
+    guard: crate::a64::pages::Published<4>,
+    points: Box<[(f32, f32)]>,
+    verbs: Box<[u8]>,
+}
 /// Belongs to one path only and is made when native code asks for it
+#[repr(transparent)]
 #[derive(Default, Debug)]
 struct Face(Option<Box<Ref>>);
 impl Clone for Face { fn clone(&self) -> Face { Face(None) } }
@@ -95,7 +108,29 @@ impl Path {
     /// Native code is about to look: from now on it finds the points and what they are for, until the path changes.
     pub fn show(&mut self) {
         let b = if self.p.is_empty() { Rect::new(0., 0., 0., 0.) } else { self.bounds() };
-        self.face.0 = Some(Box::new(Ref { count: 1, bounds: [b.l, b.t, b.r, b.b], points: self.p.as_ptr() as usize as u64, room_p: self.p.len() as i32, points_n: self.p.len() as i32, verbs: self.v.as_ptr() as usize as u64, room_v: self.v.len() as i32, verbs_n: self.v.len() as i32, weights: 0, room_w: 0, weights_n: 0, rest: [0; 4] }));
+        self.face.0 = Some(Box::new(Ref { count: 1, bounds: [b.l, b.t, b.r, b.b], pad: 0, points: self.p.as_ptr() as usize as u64, room_p: self.p.len() as i32, points_n: self.p.len() as i32, verbs: self.v.as_ptr() as usize as u64, room_v: self.v.len() as i32, verbs_n: self.v.len() as i32, weights: 0, room_w: 0, weights_n: 0, rest: [0; 4],
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            snapshot: None,
+        }));
+    }
+    /// # Safety
+    /// This is a boxed Java peer. Its address must stay fixed until its face is replaced or dropped.
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    pub(crate) unsafe fn publish(&mut self, pages: &std::rc::Rc<crate::a64::pages::Pages>) {
+        // Two iterators over the same path must be able to finish independently.
+        if let Some(s) = self.face.0.as_ref().and_then(|r| r.snapshot.as_ref()) {
+            if s.guard.belongs_to(pages) && *s.verbs == self.v[..] && *s.points == self.p[..] { return; }
+        }
+        self.show();
+        let handle = std::ptr::from_ref(self) as u64;
+        let r = self.face.0.as_deref_mut().unwrap();
+        let points = self.p.clone().into_boxed_slice();
+        let verbs = self.v.clone().into_boxed_slice();
+        r.points = points.as_ptr() as u64;
+        r.verbs = verbs.as_ptr() as u64;
+        let ranges = [(handle, 8), (std::ptr::from_ref(r) as u64, std::mem::offset_of!(Ref, snapshot)),
+            (r.points, std::mem::size_of_val(&*points)), (r.verbs, verbs.len())];
+        r.snapshot = Some(Snapshot { guard: unsafe { pages.publish(ranges) }, points, verbs });
     }
     pub fn is_empty(&self) -> bool { self.v.is_empty() }
     pub fn last(&self) -> (f32, f32) { self.p.last().copied().unwrap_or((0., 0.)) }

@@ -86,6 +86,8 @@ fn turn(vm: &mut Vm, c: &mut Ctx) -> NRes {
     if p.a {
         // what the callback has written, and whether it wants to go on
         if std::mem::take(&mut p.busy) {
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            if let Some(m) = super::pages::Pages::current() { m.unexpose(p.buf.as_ptr() as u64); }
             if let Some(v) = &p.voice { v.feed(vm, &p.buf); }
             if c.cpu.x[0] as i32 != 0 { p.on = false; p.state = 10; if let Some(v) = &p.voice { v.run(vm, false); } }
         }
@@ -97,8 +99,11 @@ fn turn(vm: &mut Vm, c: &mut Ctx) -> NRes {
         if ahead > want { return sleep(vm, now + (ahead - want) * 1_000_000_000 / p.rate as u64 + 100_000); }
         p.busy = true;
         p.buf.resize((p.burst * p.frame) as usize, 0);
+        let bptr = p.buf.as_mut_ptr() as usize as u64;
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        if let Some(m) = super::pages::Pages::current() { m.expose(bptr, p.buf.len(), true); }
         c.cpu.x[1] = p.user;
-        c.cpu.x[2] = p.buf.as_mut_ptr() as usize as u64;
+        c.cpu.x[2] = bptr;
         c.cpu.x[3] = p.burst as u64;
         c.cpu.x[30] = p.call;
         c.tail = stub(vm, "<sound turn>");

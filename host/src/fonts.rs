@@ -3,8 +3,16 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-/// For each script what may be there, the best first: Windows, then Linux. `name.ttc:2` is the third font of a collection.
+/// For each script what may be there, the best first on each host. `name.ttc:2` is the third font of a collection.
 const FONTS: &[(&str, &[&str])] = &[
+    #[cfg(target_os = "macos")]
+    ("han", &["PingFang.ttc:3", "STHeiti Light.ttc:1"]),
+    #[cfg(target_os = "macos")]
+    ("hant", &["PingFang.ttc:2", "STHeiti Light.ttc"]),
+    #[cfg(target_os = "macos")]
+    ("kana", &["ヒラギノ角ゴシック W3.ttc", "ヒラギノ角ゴシック W3.ttc"]),
+    #[cfg(target_os = "macos")]
+    ("hangul", &["AppleSDGothicNeo.ttc"]),
     ("han", &["msyh.ttc", "msyh.ttf", "simsun.ttc", "msjh.ttc", "NotoSansCJK-Regular.ttc:2", "NotoSansCJKsc-Regular.otf", "NotoSansSC-Regular.otf", "NotoSansSC-Regular.ttf", "SourceHanSansSC-Regular.otf", "wqy-microhei.ttc", "wqy-zenhei.ttc", "DroidSansFallbackFull.ttf", "DroidSansFallback.ttf", "YuGothR.ttc", "msgothic.ttc", "ipag.ttf", "fonts-japanese-gothic.ttf"]),
     ("hant", &["msjh.ttc", "msjh.ttf", "mingliu.ttc", "NotoSansCJK-Regular.ttc:3", "NotoSansCJKtc-Regular.otf", "NotoSansTC-Regular.otf", "NotoSansTC-Regular.ttf", "SourceHanSansTC-Regular.otf"]),
     ("rare", &["simsunb.ttf", "mingliub.ttc", "SimsunExtG.ttf", "BabelStoneHan.ttf", "HanaMinB.ttf"]),
@@ -42,7 +50,19 @@ fn folders() -> Vec<PathBuf> {
     let e = |k: &str| std::env::var_os(k).map(PathBuf::from);
     #[cfg(windows)]
     let v = vec![e("WINDIR").or_else(|| e("SystemRoot")).unwrap_or_else(|| "C:\\Windows".into()).join("Fonts"), e("LOCALAPPDATA").unwrap_or_default().join("Microsoft\\Windows\\Fonts")];
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let v = {
+        let mut v = vec![e("HOME").unwrap_or_default().join("Library/Fonts"), "/Library/Fonts".into(), "/System/Library/Fonts".into()];
+        if let Ok(rd) = std::fs::read_dir("/System/Library/AssetsV2") {
+            for entry in rd.flatten() {
+                if entry.file_name().to_str().is_some_and(|n| n.starts_with("com_apple_MobileAsset_Font")) {
+                    v.push(entry.path());
+                }
+            }
+        }
+        v
+    };
+    #[cfg(target_os = "linux")]
     let v = {
         let home = e("HOME").unwrap_or_default();
         vec![home.join(".local/share/fonts"), home.join(".fonts"), "/usr/local/share/fonts".into(), "/usr/share/fonts".into(), "/usr/share/texmf/fonts/opentype/public".into(), "/run/host/fonts".into()]

@@ -150,11 +150,18 @@ pub fn free_native(vm: &mut Vm, f: u64, p: u64) -> NRes {
     Ok(0)
 }
 pub fn nalloc(vm: &mut Vm, n: usize) -> u64 {
-    let v = vec![0u64; (n + 7) / 8 + 1].into_boxed_slice();
+    let words = (n + 7) / 8 + 1;
+    let v = vec![0u64; words].into_boxed_slice();
     let p = Box::into_raw(v) as *mut u64 as u64;
-    vm.ext.nmem.insert(p, (n + 7) / 8 + 1);
+    vm.ext.nmem.insert(p, words);
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    a64::pages::expose_range(&vm.heap.externs, p, words * 8, true);
     p
 }
 pub fn nfree(vm: &mut Vm, p: u64) {
-    if let Some(n) = vm.ext.nmem.remove(&p) { unsafe { drop(Box::from_raw(std::slice::from_raw_parts_mut(p as usize as *mut u64, n))) } }
+    if let Some(n) = vm.ext.nmem.remove(&p) {
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        a64::pages::unexpose_range(&vm.heap.externs, p);
+        unsafe { drop(Box::from_raw(std::slice::from_raw_parts_mut(p as usize as *mut u64, n))) }
+    }
 }

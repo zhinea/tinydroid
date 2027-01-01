@@ -5,7 +5,7 @@
 //!
 //! Known: libavcodec 57 (FFmpeg 3.1 to 3.4) as it is published, and a version of it that players
 //! bring along, whose AVCodecContext has 16 more bytes near the start.
-use super::hle::{self, g_alloc, Table};
+use super::hle::{self, Table};
 use super::proc::*;
 use crate::h264::{Decoder, Shot};
 use crate::vm::*;
@@ -76,14 +76,19 @@ fn open(vm: &mut Vm, c: &mut Ctx) -> NRes {
         }
     }
     if found != 0 {
-        let glue = g_alloc(GLUE.len() as u64 * 4, 16);
+        let size = GLUE.len() as u64 * 4;
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        let glue = mmap(vm, 0, size, 5, 0x22, -1, 0).unwrap_or(0);
+        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+        let glue = hle::g_alloc(size, 16);
+        if glue == 0 { patch(vm, at, &[l.first]); return Err(Trap::Yield); }
         for (i, w) in GLUE.iter().enumerate() { w32(glue + i as u64 * 4, *w); }
         let stubs = vm.proc().stubs;
         let f = |n: &str| stubs + hle::id(n).unwrap() as u64 * 8;
         for (i, a) in [f("<ffmpeg take>"), f("<ffmpeg args>"), l.create, f("<ffmpeg give>")].iter().enumerate() { w64(glue + 0x78 + i as u64 * 8, *a); }
         let (init, close, flush) = (f("<ffmpeg init>"), f("<ffmpeg close>"), f("<ffmpeg flush>"));
-        let pg = found & !4095;
-        vm.ext.files.fs.mprotect(pg, (found + 232 - pg + 4095 & !4095) as usize, 3);
+        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+        { let pg = found & !4095; vm.ext.files.fs.mprotect(pg, (found + 232 - pg + 4095 & !4095) as usize, 3); }
         w32(found + C_CAPS, r32(found + C_CAPS) & !THREADS);
         w64(found + C_INIT, init);
         w64(found + C_DECODE, glue);

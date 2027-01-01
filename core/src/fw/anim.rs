@@ -14,8 +14,40 @@ use std::rc::Rc;
 /// Reference counted native object behind a VirtualRefBasePtr.
 struct Vrb { magic: u32, n: u32, o: Box<dyn std::any::Any> }
 const VRB: u32 = 0x5662_4250;
-pub fn vh<T: 'static>(v: T) -> u64 { crate::handle(Vrb { magic: VRB, n: 0, o: Box::new(v) }) }
-pub fn vr<T: 'static>(h: i64) -> Option<&'static mut T> { if h == 0 { return None; } unsafe { &mut *(h as usize as *mut Vrb) }.o.downcast_mut() }
+// These handles point to host objects, outside the guest page table. On Apple Silicon
+// all framework calls run on the interpreter thread.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+thread_local! { static LIVE: RefCell<std::collections::BTreeSet<u64>> = const { RefCell::new(std::collections::BTreeSet::new()) }; }
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+impl Drop for Vrb { fn drop(&mut self) { let _ = LIVE.try_with(|l| l.borrow_mut().remove(&(self as *mut Vrb as u64))); } }
+pub fn vh<T: 'static>(v: T) -> u64 {
+    let h = crate::handle(Vrb { magic: VRB, n: 0, o: Box::new(v) });
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    LIVE.with(|l| l.borrow_mut().insert(h));
+    h
+}
+fn known(_vm: &mut Vm, h: u64) -> bool {
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    { LIVE.with(|l| l.borrow().contains(&h)) }
+    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+    { _vm.ext.files.fs.mapped(h, 32) }
+}
+pub fn vr<T: 'static>(h: i64) -> Option<&'static mut T> {
+    if h == 0 { return None; }
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if !LIVE.with(|l| l.borrow().contains(&(h as u64))) { return None; }
+    unsafe { &mut *(h as usize as *mut Vrb) }.o.downcast_mut()
+}
+
+#[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
+#[test]
+fn framework_handles_expire_with_their_objects() {
+    let h = vh(42u32);
+    assert_eq!(vr::<u32>(h as i64).copied(), Some(42));
+    assert!(vr::<u32>(h as i64 + 1).is_none());
+    unsafe { drop(Box::from_raw(h as *mut Vrb)); }
+    assert!(vr::<u32>(h as i64).is_none());
+}
 
 pub enum Interp { Linear, AccelDecel, Accel(f32), Anticipate(f32), AnticipateOvershoot(f32), Bounce, Cycle(f32), Decel(f32), Overshoot(f32), Path(Vec<f32>, Vec<f32>), Lut(Vec<f32>) }
 impl Interp {
@@ -247,8 +279,8 @@ pub fn tick(vm: &mut Vm, now: u64) -> bool {
 
 pub fn register(n: &mut Nats) {
     n.class("Lcom/android/internal/util/VirtualRefBasePtr;");
-    n.n("nIncStrong", |vm, a| { if a.j(0) != 0 { unsafe { if !vm.ext.files.fs.mapped(a.j(0) as u64, 32) || (*(a.j(0) as usize as *const Vrb)).magic != VRB { let s = vm.stack(); vm.log(6, "fw", &format!("nIncStrong of something else, {:x}{s}", a.j(0))); return Ok(0); } (*(a.j(0) as usize as *mut Vrb)).n += 1; } } Ok(0) });
-    n.n("nDecStrong", |vm, a| { if a.j(0) != 0 { let p = a.j(0) as usize as *mut Vrb; unsafe { if !vm.ext.files.fs.mapped(a.j(0) as u64, 32) || (*p).magic != VRB { return Ok(0); } if (*p).n <= 1 { drop(Box::from_raw(p)); } else { (*p).n -= 1; } } } Ok(0) });
+    n.n("nIncStrong", |vm, a| { if a.j(0) != 0 { unsafe { if !known(vm, a.j(0) as u64) || (*(a.j(0) as usize as *const Vrb)).magic != VRB { let s = vm.stack(); vm.log(6, "fw", &format!("nIncStrong of something else, {:x}{s}", a.j(0))); return Ok(0); } (*(a.j(0) as usize as *mut Vrb)).n += 1; } } Ok(0) });
+    n.n("nDecStrong", |vm, a| { if a.j(0) != 0 { let p = a.j(0) as usize as *mut Vrb; unsafe { if !known(vm, a.j(0) as u64) || (*p).magic != VRB { return Ok(0); } if (*p).n <= 1 { drop(Box::from_raw(p)); } else { (*p).n -= 1; } } } Ok(0) });
 
     n.class("Landroid/graphics/animation/NativeInterpolatorFactory;");
     n.n("createLinearInterpolator", |_, _| Ok(crate::handle(Interp::Linear)));

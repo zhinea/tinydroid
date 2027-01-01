@@ -142,6 +142,7 @@ dependencies = [
 name = "tinydroid"
 version = "0.11.5"
 dependencies = [
+ "cc",
  "dlmalloc",
  "libc",
  "tinydroid-core",

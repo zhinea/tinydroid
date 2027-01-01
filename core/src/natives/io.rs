@@ -164,7 +164,14 @@ fn copied(vm: &mut Vm, name: &str, fd: i32, off: u64, len: usize, write: bool, a
     let c = match crate::fw::proxy::real(vm, fd, off, len as u64) { Ok(Some(c)) => c, Ok(None) => return Ok(None), Err(Ok(t)) => return Err(t), Err(Err(e)) => return errno(vm, name, e) };
     let r = match vm.ext.files.get(c).map(|f| if let FKind::File(h) = f.borrow().kind { h } else { 0 }) { Ok(h) => { let _ = vm.ext.files.fs.truncate(h, len as u64); vm.ext.files.fs.map(h, 0, len, write, false) } Err(e) => Err(e) };
     let _ = vm.ext.files.close(c);
-    match r { Ok(p) => Ok(Some(p as u64)), Err(e) => errno(vm, name, e) }
+    match r {
+        Ok(p) => {
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            crate::a64::pages::expose_range(&vm.heap.externs, p as u64, len, write);
+            Ok(Some(p as u64))
+        }
+        Err(e) => errno(vm, name, e),
+    }
 }
 fn do_read(vm: &mut Vm, name: &str, fd: i32, p: *mut u8, n: i32, at: Option<u64>) -> NRes {
     let b = unsafe { std::slice::from_raw_parts_mut(p, n.max(0) as usize) };
@@ -384,11 +391,31 @@ pub fn register(n: &mut Nats) {
         let f = sys!(vm, "mmap", vm.ext.files.get(fd_int(vm, a.r(7))));
         let b = f.borrow();
         match &b.kind {
-            FKind::Bytes(d) => Ok(d.as_ptr() as u64 + a.j(8) as u64),
-            _ => { let h = sys!(vm, "mmap", b.place(&mut *vm.ext.files.fs, prot, fl & 1 != 0, len as u64)); let r = vm.ext.files.fs.map(h, a.j(8) as u64, len, prot & 2 != 0, fl & 1 != 0); Ok(sys!(vm, "mmap", r) as u64) }
+            FKind::Bytes(d) => {
+                let p = d.as_ptr() as u64 + a.j(8) as u64;
+                #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+                crate::a64::pages::expose_range(&vm.heap.externs, p, len, prot & 2 != 0);
+                Ok(p)
+            }
+            _ => {
+                let h = sys!(vm, "mmap", b.place(&mut *vm.ext.files.fs, prot, fl & 1 != 0, len as u64));
+                let r = vm.ext.files.fs.map(h, a.j(8) as u64, len, prot & 2 != 0, fl & 1 != 0);
+                let p = sys!(vm, "mmap", r) as u64;
+                #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+                crate::a64::pages::expose_range(&vm.heap.externs, p, len, prot & 2 != 0);
+                Ok(p)
+            }
         }
     });
-    n.n("munmap", |vm, a| { let p = a.j(1) as u64; if vm.ext.nmem.contains_key(&p) { crate::nfree(vm, p); } else { vm.ext.files.fs.unmap(p as usize as *mut u8, a.j(3) as usize); } Ok(0) });
+    n.n("munmap", |vm, a| {
+        let p = a.j(1) as u64;
+        if vm.ext.nmem.contains_key(&p) { crate::nfree(vm, p); } else {
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            crate::a64::pages::unexpose_range(&vm.heap.externs, p);
+            vm.ext.files.fs.unmap(p as usize as *mut u8, a.j(3) as usize);
+        }
+        Ok(0)
+    });
     n.n("getpid", |vm, _| Ok(vm.pid() as u64));
     n.n("kill", |vm, a| if crate::fw::os::kill(vm, a.i(1), a.i(2))? { Ok(0) } else { errno(vm, "kill", 3) });
     n.n("getppid", |_, _| Ok(1));
@@ -1032,17 +1059,30 @@ pub fn register_nio(n: &mut Nats) {
         let (off, len) = (a.j(2) as u64, a.j(4) as usize);
         if let FKind::Made(_) = b.kind { drop(b); return Ok(copied(vm, "", fd, off, len, a.i(1) != 0, a.i(1) == 1)?.unwrap_or(0)); }
         match &b.kind {
-            FKind::Bytes(d) => Ok(d.as_ptr() as u64 + off),
+            FKind::Bytes(d) => {
+                let p = d.as_ptr() as u64 + off;
+                #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+                crate::a64::pages::expose_range(&vm.heap.externs, p, len, false);
+                Ok(p)
+            }
             _ => {
                 let h = sys!(vm, "", b.place(&mut *vm.ext.files.fs, if a.i(1) == 0 { 1 } else { 3 }, a.i(1) != 2, len as u64));
                 // (memory of the device does not get longer, and that is no error)
                 if a.i(1) == 1 && vm.ext.files.length(fd).is_ok_and(|n| n < off + len as u64) { let _ = vm.ext.files.truncate(fd, off + len as u64); }
                 let r = vm.ext.files.fs.map(h, off, len, a.i(1) != 0, a.i(1) == 1);
-                Ok(sys!(vm, "", r) as u64)
+                let p = sys!(vm, "", r) as u64;
+                #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+                crate::a64::pages::expose_range(&vm.heap.externs, p, len, a.i(1) != 0);
+                Ok(p)
             }
         }
     });
-    n.n("unmap0", |vm, a| { vm.ext.files.fs.unmap(a.j(0) as usize as *mut u8, a.j(2) as usize); Ok(0) });
+    n.n("unmap0", |vm, a| {
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        crate::a64::pages::unexpose_range(&vm.heap.externs, a.j(0) as u64);
+        vm.ext.files.fs.unmap(a.j(0) as usize as *mut u8, a.j(2) as usize);
+        Ok(0)
+    });
     n.n("position0", |vm, a| { let fd = fd_int(vm, a.r(1)); let r = if a.j(2) < 0 { vm.ext.files.seek(fd, 0, 1) } else { vm.ext.files.seek(fd, a.j(2), 0) }; Ok(sys!(vm, "", r)) });
     n.n("transferTo0", |_, _| Ok(-4i64 as u64)); // unsupported: Java copies through a buffer
     n.class("Lsun/nio/ch/FileDispatcherImpl;");

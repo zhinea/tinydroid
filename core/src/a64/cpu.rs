@@ -54,6 +54,9 @@ pub struct Cpu {
     /// its stack when it was entered, and where it left from
     pub land: u64,
     pub site: u64,
+    /// The same reservation is kept alive across a signal or a thread switch.
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    pub memory: Option<std::rc::Rc<super::pages::Pages>>,
 }
 pub type H = fn(&mut Cpu, u32);
 /// A function of ours that needs nothing but the registers and memory: the result for x0, or None if it has to be done the long way (`Stop::Hle`).
@@ -65,7 +68,7 @@ pub fn leaf(n: u16) -> Option<Leaf> { unsafe { let l = LEAVES; l.get(n as usize)
 pub static mut CLOCK: Option<&'static dyn Fn() -> u64> = None;
 /// The same since 1970
 pub static mut WALL: Option<&'static dyn Fn() -> u64> = None;
-impl Default for Cpu { fn default() -> Cpu { Cpu { x: [0; 32], sp: 0, pc: 0, v: [[0; 2]; 32], n: false, z: false, c: false, vf: false, tpidr: 0, fpcr: 0, fpsr: 0, excl: 0, seen: [0; 2], fence: 0, stop: None, now: 0, fetch: false, jf: 0, left: 0, tab: 0, mask: 0, base: 0, near: 0, mx: 0, mx0: 0, busy: 0, counts: 0, cmask: 0, careful: false, blocks: 0, halt: false, land: 0, site: 0 } } }
+impl Default for Cpu { fn default() -> Cpu { Cpu { x: [0; 32], sp: 0, pc: 0, v: [[0; 2]; 32], n: false, z: false, c: false, vf: false, tpidr: 0, fpcr: 0, fpsr: 0, excl: 0, seen: [0; 2], fence: 0, stop: None, now: 0, fetch: false, jf: 0, left: 0, tab: 0, mask: 0, base: 0, near: 0, mx: 0, mx0: 0, busy: 0, counts: 0, cmask: 0, careful: false, blocks: 0, halt: false, land: 0, site: 0, #[cfg(all(target_os = "macos", target_arch = "aarch64"))] memory: None } } }
 
 #[inline(always)] pub fn bits(i: u32, hi: u32, lo: u32) -> u32 { i >> lo & ((1u32 << (hi - lo + 1)) - 1) }
 #[inline(always)] pub fn rd(i: u32) -> usize { (i & 31) as usize }
@@ -81,7 +84,22 @@ const LOW: u64 = 0x1000;
 #[cfg(target_arch = "wasm32")]
 #[inline(always)] fn top() -> u64 { (core::arch::wasm32::memory_size(0) as u64 * 65536) - 16 }
 impl Cpu {
-    #[inline(always)] pub fn w(&mut self, r: usize, v: u64) { self.x[r] = v; self.x[31] = 0; }
+    #[inline(always)]
+    pub(super) fn checked(&self) -> bool {
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        { self.memory.is_some() }
+        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+        { false }
+    }
+    #[inline(always)]
+    pub(super) fn denied(&mut self, _a: u64, _n: usize, _rights: u8) -> bool {
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        if let Some(m) = &self.memory {
+            if let Err(p) = m.check(_a, _n, _rights) { self.stop = Some(Stop::Fault(p)); return true; }
+        }
+        false
+    }
+    #[inline(always)] pub fn w(&mut self, r: usize, v: u64) { if self.checked() && self.stop.is_some() { return; } self.x[r] = v; self.x[31] = 0; }
     #[inline(always)] pub fn wsz(&mut self, r: usize, v: u64, sf: bool) { self.w(r, if sf { v } else { v as u32 as u64 }); }
     #[inline(always)] pub fn rsp(&self, r: usize) -> u64 { if r == 31 { self.sp } else { self.x[r] } }
     #[inline(always)] pub fn wsp(&mut self, r: usize, v: u64) { if r == 31 { self.sp = v } else { self.x[r] = v } }
@@ -97,9 +115,9 @@ impl Cpu {
     #[cfg(target_arch = "x86_64")]
     #[inline(always)] pub fn st<T: Copy>(&mut self, a: u64, v: T) { let mut a = a; if a.wrapping_sub(LOW) >= top() - LOW { a = self.far(a); if a == 0 { return; } } unsafe { (a as usize as *mut T).write_volatile(v) } std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst); }
     #[cfg(not(target_arch = "x86_64"))]
-    #[inline(always)] pub fn ld<T: Copy + Default>(&mut self, a: u64) -> T { if self.bad(a) { return T::default(); } unsafe { (a as usize as *const T).read_unaligned() } }
+    #[inline(always)] pub fn ld<T: Copy + Default>(&mut self, a: u64) -> T { if self.bad(a) || self.denied(a, size_of::<T>(), 1) { return T::default(); } unsafe { (a as usize as *const T).read_unaligned() } }
     #[cfg(not(target_arch = "x86_64"))]
-    #[inline(always)] pub fn st<T: Copy>(&mut self, a: u64, v: T) { if self.bad(a) { return; } unsafe { (a as usize as *mut T).write_unaligned(v) } }
+    #[inline(always)] pub fn st<T: Copy>(&mut self, a: u64, v: T) { if self.bad(a) || self.denied(a, size_of::<T>(), 2) { return; } unsafe { (a as usize as *mut T).write_unaligned(v) } }
     pub fn cond(&self, c: u32) -> bool {
         let r = match c >> 1 { 0 => self.z, 1 => self.c, 2 => self.n, 3 => self.vf, 4 => self.c && !self.z, 5 => self.n == self.vf, 6 => self.n == self.vf && !self.z, _ => return true };
         r != (c & 1 != 0)
@@ -125,7 +143,7 @@ impl Cpu {
 
     /// Execute up to `n` instructions.
     pub fn run(&mut self, n: u32) -> (Stop, u32) {
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", all(target_os = "macos", target_arch = "aarch64")))]
         if super::jit::on() { return super::jit::run(self, n); }
         self.interpret(n)
     }
@@ -149,7 +167,7 @@ impl Cpu {
         };
         #[cfg(not(target_arch = "x86_64"))]
         let used = self.steps(n, how);
-        match self.stop.take() { None => (Stop::Budget, used), Some(s) => { if matches!(s, Stop::Undef(_) | Stop::Fault(_) | Stop::Brk(_)) { self.pc -= 4; } (s, used) } }
+        match self.stop.take() { None => (Stop::Budget, used), Some(s) => { if matches!(s, Stop::Undef(_) | Stop::Fault(_) | Stop::Brk(_)) { self.pc = self.pc.wrapping_sub(4); } (s, used) } }
     }
     /// Can there be an instruction? Whoever jumps to nowhere gets a fault for the address he jumped to.
     #[cfg(target_arch = "x86_64")]
@@ -170,6 +188,8 @@ impl Cpu {
             let pc = self.pc;
             #[cfg(target_arch = "x86_64")]
             if pc >> 12 != page || pc & 3 != 0 { if !self.page(pc) { break; } page = pc >> 12; }
+            if self.checked() && pc & 3 != 0 { self.stop = Some(Stop::Fault(pc)); self.pc = pc.wrapping_add(4); break; }
+            if self.denied(pc, 4, 4) { self.pc = pc.wrapping_add(4); break; }
             let i = unsafe { *(pc as usize as *const u32) };
             self.pc = pc + 4;
             t[(i >> 21) as usize](self, i);
@@ -290,6 +310,8 @@ fn br(c: &mut Cpu, i: u32) {
 fn clock(c: &mut Cpu) -> bool {
     let (k, p) = (c.x[0], c.x[1]);
     if p < 4096 || p & 7 != 0 || p >> 47 != 0 { return false; }
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if c.memory.as_ref().is_some_and(|m| m.check(p, 16, super::pages::WRITE).is_err()) { return false; }
     let ns = match (k, unsafe { (CLOCK, WALL) }) { (1 | 4 | 6 | 7, (Some(f), _)) => f(), (0 | 5, (_, Some(f))) => f(), _ => return false };
     c.st(p, [ns / 1_000_000_000, ns % 1_000_000_000]);
     if c.stop.is_none() { c.x[0] = 0; }
@@ -298,7 +320,7 @@ fn clock(c: &mut Cpu) -> bool {
 fn exc(c: &mut Cpu, i: u32) {
     let imm = (i >> 5) as u16;
     if i == 0xd400_0001 && c.x[8] == 113 && clock(c) { return; }
-    if i >> 21 & 7 == 2 && i & 31 == 0 { if let Some(f) = leaf(imm) { if let Some(v) = f(c) { c.x[0] = v; return; } } }
+    if !c.checked() && i >> 21 & 7 == 2 && i & 31 == 0 { if let Some(f) = leaf(imm) { if let Some(v) = f(c) { c.x[0] = v; return; } } }
     c.stop = Some(match (i >> 21 & 7, i & 31) { (0, 1) => Stop::Svc, (1, 0) => Stop::Brk(imm), (2, 0) => Stop::Hle(imm), _ => Stop::Undef(i) });
 }
 fn system(c: &mut Cpu, i: u32) {
@@ -315,7 +337,7 @@ fn system(c: &mut Cpu, i: u32) {
         // DC ZVA clears a 64 byte block; the other cache operations are moot
         // IC IVAU: somebody has written code
         if op1 == 3 && crn == 7 && crm == 5 && op2 == 1 { c.halt = true; super::jit::invalidate(c.x[t] & !63, 64); }
-        if op1 == 3 && crn == 7 && crm == 4 && op2 == 1 { let a = c.x[t] & !63; for k in 0..8 { c.st::<u64>(a + k * 8, 0); } }
+        if op1 == 3 && crn == 7 && crm == 4 && op2 == 1 { let a = c.x[t] & !63; if c.denied(a, 64, 2) { return; } for k in 0..8 { c.st::<u64>(a + k * 8, 0); } }
         return;
     }
     let reg = op1 << 11 | crn << 7 | crm << 3 | op2;
@@ -490,6 +512,8 @@ fn access(c: &mut Cpu, i: u32, a: u64, t: usize) {
 }
 #[inline(always)]
 pub fn access_v(c: &mut Cpu, i: u32, a: u64, t: usize) {
+    // A failed load must leave its destination alone.
+    if i >> 22 & 1 != 0 && c.denied(a, if i >> 23 & 1 != 0 { 16 } else { 1 << (i >> 30) }, 1) { return; }
     match (i >> 30, i >> 22 & 3) {
         (0, 0) => c.st(a, c.v[t][0] as u8), (1, 0) => c.st(a, c.v[t][0] as u16), (2, 0) => c.st(a, c.v[t][0] as u32), (3, 0) => c.st(a, c.v[t][0]), (0, 2) => c.st(a, c.v[t]),
         (0, 1) => c.v[t] = [c.ld::<u8>(a) as u64, 0], (1, 1) => c.v[t] = [c.ld::<u16>(a) as u64, 0], (2, 1) => c.v[t] = [c.ld::<u32>(a) as u64, 0], (3, 1) => c.v[t] = [c.ld::<u64>(a), 0], (0, 3) => c.v[t] = c.ld::<[u64; 2]>(a),
@@ -521,6 +545,7 @@ fn regoff(c: &mut Cpu, i: u32) {
             let off = sext(((i >> 22 & 1) << 9 | i >> 12 & 0x1ff) as u64, 10) << 3;
             let a = c.rsp(rn(i)).wrapping_add(off);
             let x = c.ld::<u64>(a);
+            if c.checked() && c.stop.is_some() { return; }
             if i >> 11 & 1 != 0 { c.wsp(rn(i), a); }
             c.w(rd(i), x);
         }
@@ -558,9 +583,17 @@ fn swap_two(a: u64, sz: u32, old: [u64; 2], new: [u64; 2]) -> [u64; 2] {
     let p = a as usize as *mut [u64; 2];
     unsafe { let v = p.read_volatile(); if v == old { p.write_volatile(new); } v }
 }
+// Atomic writes use the host pointer directly. Check both permissions and the alignment required by Rust.
+#[inline(always)]
+fn atomic_fault(c: &mut Cpu, a: u64, n: usize, rights: u8) -> bool {
+    if !c.checked() { return false; }
+    if a as usize & (n - 1) != 0 { c.stop = Some(Stop::Fault(a)); return true; }
+    c.denied(a, n, rights)
+}
 fn atomic(c: &mut Cpu, i: u32) {
     let sz = i >> 30;
     let a = c.rsp(rn(i));
+    if atomic_fault(c, a, 1 << sz, if i >> 12 & 15 == 12 { 1 } else { 3 }) { return; }
     let mut old = ldsz(c, a, sz);
     if c.stop.is_some() { return; }
     let a = c.home(a);
@@ -589,6 +622,7 @@ fn exclusive(c: &mut Cpu, i: u32) {
         // LDAR, STLR
         if !o1 { if l { let v = ldsz(c, a, sz); c.w(t, v); } else { stsz(c, a, sz, c.x[t]); std::sync::atomic::fence(std::sync::atomic::Ordering::SeqCst); } return; }
         // CAS
+        if atomic_fault(c, a, 1 << sz, 3) { return; }
         let mut old = ldsz(c, a, sz);
         if c.stop.is_some() { return; }
         let want = c.x[s] & part(sz);
@@ -601,6 +635,7 @@ fn exclusive(c: &mut Cpu, i: u32) {
         // pairs begin with an even register
         if sz < 2 && (s | t) & 1 != 0 { return c.undef(i); }
         if sz >= 2 && !l && c.excl != a { return c.w(s, 1); }
+        if atomic_fault(c, a, 2 << z, if sz >= 2 && l { 1 } else { 3 }) { return; }
         let v = [ldsz(c, a, z), ldsz(c, a + w, z)];
         if c.stop.is_some() { return; }
         let h = c.home(a);
@@ -617,6 +652,7 @@ fn exclusive(c: &mut Cpu, i: u32) {
     }
     if l { let v = ldsz(c, a, sz); if c.stop.is_none() { c.excl = a; c.seen[0] = v; c.w(t, v); } }
     else if c.excl == a {
+        if atomic_fault(c, a, 1 << sz, 3) { return; }
         let v = ldsz(c, a, sz);
         if c.stop.is_some() { return; }
         let ok = (alone() || v == c.seen[0] & part(sz)) && swap_if(c.home(a), sz, v, c.x[t]) == v;
@@ -628,6 +664,7 @@ fn ldapur(c: &mut Cpu, i: u32) { let a = c.rsp(rn(i)).wrapping_add(sext((i >> 12
 fn literal(c: &mut Cpu, i: u32) {
     let a = (c.pc - 4).wrapping_add(imm19(i));
     let t = rd(i);
+    if i >> 26 & 1 != 0 && c.denied(a, 4 << (i >> 30).min(2), 1) { return; }
     if i >> 26 & 1 != 0 { c.v[t] = match i >> 30 { 0 => [c.ld::<u32>(a) as u64, 0], 1 => [c.ld::<u64>(a), 0], _ => c.ld::<[u64; 2]>(a) }; return; }
     let v = match i >> 30 { 0 => c.ld::<u32>(a) as u64, 1 => c.ld::<u64>(a), 2 => c.ld::<i32>(a) as i64 as u64, _ => return };
     c.w(t, v);
@@ -641,6 +678,7 @@ fn pair(c: &mut Cpu, i: u32) {
     let mode = i >> 23 & 3;
     let a = if mode == 1 { base } else { base.wrapping_add(off) };
     let (t, t2) = (rd(i), (i >> 10 & 31) as usize);
+    if c.denied(a, 2 << sz, if i >> 22 & 1 != 0 { 1 } else { 2 }) { return; }
     if i >> 22 & 1 != 0 {
         let (x, y) = if sz == 3 { (c.ld::<u64>(a), c.ld::<u64>(a.wrapping_add(8))) } else if opc == 1 { (c.ld::<i32>(a) as i64 as u64, c.ld::<i32>(a.wrapping_add(4)) as i64 as u64) } else { (c.ld::<u32>(a) as u64, c.ld::<u32>(a.wrapping_add(4)) as u64) };
         if c.stop.is_some() { return; }
@@ -661,6 +699,7 @@ fn pair_v(c: &mut Cpu, i: u32) {
     let a = if mode == 1 { base } else { base.wrapping_add(off) };
     let b = a.wrapping_add(1 << sz);
     let (t, t2) = (rd(i), (i >> 10 & 31) as usize);
+    if c.denied(a, 2 << sz, if i >> 22 & 1 != 0 { 1 } else { 2 }) { return; }
     if i >> 22 & 1 != 0 { let f = |c: &mut Cpu, a| match sz { 2 => [c.ld::<u32>(a) as u64, 0], 3 => [c.ld::<u64>(a), 0], _ => c.ld::<[u64; 2]>(a) }; c.v[t] = f(c, a); c.v[t2] = f(c, b); }
     else { let f = |c: &mut Cpu, a, t: usize| match sz { 2 => c.st(a, c.v[t][0] as u32), 3 => c.st(a, c.v[t][0]), _ => c.st(a, c.v[t]) }; f(c, a, t); f(c, b, t2); }
     if mode & 1 != 0 && c.stop.is_none() { c.wsp(n, base.wrapping_add(off)); }

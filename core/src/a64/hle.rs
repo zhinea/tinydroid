@@ -132,7 +132,7 @@ pub fn lazy(vm: &mut Vm, path: &str) -> Option<Vec<u8>> {
 /// The program that all apps are started with. Here it only leads to the linker, but it is asked for by name
 pub const APP: &str = "/system/bin/app_process64";
 /// Prepare everything the linker is about to look for.
-pub fn install(vm: &mut Vm) {
+pub fn install(vm: &mut Vm) -> Result<(), String> {
     let r = reg();
     let n = r.fns.len();
     let h: *const dyn Host = &*vm.host;
@@ -148,12 +148,17 @@ pub fn install(vm: &mut Vm) {
         if plain { let mut v: Vec<Option<Leaf>> = vec![None; n]; for (n, f) in SHORT { v[id(n).unwrap() as usize] = Some(*f); } LEAVES = Box::leak(v.into_boxed_slice()); }
     }
     // one page of entry points, usable as function pointers
-    let p = mmap(vm, 0, (n as u64 * 8 + 8 + 4095) & !4095, 3, 0x22, -1, 0).unwrap();
+    let len = (n as u64 * 8 + 8 + 4095) & !4095;
+    let p = mmap(vm, 0, len, 3, 0x22, -1, 0).map_err(|e| format!("native stubs: {e}"))?;
     for i in 0..n { unsafe { let q = (p + i as u64 * 8) as usize as *mut u32; *q = hlt(i as u16); *q.add(1) = RET; } }
     let pr = vm.proc();
     // where handlers of signals return to: mov x8, #139; svc #0
     pr.sigret = p + n as u64 * 8;
     unsafe { let q = pr.sigret as usize as *mut u32; *q = 0xd280_1168; *q.add(1) = 0xd400_0001; }
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    super::child::protect(vm, p, len, 5).map_err(|e| format!("protect stubs: {e}"))?;
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    vm.ext.files.fs.pages().map_err(|e| format!("native heap: {e}"))?.bind();
     pr.stubs = p;
     pr.ret = p;
     pr.park = p;
@@ -167,7 +172,8 @@ pub fn install(vm: &mut Vm) {
         for (name, v, ty, _) in exports(d) {
             // a program hands out its memory itself: with that it can be its own child (child.rs)
             let own = !vm.ext.native.exe.is_empty();
-            let k = if ty == 2 || ty == 10 { LIBC.iter().position(|n| *n == name).filter(|i| !own || !MEMORY.contains(i)).and_then(|_| id(&name)) } else { None };
+            // Let bionic do byte and string operations through checked interpreter accesses.
+            let k = if ty == 2 || ty == 10 { LIBC.iter().position(|n| *n == name).filter(|i| (!cfg!(all(target_os = "macos", target_arch = "aarch64")) || *i >= MEMORY.start) && (!own || !MEMORY.contains(i))).and_then(|_| id(&name)) } else { None };
             if let Some(k) = k { patch.push((v, ty == 10, p + k as u64 * 8)); }
             if WANT.contains(&name.as_str()) { fns.push((name, v)); }
         }
@@ -177,6 +183,7 @@ pub fn install(vm: &mut Vm) {
         pr.want = fns;
     }
     vm.proc().libc_path = path.into();
+    Ok(())
 }
 /// Called when a segment of libc has been mapped at `va` from offset `off`.
 pub fn mapped(vm: &mut Vm, va: u64, off: u64, len: u64, exec: bool) {
@@ -296,6 +303,12 @@ fn count(n: i64) { let t = &TAKEN[super::trap::mine()].0; t.store(t.load(std::sy
 pub fn taken() -> u64 { TAKEN.iter().map(|t| t.0.load(std::sync::atomic::Ordering::Relaxed)).sum::<i64>().max(0) as u64 }
 pub fn g_alloc(n: u64, al: u64) -> u64 {
     if n >= HUGE || al > WIDE { return 0; }
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if let Some(m) = super::pages::Pages::current() {
+        let p = m.alloc(n, al);
+        if p != 0 { count(n as i64); #[cfg(feature = "trace")] holders::add(p, n); }
+        return p;
+    }
     if n >= ghost::BIG as u64 && al <= 4096 { let a = ghost::block(n as usize) as u64; if a != 0 { count(n as i64); #[cfg(feature = "trace")] holders::add(a, n); return a; } }
     if blocks::on() { let (a, k) = blocks::alloc(n as usize, al as usize, false); if a != 0 { count(k as i64); #[cfg(feature = "trace")] holders::add(a as u64, n); return a as u64; } }
     let al = al.max(16);
@@ -316,6 +329,12 @@ pub fn g_alloc(n: u64, al: u64) -> u64 {
 #[inline] fn clean(p: u64, n: u64) { if p != 0 { unsafe { std::ptr::write_bytes(p as usize as *mut u8, 0, if super::blocks::strict::on() { n } else { n.max(1) + 15 & !15 } as usize); } } }
 /// Large zeroed blocks come straight from fresh pages, which stay untouched.
 pub fn g_alloc_zeroed(n: u64) -> u64 {
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if let Some(m) = super::pages::Pages::current() {
+        let p = m.alloc_zeroed(n, 16);
+        if p != 0 { count(n as i64); #[cfg(feature = "trace")] holders::add(p, n); }
+        return p;
+    }
     if n >= ghost::BIG as u64 { return g_alloc(n, 16); }
     if blocks::on() { let (a, k) = blocks::alloc(n as usize, 16, true); if a != 0 { count(k as i64); #[cfg(feature = "trace")] holders::add(a as u64, n); return a as u64; } }
     unsafe {
@@ -338,11 +357,16 @@ fn clear(vm: &mut Vm, d: u64, n: u64) -> u64 {
     d
 }
 /// Size of a block, how far it lies behind its start, and its alignment
-fn g_size(u: u64) -> Option<(u64, u64, u64)> { if blocks::inside(u as usize) { return blocks::size(u as usize).map(|n| (n as u64, 0, 0)); } if ghost::inside(u as usize) { return ghost::size(u as usize).map(|n| (n as u64, 0, 0)); } unsafe { let h = u as usize as *const u64; if *h.sub(1) != MAGIC ^ u { return None; } let v = *h.sub(2); Some((v & HUGE - 1, (v >> 38 & 0x1f_ffff) << 4, 1 << (v >> 59))) } }
+fn g_size(u: u64) -> Option<(u64, u64, u64)> {
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if let Some(m) = super::pages::Pages::current() { return m.size(u).map(|n| (n, 0, 0)); }
+    if blocks::inside(u as usize) { return blocks::size(u as usize).map(|n| (n as u64, 0, 0)); } if ghost::inside(u as usize) { return ghost::size(u as usize).map(|n| (n as u64, 0, 0)); } unsafe { let h = u as usize as *const u64; if *h.sub(1) != MAGIC ^ u { return None; } let v = *h.sub(2); Some((v & HUGE - 1, (v >> 38 & 0x1f_ffff) << 4, 1 << (v >> 59))) } }
 pub fn g_free(u: u64) {
     if u == 0 { return; }
     #[cfg(feature = "trace")]
     holders::del(u);
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if let Some(m) = super::pages::Pages::current() { if let Some(n) = m.free(u) { count(-(n as i64)); } return; }
     if blocks::inside(u as usize) { if let Some(n) = blocks::free(u as usize) { count(-(n as i64)); } return; }
     if ghost::inside(u as usize) { if let Some(n) = ghost::size(u as usize) { count(-(n as i64)); } }
     if ghost::give(u as usize) { return; }

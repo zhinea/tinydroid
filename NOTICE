@@ -27,8 +27,9 @@ licences are offered, "used under" names the one that Tinydroid makes use of.
 Part 1  Libraries in the program
 ====================================================================================================
 
-The program is the file tinydroid (Linux), the file whose name begins with tinydroid and ends with
-.exe (Windows), and tinydroid.wasm (browser). All libraries are used unchanged.
+The program is the file tinydroid (Linux), Tinydroid.app/Contents/MacOS/tinydroid (macOS), the file
+whose name begins with tinydroid and ends with .exe (Windows), and tinydroid.wasm (browser). All
+libraries are used unchanged.
 
 1.1  In every version
 ---------------------
@@ -109,8 +110,8 @@ The program is the file tinydroid (Linux), the file whose name begins with tinyd
         Microsystems: [Sun]
 
 
-1.2  Only in the Linux version
-------------------------------
+1.2  Only in the Linux and macOS versions
+-----------------------------------------
 
   libc 0.2.192, https://github.com/rust-lang/libc
       Copyright (c) The Rust Project Developers

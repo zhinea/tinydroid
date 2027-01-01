@@ -27,7 +27,7 @@ pub struct Cur { pub ctx: u64, pub draw: u64, pub read: u64 }
 #[derive(Default)]
 pub struct Egl {
     pub ctxs: HashMap<u64, Box<Context>>, pub surfs: HashMap<u64, Sf>, pub cur: HashMap<u32, Cur>, errs: HashMap<u32, u32>, next: u64, told: u64, hot: Option<(u32, *mut Context)>, gone: Vec<u64>,
-    plans: Map<u32, Rc<Plan>>, /* texture of a SurfaceTexture, by the number of its surface */ pub tex: HashMap<u64, u32>, /* number and time of the picture in it */ pub shot: HashMap<u64, (u32, u64)>, /* places in the application's memory that lead to functions */ pub stubs: HashMap<u32, u64>, pub page: (u64, u64), pub strs: HashMap<u32, u64>, pub images: HashMap<u64, Image>, /* buffers of Java that vertices come from: where the context is, vertex array object, attribute */ pub held: Map<(usize, u32, u32), Ref>, said: bool, pub frames: u64, pub show: u64,
+    plans: Map<u32, Rc<Plan>>, /* texture of a SurfaceTexture, by the number of its surface */ pub tex: HashMap<u64, u32>, /* number and time of the picture in it */ pub shot: HashMap<u64, (u32, u64)>, /* places in the application's memory that lead to functions */ pub stubs: HashMap<u32, u64>, pub page: (u64, u64), pub strs: HashMap<u32, u64>, pub mapped: HashMap<(u64, u32), u64>, pub images: HashMap<u64, Image>, /* buffers of Java that vertices come from: where the context is, vertex array object, attribute */ pub held: Map<(usize, u32, u32), Ref>, said: bool, pub frames: u64, pub show: u64,
 }
 impl Egl { pub fn forget(&mut self, surface: u64) { self.tex.remove(&surface); self.shot.remove(&surface); } }
 pub fn egl(vm: &mut Vm) -> &'static mut Egl { &mut vm.proc().gl }

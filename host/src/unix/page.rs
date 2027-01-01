@@ -71,13 +71,9 @@ pub fn copy(a: usize, b: *mut u8) -> bool { peek(a, b) }
 pub fn show(_a: usize) {}
 #[inline(always)]
 pub fn hide(_a: usize) {}
-/// This program ends when we do. (Here it finds out by itself)
-pub fn ours(_: &std::process::Child) {}
-/// `f(x)` on a thread of its own that is not known to anybody else
-pub fn lone<T: Send + 'static>(f: fn(T), x: T) -> bool { std::thread::Builder::new().stack_size(128 << 10).spawn(move || f(x)).is_ok() }
-/// `n` bytes, zeros, that are not in the program's heap; null: there are none
-pub fn own(n: usize) -> *mut u8 { let p = unsafe { libc::mmap(std::ptr::null_mut(), n, 3, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0) }; if p == libc::MAP_FAILED { std::ptr::null_mut() } else { p as *mut u8 } }
-pub fn give(p: *mut u8, n: usize) { unsafe { libc::munmap(p as *mut _, n); } }
+#[path = "pipe.rs"]
+mod pipe;
+pub use pipe::*;
 /// Somebody who does `f` for ever, on a thread of his own that is not known to anybody else and takes hardly any memory
 pub fn thread(f: fn()) -> bool {
     extern "C" fn go(f: *mut c_void) -> *mut c_void { let f: fn() = unsafe { std::mem::transmute(f) }; f(); std::ptr::null_mut() }

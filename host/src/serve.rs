@@ -143,7 +143,7 @@ impl Gift {
     }
 }
 /// Copy a file of this computer into the device: its name there, and whether it is an app
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 pub fn take(data: &str, path: &str) -> Option<(String, bool)> {
     let mut f = std::fs::File::open(path).ok().filter(|f| f.metadata().is_ok_and(|m| m.is_file()))?;
     let mut g = Gift::new(data, 0, std::path::Path::new(path).file_name()?.to_str()?)?;

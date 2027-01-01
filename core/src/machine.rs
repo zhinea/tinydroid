@@ -104,7 +104,7 @@ impl Keeper {
         self.checked = now;
         let look = crate::fw::pict::rest(vm, now);
         if crate::hands::near() { crate::fw::graphics::leave(vm, now); }
-        let (rss, files) = vm.host.resident();
+        let (rss, files) = vm.host.charged();
         self.peak = self.peak.max(rss);
         self.over = self.budget != 0 && rss > self.budget;
         #[cfg(feature = "trace")]
@@ -222,7 +222,7 @@ impl Keeper {
             if all {
                 self.going = None;
                 if deep { self.deep = now; }
-                (self.mark, self.files) = vm.host.resident();
+                (self.mark, self.files) = vm.host.charged();
                 self.last = now;
                 self.count += 1;
                 // what is needed again comes back page by page, two microseconds each

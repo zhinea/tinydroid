@@ -504,7 +504,7 @@ fn by_elem(c: &mut Cpu, i: u32, scalar: bool, q: u32, u: u32) {
     c.v[d] = r;
 }
 // ---- structure loads and stores ----
-pub fn ldst_multi(c: &mut Cpu, i: u32) { if i >> 24 & 1 != 0 || !fast::structs(c, i) { ldst_plain(c, i) } }
+pub fn ldst_multi(c: &mut Cpu, i: u32) { if i >> 24 & 1 != 0 || c.checked() || !fast::structs(c, i) { ldst_plain(c, i) } }
 pub fn ldst_plain(c: &mut Cpu, i: u32) {
     let (q, load) = (i >> 30 & 1, i >> 22 & 1 != 0);
     let nr = rn(i);
@@ -515,6 +515,7 @@ pub fn ldst_plain(c: &mut Cpu, i: u32) {
         let s = i >> 10 & 3;
         let (rpt, sel) = match i >> 12 & 15 { 0 => (1, 4), 2 => (4, 1), 4 => (1, 3), 6 => (3, 1), 7 => (1, 1), 8 => (1, 2), 10 => (2, 1), _ => return c.undef(i) };
         let cnt = (8 << q) >> s;
+        if c.denied(base, rpt * sel * (8 << q), if load { 1 } else { 2 }) { return; }
         if sel == 1 {
             for r in 0..rpt { let k = (t + r) & 31; if load { c.v[k] = if q == 1 { c.ld::<V>(a) } else { [c.ld::<u64>(a), 0] }; } else if q == 1 { c.st(a, c.v[k]); } else { c.st(a, c.v[k][0]); } a += 8 << q; }
         } else {
@@ -525,9 +526,11 @@ pub fn ldst_plain(c: &mut Cpu, i: u32) {
         let sel = ((i >> 13 & 1) << 1 | i >> 21 & 1) as usize + 1;
         let (op, sb, sz) = (i >> 14 & 3, i >> 12 & 1, i >> 10 & 3);
         if op == 3 { // LDnR
+            if c.denied(base, sel << sz, 1) { return; }
             for r in 0..sel { let v = rdl(c, a, sz); let mut x = [0; 2]; for e in 0..(8 << q) >> sz { p(&mut x, sz, e, v); } c.v[(t + r) & 31] = x; a += 1 << sz; }
         } else {
             let (s, ix) = match op { 0 => (0, q << 3 | sb << 2 | sz), 1 => (1, q << 2 | sb << 1 | sz >> 1), _ => if sz & 1 == 0 { (2, q << 1 | sb) } else { (3, q) } };
+            if c.denied(base, sel << s, if load { 1 } else { 2 }) { return; }
             for r in 0..sel { let k = (t + r) & 31; if load { let v = rdl(c, a, s); p(&mut c.v[k], s, ix, v); } else { let v = g(&c.v[k], s, ix); wrl(c, a, s, v); } a += 1 << s; }
         }
     }

@@ -303,6 +303,8 @@ pub trait Host {
     fn forget(&mut self, _d: &'static [u8]) {}
     /// Resident memory in KiB, and what of it is pages of files; cheap enough to ask ten times a second; 0 if unknown.
     fn resident(&self) -> (u64, u64) { (0, 0) }
+    /// Memory charged to the budget in KiB, including the part that can be reclaimed from files.
+    fn charged(&self) -> (u64, u64) { self.resident() }
     /// memory statistics for reports, in KiB: (resident, private)
     fn rss_kb(&self) -> (u64, u64) { (0, 0) }
     /// For people: KiB that this process has for itself, as the tools of the computer say it, and what of files is in memory beside that because there is room. (0, 0): not known
@@ -1600,6 +1602,9 @@ impl Vm {
         }
         if self.finals[0] != 0 && self.finals_at == u64::MAX { self.finals_at = self.host.now() + self.grace(); }
         h.drain();
+        // Both collectors have finished marking, including objects kept for finalization.
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        h.buffers.borrow_mut().retain(|_, (r, _)| h.is_live(*r));
     }
     /// Many apps keep only the FileDescriptor of a ParcelFileDescriptor or a stream, whose finalizer closes it. The collector here comes more often than the one of a phone, which
     /// may take seconds to find out: so finalizers wait for one or two times this long.

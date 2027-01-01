@@ -110,53 +110,96 @@ impl Vm {
 /// Map a program the way a kernel does. Returns (base, entry, phdr, phnum, interpreter).
 fn load_elf(vm: &mut Vm, path: &str) -> Result<(u64, u64, u64, u64, String), String> {
     let fd = vm.ext.files.open(path, 0, 0).map_err(|e| format!("{path}: errno {e}"))?;
+    let mut reservation = None;
+    let result = load_segments(vm, fd, path, &mut reservation);
+    let _ = vm.ext.files.close(fd);
+    if result.is_err() { if let Some((a, n)) = reservation { super::child::unmap(vm, a, n); } }
+    result
+}
+fn load_segments(vm: &mut Vm, fd: i32, path: &str, reservation: &mut Option<(u64, u64)>) -> Result<(u64, u64, u64, u64, String), String> {
     let mut h = [0u8; 1024];
-    let _ = vm.ext.files.read(fd, &mut h, Some(0), &mut |_| {});
+    let read = vm.ext.files.read(fd, &mut h, Some(0), &mut |_| {}).ok().flatten().unwrap_or(0);
+    if read < 64 || h[4..6] != [2, 1] { return Err(format!("{path}: not a 64-bit little-endian ELF")); }
     if &h[..4] != b"\x7fELF" { return Err(format!("{path}: not ELF")); }
     let g16 = |o: usize| u16::from_le_bytes([h[o], h[o + 1]]) as u64;
     let g32 = |o: usize| u32::from_le_bytes(h[o..o + 4].try_into().unwrap());
     let g64 = |o: usize| u64::from_le_bytes(h[o..o + 8].try_into().unwrap());
     let (entry, phoff, phn) = (g64(24), g64(32) as usize, g16(56));
-    if phoff.saturating_add(phn as usize * 56) > h.len() { return Err(format!("{path}: its head is too long")); }
+    if !matches!(g16(16), 2 | 3) || g16(18) != 183 || g16(54) != 56 { return Err(format!("{path}: invalid ARM64 ELF")); }
+    if phoff.saturating_add(phn as usize * 56) > read { return Err(format!("{path}: its head is too long")); }
     let seg: Vec<(u32, u64, u64, u64, u64, u32)> = (0..phn as usize).map(|i| { let o = phoff + i * 56; (g32(o), g64(o + 8), g64(o + 16), g64(o + 32), g64(o + 40), g32(o + 4)) }).collect();
+    let size = vm.ext.files.fstat(fd).map_err(|e| format!("{path}: stat: {e}"))?.size;
+    for s in seg.iter().filter(|s| s.0 == 1 || s.0 == 3) {
+        if s.3 != 0 && s.1.checked_add(s.3).is_none_or(|n| n > size) || s.0 == 1 && (s.3 > s.4 || s.2.checked_add(s.4).is_none_or(|n| n >= 1 << 47) || s.3 != 0 && (s.1 ^ s.2) & 4095 != 0) {
+            return Err(format!("{path}: invalid ELF segment"));
+        }
+    }
     let end = seg.iter().filter(|s| s.0 == 1).map(|s| s.2 + s.4).max().unwrap_or(0) + 4095 & !4095;
     // a program that says where it lies: static ones may
     let from = if g16(16) == 2 { seg.iter().filter(|s| s.0 == 1).map(|s| s.2 & !4095).min().unwrap_or(0) } else { 0 };
-    let base = mmap(vm, from, end - from, 0, if from != 0 { 0x32 } else { 0x22 }, -1, 0).map_err(|e| format!("reserve: {e}"))? - from;
+    if end <= from || entry < from || entry >= end { return Err(format!("{path}: invalid ELF entry")); }
+    let flags = if g16(16) != 2 || from == 0 && !cfg!(all(target_os = "macos", target_arch = "aarch64")) { 0x22 } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) { 0x100022 } else { 0x32 };
+    let at = mmap(vm, from, end - from, 0, flags, -1, 0).map_err(|e| format!("reserve: {e}"))?;
+    *reservation = Some((at, end - from));
+    let base = at - from;
     let mut interp = String::new();
     for s in &seg {
-        if s.0 == 3 { let mut b = [0u8; 256]; let n = (s.3 as usize).clamp(1, 256); let _ = vm.ext.files.read(fd, &mut b[..n], Some(s.1), &mut |_| {}); interp = String::from_utf8_lossy(&b[..n - 1]).into_owned(); }
-        if s.0 != 1 { continue; }
+        if s.0 == 3 {
+            let mut b = [0u8; 256];
+            let n = s.3 as usize;
+            if !(2..=b.len()).contains(&n) || vm.ext.files.read(fd, &mut b[..n], Some(s.1), &mut |_| {}) != Ok(Some(n)) || b[n - 1] != 0 { return Err(format!("{path}: invalid ELF interpreter")); }
+            interp = String::from_utf8_lossy(&b[..n - 1]).into_owned();
+        }
+        if s.0 != 1 || s.4 == 0 { continue; }
         let pg = s.2 & 4095;
         let va = base + s.2 - pg;
-        mmap(vm, va, s.3 + pg, 3, 0x12, fd, s.1 - pg).map_err(|e| format!("segment: {e}"))?;
+        let rights = if cfg!(all(target_os = "macos", target_arch = "aarch64")) { ((s.5 & 4) >> 2 | s.5 & 2 | (s.5 & 1) << 2) as i32 } else { 3 };
+        if s.3 != 0 { mmap(vm, va, s.3 + pg, rights, 0x12, fd, s.1 - pg).map_err(|e| format!("segment: {e}"))?; }
         // what the program does not write to is the same for its children
-        if s.5 & 2 == 0 { super::child::mapped(vm, va, s.3 + pg, 1, false, true); }
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) && s.5 & 2 == 0 && s.3 != 0 { super::child::mapped(vm, va, s.3 + pg, 1, false, true); }
         let fe = base + s.2 + s.3;
-        let pe = fe + 4095 & !4095;
+        let pe = if s.3 == 0 { va } else { fe + 4095 & !4095 };
         let me = base + s.2 + s.4;
-        if s.4 > s.3 { sl(fe, pe.min(me) - fe).fill(0); if me > pe { mmap(vm, pe, me - pe, 3, 0x32, -1, 0).map_err(|e| format!("bss: {e}"))?; } }
+        if s.4 > s.3 { if pe > fe { sl(fe, pe.min(me) - fe).fill(0); } if me > pe { mmap(vm, pe, me - pe, rights, 0x32, -1, 0).map_err(|e| format!("bss: {e}"))?; } }
     }
-    let _ = vm.ext.files.close(fd);
     // where that list lies in memory; Go begins its programs above 0
-    let list = seg.iter().find(|s| s.0 == 1 && s.1 <= phoff as u64 && (phoff as u64) < s.1 + s.3).map_or(phoff as u64, |s| s.2 - s.1 + phoff as u64);
+    let list = seg.iter().find(|s| s.0 == 1 && s.1 <= phoff as u64 && (phoff as u64) < s.1 + s.3).map_or(phoff as u64, |s| s.2 + (phoff as u64 - s.1));
     Ok((base, base + entry, base + list, phn, interp))
 }
 const GUARD: u64 = 16 << 20;
 /// Room for the stack of the main thread, as on a phone; what nobody touches costs nothing
 const STACK: u64 = 8 << 20;
-/// Anonymous, file and fixed mappings. Executable makes no difference here.
+/// Host mappings never need execution rights. The software page table needs them for fetches.
+fn protection(prot: i32) -> i32 { if !cfg!(all(target_os = "macos", target_arch = "aarch64")) && prot & 4 != 0 { prot & !4 | 1 } else { prot } }
+/// Anonymous, file and fixed mappings.
 pub fn mmap(vm: &mut Vm, addr: u64, len: u64, prot: i32, flags: i32, fd: i32, off: u64) -> Result<u64, i32> {
     let f = &mut vm.ext.files;
     let (exec, want) = (prot & 4 != 0, prot);
     // code stays as it is in the file, so that its pages can be dropped at any time
-    let prot = if exec { prot & !4 | 1 } else { prot };
+    let prot = protection(prot);
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    {
+        if off & 4095 != 0 || prot & !7 != 0 || len == 0 || flags & 3 == 0 { return Err(EINVAL); }
+        if flags & 3 != 2 && flags & 0x23 != 1 { return Err(95); }
+        if flags & 0x20 == 0 && fd < 0 { return Err(EBADF); }
+    }
     let (mut path, mut file) = (String::new(), false);
     let r = if flags & 0x20 != 0 || fd < 0 { f.fs.mmap(addr, len as usize, prot, flags, None, 0)? } else {
         let h = f.get(fd)?;
         let h = h.borrow();
         path = h.path.clone();
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        if flags & 1 != 0 && !matches!(h.kind, FKind::File(_) | FKind::Mem(_)) { return Err(95); }
         match &h.kind {
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            FKind::Bytes(b) => {
+                let pages = f.fs.pages()?;
+                let a = pages.location(addr, len as usize, flags)?;
+                let n = (len as usize).next_multiple_of(4096);
+                let start = (off as usize).min(b.len());
+                pages.file(a, n, prot as u8, &b[start..(start + n).min(b.len())])?
+            }
+            #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
             FKind::Bytes(b) => { let p = f.fs.mmap(addr, len as usize, 3, flags & 0x10 | 0x22, None, 0)?; let s = (off as usize).min(b.len()); let n = (b.len() - s).min(len as usize); sl(p, n as u64).copy_from_slice(&b[s..s + n]); p }
             FKind::Zero => f.fs.mmap(addr, len as usize, prot, flags | 0x20, None, 0)?,
             k => { let x = h.place(&mut *f.fs, want, flags & 1 != 0, len)?; if let FKind::Mem(m) = k { path = m.called(); } file = true; f.fs.mmap(addr, len as usize, prot, flags, Some(x), off)? }
@@ -256,7 +299,10 @@ pub fn set_environ(vm: &mut Vm, name: &str, value: Option<&str>) {
 }
 /// Map a program and the linker, with arguments, environment and auxiliary vector on a fresh stack: the registers with which it starts, and where the program
 /// itself begins, 0 if it does so at once. `at`: where the linker goes instead when it is done
-fn image(vm: &mut Vm, path: &str, args: &[String], envs: &[String], at: Option<u64>) -> Result<(Cpu, u64), String> {
+pub fn image(vm: &mut Vm, path: &str, args: &[String], envs: &[String], at: Option<u64>) -> Result<(Cpu, u64), String> {
+    let words = args.len() + envs.len() + 48;
+    let strings = args.iter().chain(envs).try_fold(path.len() + 64, |n, s| n.checked_add(s.len() + 1));
+    if strings.and_then(|n| n.checked_add(words * 8)).is_none_or(|n| n > STACK as usize - 4096) { return Err("program arguments exceed stack".into()); }
     let (_, entry, ph, phn, interp) = load_elf(vm, path)?;
     // a static program needs no linker
     let alone = interp.is_empty();
@@ -285,6 +331,13 @@ fn image(vm: &mut Vm, path: &str, args: &[String], envs: &[String], at: Option<u
     let sp = (top - v.len() as u64 * 8) & !15;
     for (i, x) in v.iter().enumerate() { w64(sp + i as u64 * 8, *x); }
     let mut cpu = Cpu::default();
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    {
+        let pages = vm.ext.files.fs.pages().map_err(|e| format!("guest page table: {e}"))?;
+        *pages.buffers.borrow_mut() = std::rc::Rc::downgrade(&vm.heap.buffers);
+        *pages.externs.borrow_mut() = std::rc::Rc::downgrade(&vm.heap.externs);
+        cpu.memory = Some(pages);
+    }
     cpu.pc = ie;
     cpu.sp = sp;
     Ok((cpu, if alone { 0 } else { entry }))
@@ -296,7 +349,7 @@ pub fn program(vm: &mut Vm, p: &crate::vm::Program) -> Result<(), String> {
     super::child::begin(vm, p.me[0] as u32, p.me[1] as u32);
     for s in (1..=64).filter(|s| p.me[3] >> (s - 1) & 1 != 0) { vm.proc().sigs.insert(s, [1, 0, 0, 0]); }
     (vm.proc().exe, vm.proc().line) = (p.path.clone(), p.args.clone());
-    hle::install(vm);
+    hle::install(vm)?;
     let ret = vm.proc().ret;
     let (cpu, entry) = image(vm, &p.path, &p.args, &p.env, Some(ret))?;
     let tid = vm.main_tid;
@@ -325,12 +378,12 @@ pub fn lives(vm: &mut Vm) -> bool { let t = vm.main_tid; vm.threads.get(t as usi
 /// Start the native process: main program, linker, libc.
 pub fn start(vm: &mut Vm) -> Result<(), String> {
     if vm.proc().ready { return Ok(()); }
-    vm.proc().ready = true;
     vm.proc().cwd = "/".into();
-    hle::install(vm);
+    hle::install(vm)?;
     let ld = format!("LD_LIBRARY_PATH={}:/apex/com.android.conscrypt/lib64", places(vm));
     let envs: Vec<String> = std::iter::once(ld).chain(environ(vm)).collect();
     let (cpu, _) = image(vm, hle::APP, &[hle::APP.into()], &envs, None)?;
+    vm.proc().ready = true;
     let tid = vm.main_tid;
     let mut c = Box::new(Ctx::new(cpu, tid));
     c.tied = true;
@@ -626,14 +679,72 @@ fn go(vm: &mut Vm, budget: u32, nudged: bool) -> NRes {
 }
 /// One call of the kernel
 pub(crate) fn kernel(vm: &mut Vm, c: &mut Ctx, nr: u64, a: [u64; 6]) -> NRes {
-    let r = if reach(nr, &a) { super::trap::catch(|| syscall(vm, c, nr, a)).unwrap_or_else(|| { let s = super::trap::said().0; if !s.is_empty() { vm.log(6, "native", &format!("syscall {nr}: {s}")); } Ok(-14i64 as u64) }) } else { Ok(-14i64 as u64) };
+    let r = if reach(c, nr, &a) { super::trap::catch(|| syscall(vm, c, nr, a)).unwrap_or_else(|| { let s = super::trap::said().0; if !s.is_empty() { vm.log(6, "native", &format!("syscall {nr}: {s}")); } Ok(-14i64 as u64) }) } else { Ok(-14i64 as u64) };
     // whoever writes to a pipe that nobody reads hears that, and a program that has not said what is to be done then ends. (An app gets the error alone: it holds this signal back)
     if matches!(r, Ok(x) if x as i64 == -32) && !vm.proc().exe.is_empty() && match nr { 64 | 66 | 71 | 76 => true, 206 => a[3] & 0x4000 == 0, 211 => a[2] & 0x4000 == 0, _ => false } { super::signal::send(vm, c.tid, c.tid, 13); }
     r
 }
 /// Is there anything where a call that reads or writes a file wants to put it or have it from? To find out before somebody has the
 /// file in his hands is better than to fall with it.
-fn reach(nr: u64, a: &[u64; 6]) -> bool {
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn reach(c: &Ctx, nr: u64, a: &[u64; 6]) -> bool {
+    use super::pages::{READ, WRITE};
+    let Some(pages) = &c.cpu.memory else { return false; };
+    let valid = |p, n: u64, r| pages.check(p, n as usize, r).is_ok();
+    let optional = |p, n, r| p == 0 || valid(p, n, r);
+    let string = |p| pages.string(p).is_ok();
+    match nr {
+        63 | 67 | 207 => valid(a[1], a[2], WRITE),
+        64 | 68 | 206 => valid(a[1], a[2], READ),
+        65 | 66 | 69 | 70 => a[2] <= 1024 && valid(a[1], a[2] * 16, READ),
+        17 => valid(a[0], a[1], WRITE),
+        27 | 33..=35 | 48 | 53 | 56 => string(a[1]),
+        36 => string(a[0]) && string(a[2]),
+        38 | 276 => string(a[1]) && string(a[3]),
+        43 | 44 => valid(a[1], 120, WRITE),
+        45 | 49 | 279 => string(a[0]),
+        59 => valid(a[0], 8, WRITE),
+        61 => valid(a[1], a[2], WRITE),
+        78 => string(a[1]) && valid(a[2], a[3], WRITE),
+        79 => string(a[1]) && valid(a[2], 128, WRITE),
+        80 => valid(a[1], 128, WRITE),
+        88 => (a[1] == 0 || string(a[1])) && optional(a[2], 32, READ),
+        90 => optional(a[1], 24, WRITE),
+        98 => match a[1] & 127 {
+            0 | 9 => valid(a[0], 4, READ) && optional(a[3], 16, READ),
+            5 => valid(a[4], 4, READ | WRITE),
+            _ => true,
+        },
+        101 => valid(a[0], 16, READ),
+        113 | 114 => a[1] == 0 && nr == 114 || valid(a[1], 16, WRITE),
+        115 => valid(a[2], 16, READ),
+        121 => valid(a[1], 4, WRITE),
+        123 => valid(a[2], a[1].clamp(1, 8), WRITE),
+        132 => optional(a[0], 24, READ) && optional(a[1], 24, WRITE),
+        133 => valid(a[0], 8, READ),
+        134 => optional(a[1], 32, READ) && optional(a[2], 32, WRITE),
+        135 => optional(a[1], 8, READ) && optional(a[2], 8, WRITE),
+        136 => valid(a[0], 8, WRITE),
+        137 => valid(a[0], 8, READ) && optional(a[1], 128, WRITE) && optional(a[2], 16, READ),
+        148 | 150 => a[..3].iter().all(|&p| valid(p, 4, WRITE)),
+        153 => valid(a[0], 32, WRITE),
+        160 => valid(a[0], 390, WRITE),
+        163 => valid(a[1], 16, WRITE),
+        165 => valid(a[1], 144, WRITE),
+        167 if a[0] == 15 => string(a[1]),
+        167 if a[0] == 16 => valid(a[1], 16, WRITE),
+        168 => optional(a[0], 4, WRITE) && optional(a[1], 4, WRITE),
+        169 => optional(a[0], 16, WRITE),
+        179 => valid(a[0], 112, WRITE),
+        199 => valid(a[3], 8, WRITE),
+        232 => valid(a[2], a[1].div_ceil(4096), WRITE),
+        261 => optional(a[3], 16, WRITE),
+        278 => valid(a[0], a[1], WRITE),
+        _ => true,
+    }
+}
+#[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+fn reach(_c: &Ctx, nr: u64, a: &[u64; 6]) -> bool {
     if !matches!(nr, 63 | 64 | 67 | 68 | 206 | 207) || a[2] == 0 { return true; }
     let (p, e) = (a[1], a[1].wrapping_add(a[2].min(1 << 30) - 1));
     if p < 4096 || e < p || e >> 47 != 0 { return false; }
@@ -772,8 +883,12 @@ pub fn stacks(vm: &mut Vm) -> String {
 pub(super) fn patch(vm: &mut Vm, at: u64, w: &[u32]) {
     let (a, e) = (at & !4095, at + w.len() as u64 * 4 + 4095 & !4095);
     super::jit::invalidate(at, w.len() as u64 * 4);
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if !vm.ext.files.fs.mapped(a, (e - a) as usize) { return; }
+    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
     vm.ext.files.fs.mprotect(a, (e - a) as usize, 3);
     for (k, w) in w.iter().enumerate() { w32(at + k as u64 * 4, *w); }
+    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
     vm.ext.files.fs.mprotect(a, (e - a) as usize, 1);
 }
 /// Close a descriptor, and the connection behind it with the last one.
@@ -1310,7 +1425,7 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
         }
         65 | 66 if crate::fw::proxy::is(vm, fd) => {
             let l: Vec<_> = (0..a[2]).map(|k| (r64(a[1] + k * 16), r64(a[1] + k * 16 + 8))).filter(|p| p.1 != 0).collect();
-            if l.iter().any(|(p, n)| !reach(nr - 2, &[a[0], *p, *n, 0, 0, 0])) { ok!(-14); }
+            if l.iter().any(|(p, n)| !reach(c, nr - 2, &[a[0], *p, *n, 0, 0, 0])) { ok!(-14); }
             let l: Vec<_> = l.iter().map(|(p, n)| (*p as usize as *mut u8, *n as usize)).collect();
             let new = c.pend == Pend::None;
             match if nr == 65 { crate::fw::proxy::read(vm, fd, &l, None, new) } else { crate::fw::proxy::write(vm, fd, &l, None, new) } { Ok(Some(n)) => n as i64, Ok(None) => return block_fd(vm, c, u64::MAX, &[fd]), Err(x) => -(x as i64) }
@@ -1322,7 +1437,7 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
                 if l == 0 { continue; }
                 // (the last two have a place in the file)
                 let one = [a[0], p, l, a[3].wrapping_add(n as u64), 0, 0];
-                if !reach(nr - 2, &one) { if n == 0 { n = -14; } break; }
+                if !reach(c, nr - 2, &one) { if n == 0 { n = -14; } break; }
                 match syscall(vm, c, nr - 2, one) { Ok(v) => { if (v as i64) < 0 { if n == 0 { n = v as i64; } break; } n += v as i64; if (v as u64) < l { break; } } Err(t) => if n == 0 { return Err(t); } else { break; } }
             }
             n
@@ -1355,7 +1470,7 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
         47 if a[1] == 1 => if vm.ext.files.get(fd).is_ok() { 0 } else { -9 },
         47 => e(vm.ext.files.reserve(fd, a[2] as i64, a[3] as i64).map(|_| 0)),
         78 => { let p = path_at(vm, fd, a[1]); let r = if let Some(l) = proc_link(vm, &p) { Ok(l) } else if p.starts_with("/proc/self/fd/") { Err(2) } else { vm.ext.files.fs.readlink(&p) }; match r { Ok(s) => { let n = s.len().min(a[3] as usize); sl(a[2], n as u64).copy_from_slice(&s.as_bytes()[..n]); n as i64 } Err(x) => -(x as i64) } }
-        17 => { let s = vm.proc().cwd.clone(); let n = s.len() + 1; sl(a[0], n as u64)[..n - 1].copy_from_slice(s.as_bytes()); sl(a[0], n as u64)[n - 1] = 0; n as i64 }
+        17 => { let s = vm.proc().cwd.clone(); let n = s.len() + 1; if n as u64 > a[1] { ok!(-34); } sl(a[0], n as u64)[..n - 1].copy_from_slice(s.as_bytes()); sl(a[0], n as u64)[n - 1] = 0; n as i64 }
         49 | 50 => {
             let p = if nr == 49 { path_at(vm, -100, a[0]) } else { match vm.ext.files.get(fd) { Ok(f) => f.borrow().path.clone(), Err(x) => ok!(-x) } };
             match if p.is_empty() { Err(20) } else { stat_path(vm, &p, true) } { Ok(s) if s.mode & 0o170000 == S_DIR => { vm.proc().cwd = p; 0 } Ok(_) => -20, Err(x) => -(x as i64) }
@@ -1450,9 +1565,26 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
             }
             match mmap(vm, a[0], a[1], a[2] as i32, a[3] as i32, a[4] as i32, a[5]) { Ok(p) => { if short { vm.proc().short.insert(p); } if vm.t().realm != 0 { asked(vm, p, a[1], a[3], c.cpu.x[30]); } p as i64 } Err(x) => -(x as i64) }
         }
-        215 => { if a[1] == GUARD && vm.proc().short.remove(&a[0]) { a[1] = 32 << 10; } if vm.t().realm != 0 { given(vm, a[0], a[1]); } super::jit::invalidate(a[0], a[1]); super::child::unmap(vm, a[0], a[1]); 0 }
-        226 => { super::jit::invalidate(a[0], a[1]); super::child::protect(vm, a[0], a[1], if a[2] & 4 != 0 { a[2] as i32 & !4 | 1 } else { a[2] as i32 }); 0 }
+        215 => {
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            if a[0] & 4095 != 0 || a[1] == 0 { ok!(-22); }
+            if a[1] == GUARD && vm.proc().short.remove(&a[0]) { a[1] = 32 << 10; } if vm.t().realm != 0 { given(vm, a[0], a[1]); } super::jit::invalidate(a[0], a[1]); super::child::unmap(vm, a[0], a[1]); 0 }
+        226 => { super::jit::invalidate(a[0], a[1]); e(super::child::protect(vm, a[0], a[1], protection(a[2] as i32)).map(|_| 0)) }
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        216 => match super::child::remap(vm, a[0], a[1], a[2], a[3] as i32, a[4]) {
+            Ok(p) => { moved(&mut vm.proc().maps, a[0], a[1], p, a[2]); p as i64 }
+            Err(x) => -(x as i64),
+        },
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        233 | 227 => {
+            let Some(pages) = c.cpu.memory.as_ref() else { ok!(-12); };
+            if a[0] & 4095 != 0 { ok!(-22); }
+            if a[1] == 0 { ok!(0); }
+            if pages.validate(a[0], a[1] as usize).is_err() || pages.check(a[0], a[1] as usize, 0).is_err() { ok!(-12); }
+            if nr == 227 { vm.ext.files.fs.msync(a[0], a[1] as usize); 0 } else if a[2] == 4 { e(pages.discard(a[0], a[1] as usize).map(|_| 0)) } else { 0 }
+        }
         // a program notes what it has where: a new piece with what was in the old one
+        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
         216 if !vm.proc().exe.is_empty() => {
             super::jit::invalidate(a[0], a[1]);
             let n = (a[2] + 4095) & !4095;
@@ -1460,13 +1592,17 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
             if a[3] & 3 == 0 { ok!(-12); }
             match mmap(vm, a[4], a[2], 3, if a[3] & 2 != 0 { 0x32 } else { 0x22 }, -1, 0) { Ok(p) => { sl(p, a[1].min(a[2])).copy_from_slice(sl(a[0], a[1].min(a[2]))); super::child::unmap(vm, a[0], a[1]); p as i64 } Err(x) => -(x as i64) }
         }
+        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
         216 if a[3] & 2 != 0 => match { super::jit::invalidate(a[0], a[1]); super::jit::invalidate(a[4], a[2]); vm.ext.files.fs.move_to(a[0], a[1] as usize, a[2] as usize, a[4]) } {
             Ok(p) => { moved(&mut vm.proc().maps, a[0], a[1], p, a[2]); p as i64 }
             Err(38) => match mmap(vm, a[4], a[2], 3, 0x32, -1, 0) { Ok(p) => { let n = a[1].min(a[2]); unsafe { std::ptr::copy_nonoverlapping(a[0] as usize as *const u8, p as usize as *mut u8, n as usize); } super::child::unmap(vm, a[0], a[1]); p as i64 } Err(x) => -(x as i64) },
             Err(x) => -(x as i64),
         },
+        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
         216 => match { super::jit::invalidate(a[0], a[1]); vm.ext.files.fs.mremap(a[0], a[1] as usize, a[2] as usize, a[3] as i32) } { Ok(p) => { moved(&mut vm.proc().maps, a[0], a[1], p, a[2]); p as i64 } Err(x) => -(x as i64) },
+        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
         233 => { if a[2] == 4 { super::jit::invalidate(a[0], a[1]); } vm.ext.files.fs.madvise(a[0], a[1] as usize, a[2] as i32); 0 }
+        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
         227 => { vm.ext.files.fs.msync(a[0], a[1] as usize); 0 }
         82 | 83 => match crate::fw::proxy::sync(vm, fd, c.pend == Pend::None) { Ok(Some(_)) => 0, Ok(None) => return block_fd(vm, c, u64::MAX, &[fd]), Err(x) => -(x as i64) },
         228 | 229 | 230 | 231 | 223 | 81 | 54 | 55 | 99 | 118 | 119 | 122 | 164 | 283 | 91 | 143..=147 | 149 | 159 | 213 | 267 => 0,
@@ -1480,10 +1616,18 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
             e(vm.ext.files.fs.set_mtime(&p, ms as _).map(|_| 0))
         }
         32 => match vm.ext.files.flock(fd, a[1] as i32) { Ok(()) => 0, Err(11) if a[1] & 4 == 0 => return block_fd(vm, c, u64::MAX, &[fd]), Err(x) => -(x as i64) },
-        232 => { sl(a[2], (a[1] + 4095) / 4096).fill(1); 0 }
+        232 => {
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            {
+                if a[0] & 4095 != 0 { ok!(-22); }
+                if !vm.ext.files.fs.mapped(a[0], a[1] as usize) { ok!(-12); }
+            }
+            sl(a[2], a[1].div_ceil(4096)).fill(1);
+            0
+        }
         113 => { let ns = match a[0] { 0 | 5 => vm.host.wall_ms() as u64 * 1_000_000 + vm.host.now() % 1_000_000, n @ (2 | 3) => { let all: u64 = if n == 2 { vm.threads.iter().flatten().map(|t| t.ns).sum() } else { vm.t().ns }; all + vm.host.now().saturating_sub(vm.since) } _ => vm.host.now() }; w64(a[1], ns / 1_000_000_000); w64(a[1] + 8, ns % 1_000_000_000); 0 }
         114 => { if a[1] != 0 { w64(a[1], 0); w64(a[1] + 8, 1); } 0 }
-        169 => { let ms = vm.host.wall_ms() as u64; w64(a[0], ms / 1000); w64(a[0] + 8, ms % 1000 * 1000); 0 }
+        169 => { if a[0] == 0 { ok!(0); } let ms = vm.host.wall_ms() as u64; w64(a[0], ms / 1000); w64(a[0] + 8, ms % 1000 * 1000); 0 }
         101 | 115 => {
             let p = if nr == 101 { a[0] } else { a[2] };
             let ns = span(p);

@@ -1146,3 +1146,6 @@ Press the key that is to be another one.
 
 Space
 空格
+
+Quit Tinydroid
+退出 Tinydroid

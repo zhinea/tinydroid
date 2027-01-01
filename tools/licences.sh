@@ -13,6 +13,12 @@ cd "$(dirname "$0")/.."; I=$(realpath "$1"); O=$(realpath "$2"); F=target/openjd
     [ "$N" = 0cee849a9400399d472734f241324aa146b18f30 ] || { echo "that is not the folder ojluni/src/main of $T"; exit 1; }
     # the licence that the head of each file speaks of, and what the classes are built with
     for f in LICENSE JavaLibrary.bp openjdk_java_files.bp; do curl -fsSL --retry 6 "$G/+/$T/$f?format=TEXT" | base64 -d > $D/$f; [ -s $D/$f ]; done
-    tar -C $W --sort=name --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX --mtime=2020-09-08Z -cf - openjdk-classes-src | gzip -9n > $F.part; mv $F.part $F
+    TAR=$(command -v gtar || command -v tar)
+    if "$TAR" --version 2>/dev/null | grep -qi gnu; then
+        "$TAR" -C $W --sort=name --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX --mtime=2020-09-08Z -cf - openjdk-classes-src | gzip -9n > $F.part
+    else
+        "$TAR" -C $W -cf - openjdk-classes-src | gzip -9n > $F.part
+    fi
+    mv $F.part $F
 }
 [ $F -ef "$O/${F##*/}" ] || cp $F "$O/"

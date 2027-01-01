@@ -74,7 +74,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
     /** The engine has gone. If somebody still looks, there is a button to press, or the page begins in the next one ({again}). */
     void lost(boolean again) {
         boolean was = seen;
-        n = 0; ready = false; seen = false; put = null; covered = asking = false; frame = null; field = null; holding = null; waits = false; line.clear();
+        n = 0; ready = false; seen = false; casting = false; resizing = 0; patience = 1000; put = null; covered = asking = false; frame = null; field = null; holding = null; waits = false; line.clear();
         if (want == null) want = again();
         if (was && again) begin(); else if (was) { broken = true; none(); }
         v.invalidate();
@@ -669,21 +669,40 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         int k = casts, p = came;
         if (casting) WebEngine.main.postDelayed(() -> { if (casting && ready && k == casts && p == came && patience < 40000) { patience *= 2; Log.i("tinydroid", "web: no picture yet, once more"); cast(); } }, patience);
     }
+    // A popup may leave the compositor at the popup size while the DOM still has the right viewport.
+    // Give an ordinary resize time to finish. Stop the stream before clearing the override so its intermediate size cannot trigger another repair.
+    private int resizing;
+    private Runnable repair;
+    private void wrongSize() {
+        if (resizing == casts || !casting || patience >= 40000) return;
+        resizing = casts;
+        int k = casts, p = came;
+        if (repair != null) WebEngine.main.removeCallbacks(repair);
+        repair = () -> {
+            if (dead || !casting || !ready || k != casts || p != came) return;
+            casting = false;
+            say("Page.stopScreencast", null, null);
+            say("Emulation.clearDeviceMetricsOverride", null, null);
+            size();
+            patience = Math.min(40000, patience * 2);
+            cast();
+        };
+        WebEngine.main.postDelayed(repair, patience / 10);
+    }
     private void picture(JSONObject a) {
         if (casts <= DEAF) return;
-        came++; patience = 1000;
         // the runtime has put it into place, or says how big it is and waits for a place
         String[] g = a.optString("data").split(" ");
         if (g.length == 2) {
             int w = Integer.parseInt(g[0]), h = Integer.parseInt(g[1]);
             if (w > 0 && h > 0 && w <= 4096 && h <= 8192 && Math.abs(w - cw * ds) < 4 && Math.abs(h - ch * ds) < 4) { if (shown == null || shown.getWidth() != w || shown.getHeight() != h) { shown = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); WebEngine.into(n, shown); } }
             else {
-                // from before it got another size
                 say("Page.screencastFrameAck", o("sessionId", a.optInt("sessionId")), null);
-                cast();
+                wrongSize();
                 return;
             }
         }
+        came++; patience = 1000; resizing = 0;
         JSONObject m = a.optJSONObject("metadata");
         base = tower && m != null ? (float) m.optDouble("scrollOffsetY", 0) : 0;
         v.invalidate();
@@ -936,5 +955,5 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
     public void clearCache(boolean files) { if (ready) { say("Network.clearBrowserCache", null, null); } }
     public void onPause() { }
     public void onResume() { look(false); }
-    public void destroy() { if (dead) return; dead = true; want = null; late.clear(); c = null; cc = null; seen = false; ready = false; WebEngine.shut(this); shown = null; bridge.end(); }
+    public void destroy() { if (dead) return; dead = true; if (repair != null) { WebEngine.main.removeCallbacks(repair); repair = null; } want = null; late.clear(); c = null; cc = null; seen = false; ready = false; casting = false; WebEngine.shut(this); shown = null; bridge.end(); }
 }

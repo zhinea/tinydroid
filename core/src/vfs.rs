@@ -81,6 +81,8 @@ pub trait Fs {
     fn map(&mut self, h: u32, off: u64, len: usize, write: bool, shared: bool) -> Result<*mut u8, i32>;
     fn unmap(&mut self, p: *mut u8, len: usize);
     // the memory calls of native code; addresses are real
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    fn pages(&mut self) -> Result<Rc<crate::a64::pages::Pages>, i32> { Err(ENOSYS) }
     fn mmap(&mut self, _a: u64, _n: usize, _prot: i32, _flags: i32, _h: Option<u32>, _off: u64) -> Result<u64, i32> { Err(ENOSYS) }
     fn munmap(&mut self, _a: u64, _n: usize) {}
     fn mprotect(&mut self, _a: u64, _n: usize, _p: i32) {}
@@ -280,6 +282,21 @@ impl Fs for Named {
     fn truncate(&mut self, h: u32, len: u64) -> Result<(), i32> { self.fs.truncate(h, len)?; self.watch.wrote(h); Ok(()) }
     fn map(&mut self, h: u32, off: u64, len: usize, write: bool, shared: bool) -> Result<*mut u8, i32> { if write && shared { self.watch.mapped(h); } let off = self.real(h, off).0; self.fs.map(h, off, len, write, shared) }
     fn unmap(&mut self, p: *mut u8, len: usize) { self.fs.unmap(p, len) }
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    fn pages(&mut self) -> Result<Rc<crate::a64::pages::Pages>, i32> { self.fs.pages() }
+    // Read a private image through this view so a member of an archive ends at its own EOF.
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    fn mmap(&mut self, a: u64, n: usize, prot: i32, flags: i32, h: Option<u32>, off: u64) -> Result<u64, i32> {
+        if let Some(h) = h {
+            if self.parts.iter().any(|p| p.0 == h) {
+                if flags & 1 != 0 { return Err(95); }
+                return crate::a64::pages::mmap(self, a, n, prot, flags, Some(h), off);
+            }
+            if flags & 1 != 0 && prot & 2 != 0 { self.watch.mapped(h); }
+        }
+        self.fs.mmap(a, n, prot, flags, h, off)
+    }
+    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
     fn mmap(&mut self, a: u64, n: usize, prot: i32, flags: i32, h: Option<u32>, off: u64) -> Result<u64, i32> { if let (Some(h), 3) = (h, prot & 2 | flags & 1) { self.watch.mapped(h); } let off = h.map_or(off, |h| self.real(h, off).0); self.fs.mmap(a, n, prot, flags, h, off) }
     fn munmap(&mut self, a: u64, n: usize) { self.fs.munmap(a, n) }
     fn mprotect(&mut self, a: u64, n: usize, p: i32) { self.fs.mprotect(a, n, p) }

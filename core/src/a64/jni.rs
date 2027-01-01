@@ -200,7 +200,12 @@ fn field(vm: &mut Vm, c: &mut Ctx, t: u8, set: bool, st: bool) -> NRes {
         return Ok(0);
     }
     let v = if st { vm.static_get(f) } else { let o = deref(vm, c, c.cpu.x[1]); if o == 0 { return Err(Trap::New("Ljava/lang/NullPointerException;", "JNI GetField on null".into())); } vm.load(o, f.off(), ty) };
-    if t == b'J' && !st && v != 0 && c.cpu.x[2] == vm.proc().path { crate::fw::graphics::path(v as i64).show(); }
+    if t == b'J' && !st && v != 0 && c.cpu.x[2] == vm.proc().path {
+        let path = crate::fw::graphics::path(v as i64);
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        if let Some(pages) = &c.cpu.memory { unsafe { path.publish(pages); } return Ok(v); }
+        path.show();
+    }
     if t == b'J' && !st && v != 0 && c.cpu.x[2] == vm.proc().art_method && v - 1 < vm.methods.len() as u64 {
         return Ok(mid(vm, (v - 1) as MethodId));
     }
@@ -233,15 +238,24 @@ fn arr(vm: &Vm, c: &Ctx, i: usize) -> Result<Ref, Trap> { let r = deref(vm, c, c
 fn alen(vm: &Vm, r: Ref) -> (u32, u32) { let k = vm.heap.class_of(r); let s = vm.heap.layouts[k as usize].shift as u32; (vm.heap.len(r), s) }
 /// The elements of an array that never moves. Native code gets those themselves and no copy, as on Android, where a large array does not move either: some hold on to the address
 /// and write every picture there without ever giving it back.
-fn itself(vm: &Vm, r: Ref) -> Option<u64> { if vm.heap.fixed(r) { Some(vm.heap.ptr(r) as u64 + 8) } else { None } }
+fn itself(vm: &Vm, r: Ref) -> Option<u64> { if !cfg!(all(target_os = "macos", target_arch = "aarch64")) && vm.heap.fixed(r) { Some(vm.heap.ptr(r) as u64 + 8) } else { None } }
+fn buffer(_c: &Ctx, _p: u64, _n: usize, _write: bool) -> Result<(), Trap> {
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if let Some(m) = &_c.cpu.memory {
+        use super::pages::{READ, WRITE};
+        m.check(_p, _n, if _write { WRITE } else { READ }).map_err(|a| Trap::New("Ljava/lang/InternalError;", format!("invalid JNI buffer at {a:#x}")))?;
+    }
+    Ok(())
+}
 fn copy_out(vm: &mut Vm, c: &mut Ctx) -> NRes {
     let r = arr(vm, c, 1)?;
     let (own, copied) = (itself(vm, r), c.cpu.x[2]);
-    if copied != 0 { unsafe { *(copied as usize as *mut u8) = own.is_none() as u8; } }
+    if copied != 0 { buffer(c, copied, 1, true)?; unsafe { *(copied as usize as *mut u8) = own.is_none() as u8; } }
     if let Some(p) = own { return Ok(p); }
     let (n, s) = alen(vm, r);
     let b = (n as u64) << s;
     let p = g_alloc(b + 8, 16);
+    if p == 0 { return Ok(0); }
     unsafe { std::ptr::copy_nonoverlapping(vm.heap.ptr(r).add(8), p as usize as *mut u8, b as usize); }
     Ok(p)
 }
@@ -249,7 +263,7 @@ fn copy_in(vm: &mut Vm, c: &mut Ctx) -> NRes {
     let r = arr(vm, c, 1)?;
     let ((n, s), p, mode) = (alen(vm, r), c.cpu.x[2], c.cpu.x[3] as u32);
     if itself(vm, r) == Some(p) { return Ok(0); }
-    if mode != 2 { unsafe { std::ptr::copy_nonoverlapping(p as usize as *const u8, vm.heap.ptr(r).add(8), (n as usize) << s); } }
+    if mode != 2 { buffer(c, p, (n as usize) << s, false)?; unsafe { std::ptr::copy_nonoverlapping(p as usize as *const u8, vm.heap.ptr(r).add(8), (n as usize) << s); } }
     if mode != 1 { g_free(p); }
     Ok(0)
 }
@@ -263,6 +277,7 @@ fn released(vm: &mut Vm, c: &mut Ctx) -> NRes {
     let (n, s) = alen(vm, r);
     let (at, mode, b) = (c.cpu.x[2], c.cpu.x[3] as u32, (n as usize) << s);
     if mode != 0 || b == 0 || b > LATE.0 || itself(vm, r) == Some(at) { return copy_in(vm, c); }
+    buffer(c, at, b, false)?;
     let was: Box<[u8]> = unsafe { std::slice::from_raw_parts(at as usize as *const u8, b) }.into();
     unsafe { std::ptr::copy_nonoverlapping(was.as_ptr(), vm.heap.ptr(r).add(8), b); }
     if c.late.len() == LATE.1 { let l = c.late.remove(0); arrive(vm, l); }
@@ -283,6 +298,8 @@ fn region(vm: &mut Vm, c: &mut Ctx, set: bool) -> NRes {
     let (n, s) = alen(vm, r);
     let (o, k, p) = (c.cpu.x[2] as i32, c.cpu.x[3] as i32, c.cpu.x[4]);
     if o < 0 || k < 0 || o as i64 + k as i64 > n as i64 { return raise(vm, c, "Ljava/lang/ArrayIndexOutOfBoundsException;", format!("offset={o} length={k} src.length={n}")); }
+    if k == 0 { return Ok(0); }
+    buffer(c, p, (k as usize) << s, !set)?;
     unsafe { let q = vm.heap.ptr(r).add(8 + ((o as usize) << s)); let b = (k as usize) << s; if set { std::ptr::copy_nonoverlapping(p as usize as *const u8, q, b); } else { std::ptr::copy_nonoverlapping(q, p as usize as *mut u8, b); } }
     Ok(0)
 }
@@ -448,19 +465,22 @@ pub fn functions(r: &mut dyn Table) {
     r.f("GetObjectArrayElement", |vm, c| { let a = arr(vm, c, 1)?; let i = x!(c, 2) as i32; let n = vm.heap.len(a); if i < 0 || i as u32 >= n { return raise(vm, c, "Ljava/lang/ArrayIndexOutOfBoundsException;", format!("length={n}; index={i}")); } let v = vm.heap.aget(a, i as u32); Ok(local(c, v)) });
     r.f("SetObjectArrayElement", |vm, c| { let a = arr(vm, c, 1)?; let i = x!(c, 2) as i32; let n = vm.heap.len(a); if i < 0 || i as u32 >= n { return raise(vm, c, "Ljava/lang/ArrayIndexOutOfBoundsException;", format!("length={n}; index={i}")); } let v = deref(vm, c, x!(c, 3)); vm.heap.aset(a, i as u32, v); Ok(0) });
 
-    r.f("NewString", |vm, c| { let u = unsafe { std::slice::from_raw_parts(if x!(c, 2) == 0 { 2 } else { x!(c, 1) as usize } as *const u16, x!(c, 2) as usize) }.to_vec(); let s = vm.str_utf16(&u); Ok(local(c, s)) });
-    r.f("NewStringUTF", |vm, c| { let p = x!(c, 1); if p == 0 { return Ok(0); } let b = unsafe { std::ffi::CStr::from_ptr(p as usize as *const _) }.to_bytes().to_vec(); let s = vm.str_mutf8(&b); Ok(local(c, s)) });
+    r.f("NewString", |vm, c| { let n = x!(c, 2) as u32 as usize; let bytes = n.checked_mul(2).ok_or_else(|| Trap::New("Ljava/lang/InternalError;", "JNI string length overflow".into()))?; buffer(c, x!(c, 1), bytes, false)?; let mut u = vec![0u16; n]; if n != 0 { unsafe { std::ptr::copy_nonoverlapping(x!(c, 1) as usize as *const u8, u.as_mut_ptr().cast(), bytes); } } let s = vm.str_utf16(&u); Ok(local(c, s)) });
+    r.f("NewStringUTF", |vm, c| { let p = x!(c, 1); if p == 0 { return Ok(0); }
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        if let Some(m) = &c.cpu.memory { m.string(p).map_err(|a| Trap::New("Ljava/lang/InternalError;", format!("invalid JNI string at {a:#x}")))?; }
+        let b = unsafe { std::ffi::CStr::from_ptr(p as usize as *const _) }.to_bytes().to_vec(); let s = vm.str_mutf8(&b); Ok(local(c, s)) });
     r.f("GetStringLength", |vm, c| { let s = arr(vm, c, 1)?; Ok(vm.str_len(s) as u64) });
     r.f("GetStringUTFLength", |vm, c| { let s = arr(vm, c, 1)?; Ok(mutf8(vm, s).len() as u64) });
-    fn chars(vm: &mut Vm, c: &mut Ctx) -> NRes { let s = arr(vm, c, 1)?; let u = vm.str_to16(s); let p = g_alloc(u.len() as u64 * 2 + 2, 16); unsafe { std::ptr::copy_nonoverlapping(u.as_ptr(), p as usize as *mut u16, u.len()); *(p as usize as *mut u16).add(u.len()) = 0; } if c.cpu.x[2] != 0 { unsafe { *(c.cpu.x[2] as usize as *mut u8) = 1; } } Ok(p) }
+    fn chars(vm: &mut Vm, c: &mut Ctx) -> NRes { let s = arr(vm, c, 1)?; let u = vm.str_to16(s); if c.cpu.x[2] != 0 { buffer(c, c.cpu.x[2], 1, true)?; } let p = g_alloc(u.len() as u64 * 2 + 2, 16); if p == 0 { return Ok(0); } unsafe { std::ptr::copy_nonoverlapping(u.as_ptr(), p as usize as *mut u16, u.len()); *(p as usize as *mut u16).add(u.len()) = 0; } if c.cpu.x[2] != 0 { unsafe { *(c.cpu.x[2] as usize as *mut u8) = 1; } } Ok(p) }
     r.f("GetStringChars", chars);
     r.f("GetStringCritical", chars);
     r.f("ReleaseStringChars", |_, c| { g_free(x!(c, 2)); Ok(0) });
     r.f("ReleaseStringCritical", |_, c| { g_free(x!(c, 2)); Ok(0) });
-    r.f("GetStringUTFChars", |vm, c| { let s = deref(vm, c, x!(c, 1)); if s == 0 { return Ok(0); } let b = mutf8(vm, s); let p = g_alloc(b.len() as u64 + 1, 16); unsafe { std::ptr::copy_nonoverlapping(b.as_ptr(), p as usize as *mut u8, b.len()); *(p as usize as *mut u8).add(b.len()) = 0; } if x!(c, 2) != 0 { unsafe { *(x!(c, 2) as usize as *mut u8) = 1; } } Ok(p) });
+    r.f("GetStringUTFChars", |vm, c| { let s = deref(vm, c, x!(c, 1)); if s == 0 { return Ok(0); } let b = mutf8(vm, s); if c.cpu.x[2] != 0 { buffer(c, c.cpu.x[2], 1, true)?; } let p = g_alloc(b.len() as u64 + 1, 16); if p == 0 { return Ok(0); } unsafe { std::ptr::copy_nonoverlapping(b.as_ptr(), p as usize as *mut u8, b.len()); *(p as usize as *mut u8).add(b.len()) = 0; } if x!(c, 2) != 0 { unsafe { *(x!(c, 2) as usize as *mut u8) = 1; } } Ok(p) });
     r.f("ReleaseStringUTFChars", |_, c| { g_free(x!(c, 2)); Ok(0) });
-    r.f("GetStringRegion", |vm, c| { let s = arr(vm, c, 1)?; let (o, n) = (x!(c, 2) as u32 as usize, x!(c, 3) as u32 as usize); let u = vm.str_to16(s); if o + n > u.len() { return raise(vm, c, "Ljava/lang/StringIndexOutOfBoundsException;", format!("offset={o} length={n} string.length()={}", u.len())); } unsafe { std::ptr::copy_nonoverlapping(u[o..].as_ptr(), x!(c, 4) as usize as *mut u16, n); } Ok(0) });
-    r.f("GetStringUTFRegion", |vm, c| { let s = arr(vm, c, 1)?; let (o, n) = (x!(c, 2) as u32 as usize, x!(c, 3) as u32 as usize); let u = vm.str_to16(s); if o + n > u.len() { return raise(vm, c, "Ljava/lang/StringIndexOutOfBoundsException;", format!("offset={o} length={n} string.length()={}", u.len())); } if x!(c, 4) == 0 && n == 0 { return Ok(0); } let t = vm.str_utf16(&u[o..o + n]); let b = mutf8(vm, t); unsafe { let p = x!(c, 4) as usize as *mut u8; std::ptr::copy_nonoverlapping(b.as_ptr(), p, b.len()); *p.add(b.len()) = 0; } Ok(0) });
+    r.f("GetStringRegion", |vm, c| { let s = arr(vm, c, 1)?; let (o, n) = (x!(c, 2) as u32 as usize, x!(c, 3) as u32 as usize); let u = vm.str_to16(s); if o + n > u.len() { return raise(vm, c, "Ljava/lang/StringIndexOutOfBoundsException;", format!("offset={o} length={n} string.length()={}", u.len())); } if n == 0 { return Ok(0); } buffer(c, c.cpu.x[4], n * 2, true)?; unsafe { std::ptr::copy_nonoverlapping(u[o..].as_ptr().cast(), x!(c, 4) as usize as *mut u8, n * 2); } Ok(0) });
+    r.f("GetStringUTFRegion", |vm, c| { let s = arr(vm, c, 1)?; let (o, n) = (x!(c, 2) as u32 as usize, x!(c, 3) as u32 as usize); let u = vm.str_to16(s); if o + n > u.len() { return raise(vm, c, "Ljava/lang/StringIndexOutOfBoundsException;", format!("offset={o} length={n} string.length()={}", u.len())); } if x!(c, 4) == 0 && n == 0 { return Ok(0); } let t = vm.str_utf16(&u[o..o + n]); let b = mutf8(vm, t); buffer(c, c.cpu.x[4], b.len() + 1, true)?; unsafe { let p = x!(c, 4) as usize as *mut u8; std::ptr::copy_nonoverlapping(b.as_ptr(), p, b.len()); *p.add(b.len()) = 0; } Ok(0) });
 
     r.f("RegisterNatives", |vm, c| {
         let k = cls(vm, c, x!(c, 1))?;

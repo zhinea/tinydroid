@@ -14,7 +14,7 @@ fn w64(p: u64, v: u64) { if p != 0 { unsafe { (p as usize as *mut u64).write_una
 /// `ghost`: a block for what is drawn; 0 when the producer turned out to write into it itself.
 /// `yuv`: pictures of brightness and colour that it fills in turn, `now`: the one that it fills at the moment, `fine`: what it
 /// writes in a format of which only a part is kept.
-struct Win { s: crate::fw::view::SurfRc, w: i32, h: i32, fmt: i32, refs: u32, lock: Option<Rc<Bmp>>, ghost: usize, own: bool, locked: bool, yuv: Vec<Rc<Frame>>, now: Option<Rc<Frame>>, fine: Vec<u16>, /* full range, BT.709 */ means: Option<(bool, bool)>, /* how many pictures it showed */ sent: u32 }
+struct Win { s: crate::fw::view::SurfRc, w: i32, h: i32, fmt: i32, refs: u32, lock: Option<Rc<Bmp>>, ghost: usize, own: bool, locked: bool, yuv: Vec<Rc<Frame>>, now: Option<Rc<Frame>>, fine: Vec<u16>, /* full range, BT.709 */ means: Option<(bool, bool)>, /* how many pictures it showed */ sent: u32, exposed: u64 }
 const RGBX: i32 = 2;
 const RGB565: i32 = 4;
 /// Three colours of ten bits, and two for the alpha
@@ -35,7 +35,7 @@ pub fn window_for(vm: &mut Vm, o: crate::heap::Ref) -> u64 {
     window_on(unsafe { &*(h as usize as *const crate::fw::view::SurfRc) }.clone())
 }
 pub fn window_on(s: crate::fw::view::SurfRc) -> u64 {
-    crate::handle(Win { s, w: 0, h: 0, fmt: 1, refs: 1, lock: None, ghost: 0, own: false, locked: false, yuv: vec![], now: None, fine: vec![], means: None, sent: 0 })
+    crate::handle(Win { s, w: 0, h: 0, fmt: 1, refs: 1, lock: None, ghost: 0, own: false, locked: false, yuv: vec![], now: None, fine: vec![], means: None, sent: 0, exposed: 0 })
 }
 /// What came in a format with four bytes for a pixel becomes our own.
 fn finish(b: &Bmp, fmt: i32) {
@@ -52,6 +52,11 @@ pub fn window_release(h: u64) {
     let w = win(h);
     w.refs -= 1;
     if w.refs > 0 { return; }
+    if w.exposed != 0 {
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        if let Some(m) = super::pages::Pages::current() { m.unexpose(w.exposed); }
+        w.exposed = 0;
+    }
     if w.ghost != 0 { ghost::give(w.ghost); }
     // the player is gone, unless it is one that asks for its window anew for each picture
     if w.sent > 1 && (w.ghost != 0 || !w.yuv.is_empty()) { crate::fw::view::rest(&w.s); }
@@ -136,7 +141,15 @@ pub fn functions(r: &mut dyn Table) {
             let f = match w.yuv.iter().position(|f| Rc::strong_count(f) == 1) { Some(i) => w.yuv.remove(i), None => Frame::empty(line, ww, h) };
             let q = x!(c, 1);
             let mut bits = f.px.as_ptr() as u64;
-            if w.fmt == P010 { w.fine.resize(line * (h + h.div_ceil(2)), 0); bits = w.fine.as_mut_ptr() as u64; }
+            let mut blen = f.px.len();
+            if w.fmt == P010 { w.fine.resize(line * (h + h.div_ceil(2)), 0); bits = w.fine.as_mut_ptr() as u64; blen = w.fine.len() * 2; }
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            if let Some(m) = super::pages::Pages::current() {
+                if w.exposed != 0 { m.unexpose(w.exposed); }
+                m.expose(bits, blen, true);
+                w.exposed = bits;
+            }
+            let _ = blen;
             w32(q, ww as u32); w32(q + 4, h as u32); w32(q + 8, line as u32); w32(q + 12, w.fmt as u32); w64(q + 16, bits);
             w.now = Some(f);
             return Ok(0);
@@ -147,12 +160,24 @@ pub fn functions(r: &mut dyn Table) {
         // most players only put a decoded picture here, and then nothing has to be written (ghost.rs)
         if f == Fmt::Rgba && !w.own && n >= ghost::BIG && ghost::size(w.ghost) != Some(n) { if w.ghost != 0 { ghost::give(w.ghost); } w.ghost = ghost::block(n); }
         w.locked = f == Fmt::Rgba && !w.own && ghost::size(w.ghost) == Some(n);
-        let bits = if w.locked { w.ghost as u64 } else { let b = Rc::new(Bmp::new(ww.max(1), h.max(1), f)); let p = b.px.borrow_mut().as_mut_ptr() as u64; w.lock = Some(b); p };
+        let (bits, blen) = if w.locked { (w.ghost as u64, n) } else { let b = Rc::new(Bmp::new(ww.max(1), h.max(1), f)); let (p, l) = { let mut px = b.px.borrow_mut(); (px.as_mut_ptr() as u64, px.len()) }; w.lock = Some(b); (p, l) };
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        if let Some(m) = super::pages::Pages::current() {
+            if w.exposed != 0 { m.unexpose(w.exposed); }
+            m.expose(bits, blen, true);
+            w.exposed = bits;
+        }
+        let _ = blen;
         w32(q, ww as u32); w32(q + 4, h as u32); w32(q + 8, ww as u32); w32(q + 12, w.fmt as u32); w64(q + 16, bits);
         Ok(0)
     });
     r.f("ANativeWindow_unlockAndPost", |vm, c| {
         let w = win(x!(c, 0));
+        if w.exposed != 0 {
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            if let Some(m) = super::pages::Pages::current() { m.unexpose(w.exposed); }
+            w.exposed = 0;
+        }
         w.sent += 1;
         if let Some(f) = w.now.take() {
             match w.fmt { NV21 => f.apart(), P010 => f.coarse(&w.fine), _ => {} }
@@ -187,12 +212,38 @@ pub fn functions(r: &mut dyn Table) {
     fn aset(h: u64) -> &'static mut Asset { unsafe { &mut *(h as usize as *mut Asset) } }
     r.f("AAssetManager_fromJava", |vm, c| { let o = super::jni::deref(vm, c, x!(c, 1)); Ok(if o == 0 { 0 } else { vm.get_field(o, "mObject") }) });
     r.f("AAssetManager_open", |vm, c| { let n = unsafe { cstr(x!(c, 1)) }; Ok(crate::fw::assets::open_native(vm, x!(c, 0), &format!("assets/{n}")).map_or(0, crate::handle)) });
-    r.f("AAsset_close", |_, c| { if x!(c, 0) != 0 { unsafe { drop(Box::from_raw(aset(x!(c, 0)))) } } Ok(0) });
+    r.f("AAsset_close", |_, c| {
+        if x!(c, 0) != 0 {
+            let a = unsafe { Box::from_raw(aset(x!(c, 0))) };
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            if let Some(m) = super::pages::Pages::current() {
+                if !a.comp { m.unexpose(a.src.as_ptr() as u64); }
+                if let Some(v) = &a.whole { m.unexpose(v.as_ptr() as u64); }
+            }
+            drop(a);
+        }
+        Ok(0)
+    });
     r.f("AAsset_read", |_, c| { let n = aset(x!(c, 0)).read(unsafe { std::slice::from_raw_parts_mut(x!(c, 1) as usize as *mut u8, x!(c, 2) as usize) }); Ok(n as u64) });
     r.f("AAsset_getLength", |_, c| Ok(aset(x!(c, 0)).size));
     r.f("AAsset_getLength64", |_, c| Ok(aset(x!(c, 0)).size));
     r.f("AAsset_getRemainingLength", |_, c| { let a = aset(x!(c, 0)); Ok(a.size - a.pos) });
-    r.f("AAsset_getBuffer", |_, c| { let a = aset(x!(c, 0)); if !a.comp { crate::mem::all(a.src); return Ok(a.src.as_ptr() as u64); } if a.whole.is_none() { let mut v = vec![0; a.size as usize]; a.pos = 0; a.read(&mut v); a.whole = Some(v); } Ok(a.whole.as_ref().unwrap().as_ptr() as u64) });
+    r.f("AAsset_getBuffer", |_, c| {
+        let a = aset(x!(c, 0));
+        if !a.comp {
+            crate::mem::all(a.src);
+            let p = a.src.as_ptr() as u64;
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            if let Some(m) = super::pages::Pages::current() { m.expose(p, a.src.len(), false); }
+            return Ok(p);
+        }
+        if a.whole.is_none() { let mut v = vec![0; a.size as usize]; a.pos = 0; a.read(&mut v); a.whole = Some(v); }
+        let v = a.whole.as_ref().unwrap();
+        let p = v.as_ptr() as u64;
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        if let Some(m) = super::pages::Pages::current() { m.expose(p, v.len(), false); }
+        Ok(p)
+    });
     r.f("AAsset_seek", |_, c| { let a = aset(x!(c, 0)); let o = x!(c, 1) as i64; let p = match x!(c, 2) { 0 => o, 1 => a.pos as i64 + o, _ => a.size as i64 + o }; if p < 0 || p as u64 > a.size { return Ok(u64::MAX); } if a.comp && a.whole.is_none() { let mut v = vec![0; a.size as usize]; a.pos = 0; a.read(&mut v); a.whole = Some(v); } a.pos = p as u64; Ok(p as u64) });
     for n in ["AAsset_openFileDescriptor", "AAsset_openFileDescriptor64"] {
         r.f(n, |vm, c| {
@@ -208,11 +259,21 @@ pub fn functions(r: &mut dyn Table) {
     r.f("AAsset_getRemainingLength64", |_, c| { let a = aset(x!(c, 0)); Ok(a.size - a.pos) });
     r.f("AAsset_isAllocated", |_, c| Ok(aset(x!(c, 0)).comp as u64));
     // a folder: the names of its files, and which one comes next
-    fn folder(h: u64) -> &'static mut (Vec<std::ffi::CString>, usize) { unsafe { &mut *(h as usize as *mut _) } }
-    r.f("AAssetManager_openDir", |_, c| { let v: Vec<std::ffi::CString> = crate::fw::assets::files_in(x!(c, 0), &unsafe { cstr(x!(c, 1)) }).into_iter().filter_map(|n| std::ffi::CString::new(n).ok()).collect(); Ok(Box::into_raw(Box::new((v, 0usize))) as usize as u64) });
-    r.f("AAssetDir_getNextFileName", |_, c| { let d = folder(x!(c, 0)); d.1 += 1; Ok(d.0.get(d.1 - 1).map_or(0, |n| n.as_ptr() as usize as u64)) });
+    fn folder(h: u64) -> &'static mut (Vec<u64>, usize) { unsafe { &mut *(h as usize as *mut _) } }
+    r.f("AAssetManager_openDir", |_, c| {
+        let v: Vec<u64> = crate::fw::assets::files_in(x!(c, 0), &unsafe { cstr(x!(c, 1)) }).into_iter().filter_map(|n| {
+            let b = n.as_bytes();
+            let p = g_alloc(b.len() as u64 + 1, 16);
+            if p == 0 { return None; }
+            sl(p, b.len() as u64).copy_from_slice(b);
+            sl(p + b.len() as u64, 1)[0] = 0;
+            Some(p)
+        }).collect();
+        Ok(Box::into_raw(Box::new((v, 0usize))) as usize as u64)
+    });
+    r.f("AAssetDir_getNextFileName", |_, c| { let d = folder(x!(c, 0)); d.1 += 1; Ok(d.0.get(d.1 - 1).copied().unwrap_or(0)) });
     r.f("AAssetDir_rewind", |_, c| { folder(x!(c, 0)).1 = 0; Ok(0) });
-    r.f("AAssetDir_close", |_, c| { if x!(c, 0) != 0 { unsafe { drop(Box::from_raw(folder(x!(c, 0)))) } } Ok(0) });
+    r.f("AAssetDir_close", |_, c| { if x!(c, 0) != 0 { let d = unsafe { Box::from_raw(folder(x!(c, 0))) }; for p in d.0 { g_free(p); } } Ok(0) });
 
     // ---- loopers: the thread's Java looper ----
     r.f("ALooper_forThread", |vm, _| Ok(crate::fw::os::looper_of(vm) as u64));
@@ -255,14 +316,21 @@ pub fn functions(r: &mut dyn Table) {
         if b.px.is_empty() || vm.get_field(o, "mRecycled") != 0 { return Ok(-2i32 as u32 as u64); }
         vm.ext.fw.locked.push((h, b.clone()));
         b.need(0, b.h);
-        if x!(c, 2) != 0 { w64(x!(c, 2), b.px.borrow_mut().as_mut_ptr() as u64); }
+        let (p, blen) = { let mut px = b.px.borrow_mut(); (px.as_mut_ptr() as u64, px.len()) };
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        if let Some(m) = super::pages::Pages::current() { m.expose(p, blen, true); }
+        let _ = blen;
+        if x!(c, 2) != 0 { w64(x!(c, 2), p); }
         Ok(0)
     });
     r.f("AndroidBitmap_unlockPixels", |vm, c| {
         let h = handle(vm, c);
         if h == 0 { return Ok(u64::MAX); }
         let l = &mut vm.ext.fw.locked;
-        match l.iter().rposition(|x| x.0 == h) { Some(i) => l.swap_remove(i).1.dirty(), None => bmp(h as i64).dirty() }
+        let b_ref = match l.iter().rposition(|x| x.0 == h) { Some(i) => l.swap_remove(i).1, None => bmp(h as i64).clone() };
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        if let Some(m) = super::pages::Pages::current() { m.unexpose(b_ref.px.borrow().as_ptr() as u64); }
+        b_ref.dirty();
         let (o, b) = (super::jni::deref(vm, c, x!(c, 1)), bmp(h as i64));
         if vm.get_field(o, "mRecycled") != 0 && Rc::strong_count(b) == 1 { b.px.free(); }
         Ok(0)

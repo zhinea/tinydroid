@@ -1,7 +1,7 @@
 //! One device on this computer, whoever starts it, and from whichever folder, copy or version of the program. It has a claim that the system keeps for a living process and lets go of when
 //! that ends, however it ends (os::one). There is no file that somebody could delete, and no option, variable or setting for it: who wants two devices has to change this program. A claim says
 //! nothing about another system on the same computer, so there is no device in a virtual machine (real.rs).
-use crate::{link, os, real, Opt};
+use crate::{os, real, Opt};
 use std::sync::atomic::*;
 use std::time::{Duration, Instant};
 use tinydroid_core::machine::Machine;
@@ -9,9 +9,8 @@ use tinydroid_core::lang;
 #[cfg(windows)]
 use tinydroid_core::tr;
 
-pub enum Claim { /* nobody had it */ New, /* the process before this one has left it to it, for the next app */ Heir, /* somebody else has it */ Taken, /* the system does not say whether somebody has it, and why */ Unknown(String) }
-/// With this code a process ends that is not the one
-pub const TAKEN: i32 = 3;
+mod state;
+pub use state::{Claim, TAKEN};
 
 /// Try to get it, for so long
 fn within(most: Duration) -> Claim { let t = Instant::now(); loop { match os::one::claim() { Claim::Taken if t.elapsed() < most => std::thread::sleep(Duration::from_millis(20)), c => return c } } }
@@ -31,11 +30,12 @@ pub fn claim(o: &mut Opt, turn: bool) {
     let mut c = within(Duration::from_millis(if cfg!(windows) && (o.age != 0. || std::env::args().any(|a| a == "--from" || a == "--rose")) { 10_000 } else { 300 }));
     if let Claim::Heir = c { return; }
     // an address from the browser is for the device that runs, which has no ear for a moment while it goes over to another app
+    #[cfg(not(target_os = "macos"))]
     if let Some(u) = &o.link {
         let d = std::path::absolute(&o.data).map_or(o.data.clone(), |p| p.to_string_lossy().into_owned());
         for _ in 0..100 {
             if !matches!(c, Claim::Taken) { break; }
-            match link::pass(&d, u) { Some(false) => c = within(Duration::from_millis(100)), Some(true) => std::process::exit(0), None => { eprintln!("nobody waits for this address"); std::process::exit(0) } }
+            match crate::link::pass(&d, u) { Some(false) => c = within(Duration::from_millis(100)), Some(true) => std::process::exit(0), None => { eprintln!("nobody waits for this address"); std::process::exit(0) } }
         }
     }
     #[cfg(windows)]

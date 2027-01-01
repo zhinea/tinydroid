@@ -1146,3 +1146,6 @@ Tekan tombol yang akan menjadi tombol lain.
 
 Space
 Spasi
+
+Quit Tinydroid
+Keluar dari Tinydroid

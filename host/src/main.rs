@@ -1,7 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 //! Native front end.
 //!
-//!   tinydroid.exe                                        a window (Windows)
+//!   tinydroid                                            a desktop window
 //!   tinydroid --serve 8080 [--net] [--app a.apk ...]     use it in a browser window
 //!   tinydroid app.apk --script "wait 2000; tap 360 640; shot a.png; mem"     headless
 /// A log that cannot be written (the disk is full, whoever read it is gone) is no reason to end: those of the standard library panic then.
@@ -13,16 +13,26 @@ mod ahead;
 mod parts;
 mod prog;
 mod adb;
+#[cfg(not(target_os = "macos"))]
 mod big;
+#[cfg(not(target_os = "macos"))]
 mod cold;
 mod console;
 mod disk;
 mod fonts;
+#[cfg(not(target_os = "macos"))]
 mod link;
+mod scheme;
 mod net;
 mod one;
+#[cfg(not(target_os = "macos"))]
 mod real;
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
+#[path = "mac/mod.rs"]
+mod os;
+#[cfg(target_os = "macos")]
+use os::real;
+#[cfg(target_os = "linux")]
 #[path = "unix/mod.rs"]
 mod os;
 #[cfg(windows)]
@@ -33,12 +43,12 @@ mod serve;
 mod web;
 mod card;
 mod vault; mod tally;
-#[cfg(all(feature = "trace", unix))]
+#[cfg(all(feature = "trace", target_os = "linux"))]
 mod prof;
-#[cfg(all(feature = "trace", unix))]
+#[cfg(all(feature = "trace", target_os = "linux"))]
 #[global_allocator]
 static A: prof::Prof = prof::Prof;
-#[cfg(all(not(feature = "trace"), unix))]
+#[cfg(all(not(feature = "trace"), target_os = "linux"))]
 #[global_allocator]
 static A: big::Big<std::alloc::System> = big::Big(std::alloc::System);
 use tinydroid_core::gfx::geom::IRect;
@@ -49,7 +59,7 @@ use tinydroid_core::tr;
 /// Where the picture goes
 #[derive(Clone)]
 enum View { Nowhere, Front(std::rc::Rc<std::cell::RefCell<dyn serve::Front>>), #[cfg(windows)] Window }
-struct H { data: String, /* a file with code that is being written (vault.rs) */ shelf: Option<std::fs::File>, t0: std::time::Instant, seen: std::cell::Cell<(u64, u64)>, quiet: i32, net: net::Net, sound: std::rc::Rc<std::cell::RefCell<Sound>>, view: View, fonts: fonts::Fonts }
+struct H { data: String, /* a file with code that is being written (vault.rs) */ #[cfg(target_arch = "x86_64")] shelf: Option<std::fs::File>, t0: std::time::Instant, seen: std::cell::Cell<(u64, u64)>, quiet: i32, net: net::Net, sound: std::rc::Rc<std::cell::RefCell<Sound>>, view: View, fonts: fonts::Fonts }
 /// The test app has said that it is done.
 static SUITE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// What the device plays, on its way to the window
@@ -76,7 +86,13 @@ impl Host for H {
     fn beat(&mut self, hz: u32, game: bool) -> Option<(u64, u64, u64)> { if let View::Window = self.view { os::window::beat(self.now(), hz, game) } else { None } }
     #[cfg(windows)]
     fn hold(&mut self, until: u64) { if let View::Window = self.view { os::window::hold(until.saturating_sub(if until == 0 { 0 } else { self.now() })) } }
-    fn gl(&mut self) -> Result<Box<dyn tinydroid_core::gl::host::Driver>, String> { card::begin(tinydroid_core::gl::host::insists())?; let d = os::gl::open(tinydroid_core::gl::host::desktop())?; cold::thaw(); Ok(d) }
+    fn gl(&mut self) -> Result<Box<dyn tinydroid_core::gl::host::Driver>, String> {
+        card::begin(tinydroid_core::gl::host::insists())?;
+        let d = os::gl::open(tinydroid_core::gl::host::desktop())?;
+        #[cfg(not(target_os = "macos"))]
+        cold::thaw();
+        Ok(d)
+    }
     fn listening(&self) -> bool { self.sound.borrow().on }
     fn font(&mut self, script: &str) -> Option<(&'static [u8], usize)> { self.fonts.find(script) }
     fn audio(&mut self, pcm: &[i16]) { self.sound.borrow_mut().pcm.extend_from_slice(pcm) }
@@ -94,9 +110,19 @@ impl Host for H {
     fn wall_ms(&self) -> i64 { if skipped() != 0 { return 1_798_200_000_000 + (self.now() / 1_000_000) as i64; } std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64 }
     fn log(&mut self, p: i32, tag: &str, m: &str) { if (tag == "Suite" && m == "done") || (tag == "Test" && m.starts_with("done, ")) { SUITE.store(true, std::sync::atomic::Ordering::Relaxed); } if p >= self.quiet { use std::io::Write; let s = format!("{:7.3} {} {}: {}\n", self.t0.elapsed().as_secs_f64(), b"??VDIWEF"[p as usize & 7] as char, tag, m); let _ = std::io::stderr().write_all(s.as_bytes()); } }
     fn random(&mut self, b: &mut [u8]) { os::random(b) }
+    #[cfg(not(target_os = "macos"))]
     fn forget(&mut self, d: &'static [u8]) { os::forget(d) }
     fn resident(&self) -> (u64, u64) { os::resident() }
-    fn parts(&self) -> String { cold::parts() + &os::parts() + &ahead::said() }
+    // Darwin counts shared frameworks in RSS. Trimming Android cannot release AppKit's code.
+    #[cfg(target_os = "macos")]
+    fn charged(&self) -> (u64, u64) { os::shown() }
+    fn parts(&self) -> String {
+        let s = os::parts() + &ahead::said();
+        #[cfg(not(target_os = "macos"))]
+        let s = cold::parts() + &s;
+        s
+    }
+    #[cfg(not(target_os = "macos"))]
     fn opened(&self) -> (u64, u64) { cold::opened() }
     fn rss_kb(&self) -> (u64, u64) { let m = os::usage(); (m.0, m.1) }
     fn shown(&self) -> (u64, u64) { os::shown() }
@@ -137,7 +163,7 @@ fn boot(sys: &str, own: &str) -> Result<Vec<(String, &'static [u8])>, String> {
     let mut v = vec![("/system/framework/tinydroid.jar".to_string(), os::map(own)?)];
     // an image made by tools/mkimage.py has the platform code laid out by profile
     let d = format!("{sys}/system/framework");
-    if std::path::Path::new(&format!("{d}/classes.dex")).exists() { for i in 1.. { let p = format!("{d}/classes{}.dex", if i == 1 { String::new() } else { i.to_string() }); if !std::path::Path::new(&p).exists() { break; } v.push(("/system/framework/framework.jar".into(), os::map(&p)?)); #[cfg(feature = "lazy")] if std::env::var("TINYDROID_WATCH").map_or(false, |w| p.ends_with(&w)) { os::fs::WATCH.store(v.last().unwrap().1.as_ptr() as usize, std::sync::atomic::Ordering::Relaxed); } } return Ok(v); }
+    if std::path::Path::new(&format!("{d}/classes.dex")).exists() { for i in 1.. { let p = format!("{d}/classes{}.dex", if i == 1 { String::new() } else { i.to_string() }); if !std::path::Path::new(&p).exists() { break; } v.push(("/system/framework/framework.jar".into(), os::map(&p)?)); #[cfg(all(feature = "lazy", not(target_os = "macos")))] if std::env::var("TINYDROID_WATCH").map_or(false, |w| p.ends_with(&w)) { os::fs::WATCH.store(v.last().unwrap().1.as_ptr() as usize, std::sync::atomic::Ordering::Relaxed); } } return Ok(v); }
     for j in JARS {
         let d = os::map(&format!("{sys}{j}"))?;
         let z = tinydroid_core::zip::Zip::parse(d, j).ok_or(format!("{j}: not a jar"))?;
@@ -160,6 +186,7 @@ pub fn outside(data: &str, share: &str, guest: &str) -> Option<String> {
 /// The APK of what is opened: "<apk>", or "<apk> intent:..." with what for. Its name may have spaces.
 fn apk(open: &str) -> &str { open.split(" intent:").next().unwrap_or("") }
 /// The browser has started this process with an address. False: another one has it now, or nobody waits for it.
+#[cfg(not(target_os = "macos"))]
 fn linked(o: &mut Opt) -> bool {
     let Some(u) = &o.link else { return true };
     match link::hand(&o.data, u) { Ok(None) => false, Ok(a) => { o.open = a; true } Err(()) => { eprintln!("nobody waits for this address"); false } }
@@ -185,15 +212,20 @@ const SAY: &str = "TINYDROID_SAY";
 fn leave(m: &mut Machine) {
     // an app that closes at once has often said why: that can be read for as long as it wanted
     if let (Some((t, at)), false, false) = (&m.vm.ext.fw.ui.toast, m.vm.ext.fw.pkg == "id.tinydroid.home", std::env::var_os(SAY).is_some()) { std::env::set_var(SAY, format!("{} {}", at.saturating_sub(m.vm.host.now()) / 1_000_000, t.replace('\0', "").chars().take(500).collect::<String>())); }
-    tinydroid_core::adb::exec::end(&mut m.vm); card::end(); web::end(); m.vm.ext.files.fs.sync(); tally::keep(m); std::env::set_var("TINYDROID_WROTE", disk::keep());
+    tinydroid_core::adb::exec::end(&mut m.vm);
+    card::end();
+    web::end();
+    m.vm.ext.files.fs.sync(); tally::keep(m); std::env::set_var("TINYDROID_WROTE", disk::keep());
 }
 /// How much went to the disk
 fn wrote() -> String { format!("written to the disk: {:.1} MB; only in RAM: {:.1} MB", os::written() as f64 / 1048576., disk::ram() as f64 / 1048576.) }
 #[cfg(windows)]
 const FIRST: &str = "  (nothing)        a window with the home screen; --offline: without network\n  --check [FILE]   try out whether everything works on this computer; what comes out is a text\n";
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+const FIRST: &str = "  (nothing)        a window with the home screen; --offline: without network\n  --check          check the Apple Silicon host and interpreter without an Android image\n";
+#[cfg(target_os = "linux")]
 const FIRST: &str = "  (nothing)        a window with the home screen, on the display that DISPLAY names; --offline: without network\n";
-const HELP: &str = "  --serve PORT     show the screen at http://localhost:PORT
+const OPTIONS: &str = "  --serve PORT     show the screen at http://localhost:PORT
   --app FILE       install an APK for this run (repeatable); APKs in storage/data/app stay.
                    An archive (.xapk .apks .apkm .apk+ .zip) is installed for good, a folder with base.apk and its parts is used where it is
   --net            let apps use the network of this computer
@@ -218,9 +250,16 @@ const HELP: &str = "  --serve PORT     show the screen at http://localhost:PORT
   --script \"...\"  headless: wait ms; tap x y; swipe x y x y ms; key n; text s; rotate 0|1; shot f.png; mem.
                    What touches or reads an app (tap, swipe, key, text ...) works for apps under development (android:debuggable)
   --log 2..7       least important message to print";
-struct Opt { /* a window of X11 (unix/screen.rs) */ screen: bool, link: Option<String>, speaks: Option<String>, console: bool, #[cfg(windows)] window: bool, #[cfg(windows)] from: isize, #[cfg(windows)] died: Option<String>, #[cfg(windows)] rose: Option<(u32, u32)>, nopack: bool, program: bool, adb: Option<u16>, afds: Option<String>, serve: Option<u16>, fds: Option<String>, proxy: Option<String>, apk: String, apps: Vec<String>, open: Option<String>, age: f64, share: String, script: String, cfg: Config, trace: u32, sys: String, data: String, dex: String, quiet: i32, stats: bool }
+fn help() -> String {
+    #[cfg(target_os = "macos")]
+    let options = OPTIONS.lines().filter(|l| !matches!(l.split_whitespace().next(), Some("--no-pack" | "--link"))).collect::<Vec<_>>().join("\n");
+    #[cfg(not(target_os = "macos"))]
+    let options = OPTIONS;
+    format!("{FIRST}{options}")
+}
+struct Opt { /* desktop front end on Unix */ screen: bool, #[cfg(not(target_os = "macos"))] link: Option<String>, speaks: Option<String>, console: bool, #[cfg(windows)] window: bool, #[cfg(windows)] from: isize, #[cfg(windows)] died: Option<String>, #[cfg(windows)] rose: Option<(u32, u32)>, nopack: bool, program: bool, adb: Option<u16>, afds: Option<String>, serve: Option<u16>, fds: Option<String>, proxy: Option<String>, apk: String, apps: Vec<String>, open: Option<String>, age: f64, share: String, script: String, cfg: Config, trace: u32, sys: String, data: String, dex: String, quiet: i32, stats: bool }
 /// A number behind an option, or the program ends saying which option wanted one: a typo is no panic
-fn num<T: std::str::FromStr>(o: &str, v: &str) -> T { match v.parse() { Ok(n) => n, Err(_) => { eprintln!("{o} wants a number, not {v:?}\n{FIRST}{HELP}"); std::process::exit(2); } } }
+fn num<T: std::str::FromStr>(o: &str, v: &str) -> T { match v.parse() { Ok(n) => n, Err(_) => { eprintln!("{o} wants a number, not {v:?}\n{}", help()); std::process::exit(2); } } }
 /// The kinds of --trace, by name
 fn traces(v: &str) -> u32 { v.split(',').map(|t| match t { "class" => T_CLASS, "call" => T_CALL, "exc" => T_EXC, "native" => T_NATIVE, "gc" => T_GC, "thread" => T_THREAD, "jni" => T_JNI, "svc" => T_SVC, "step" => T_STEP, "slow" => T_SLOW, _ => 0 }).fold(0, |x, y| x | y) }
 fn main() {
@@ -228,15 +267,17 @@ fn main() {
     let tell = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |i| if !tinydroid_core::a64::trap::heard(i) { tell(i); tally::panicked(i); std::process::abort() }));
     os::init();
-    #[cfg(all(feature = "trace", unix))]
+    #[cfg(all(feature = "trace", target_os = "linux"))]
     if std::env::var("TINYDROID_HEAP").is_ok() { prof::begin(); }
     #[cfg(feature = "trace")]
     if std::env::var_os("TINYDROID_USED").is_some() { tinydroid_core::dex::used::ON.store(true, std::sync::atomic::Ordering::Relaxed); }
-    let mut o = Opt { screen: false, link: None, speaks: None, console: false, #[cfg(windows)] window: true, #[cfg(windows)] from: 0, #[cfg(windows)] died: None, #[cfg(windows)] rose: None, nopack: false, program: false, adb: None, afds: None, serve: None, fds: None, proxy: None, apk: String::new(), apps: vec![], open: None, age: 0., share: String::new(), script: "wait 3000; shot /tmp/shot.png; mem".into(), cfg: Config::default(), trace: 0, sys: String::new(), data: String::new(), dex: String::new(), quiet: 4, stats: false };
+    let mut o = Opt { screen: false, #[cfg(not(target_os = "macos"))] link: None, speaks: None, console: false, #[cfg(windows)] window: true, #[cfg(windows)] from: 0, #[cfg(windows)] died: None, #[cfg(windows)] rose: None, nopack: false, program: false, adb: None, afds: None, serve: None, fds: None, proxy: None, apk: String::new(), apps: vec![], open: None, age: 0., share: String::new(), script: "wait 3000; shot /tmp/shot.png; mem".into(), cfg: Config::default(), trace: 0, sys: String::new(), data: String::new(), dex: String::new(), quiet: 4, stats: false };
     let a: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
     let mut raw: Vec<String> = vec![];
     let (mut noadb, mut tv, mut off) = (false, false, false);
+    #[cfg(target_os = "macos")]
+    let mut check = false;
     let mut jit = std::env::var("TINYDROID_JIT").map_or(true, |v| v != "0");
     #[cfg(windows)]
     let (mut pick, mut check, mut probe) = (None, None, None);
@@ -245,6 +286,8 @@ fn main() {
         i += 2;
         match a[i - 2].as_str() {
             "--size" => { let (w, h) = v.split_once('x').unwrap_or((v.as_str(), "")); o.cfg.w = num("--size", w); o.cfg.h = num("--size", h); }
+            #[cfg(target_os = "macos")]
+            "--check" => { check = true; i -= 1; }
             "--program" => { o.program = true; i -= 1; }
             "--no-pack" => { o.nopack = true; i -= 1; }
             "--no-jit" => { jit = false; i -= 1; }
@@ -285,6 +328,7 @@ fn main() {
             "--app" => o.apps.push(v),
             "--open" => o.open = Some(v),
             // it comes from outside: whatever stands behind it is a part of it and no option
+            #[cfg(not(target_os = "macos"))]
             "--link" => { o.link = Some(a[i - 1..].join(" ")); break; }
             "--age" => o.age = num("--age", &v),
             "--net" => { o.cfg.net = true; i -= 1; }
@@ -298,8 +342,8 @@ fn main() {
             "--stats" if cfg!(feature = "trace") => { o.stats = true; i -= 1; }
             "--trace" if cfg!(feature = "trace") => o.trace = traces(&v),
             "--raw" if cfg!(feature = "trace") => { raw = a[i - 1..].to_vec(); break; }
-            "--help" | "-h" => { println!("tinydroid [options] [app.apk]\n{FIRST}{HELP}"); return; }
-            s if s.starts_with("--") => { eprintln!("unknown option {s}\n{FIRST}{HELP}"); std::process::exit(2); }
+            "--help" | "-h" => { println!("tinydroid [options] [app.apk]\n{}", help()); return; }
+            s if s.starts_with("--") => { eprintln!("unknown option {s}\n{}", help()); std::process::exit(2); }
             s => { o.apk = s.into(); i -= 1; }
         }
     }
@@ -308,11 +352,19 @@ fn main() {
         if !a.iter().any(|x| x == "--size") { (o.cfg.w, o.cfg.h) = (1920, 1080); }
         if !a.iter().any(|x| x == "--dpi") { o.cfg.dpi = o.cfg.w.min(o.cfg.h) * 160 / 540; }
     }
-    // the system image lies next to the program, or at the top of the source tree
+    // the system image lies next to the program, inside a macOS .app bundle, or at the top of the source tree
     let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())).unwrap_or_default();
+    #[cfg(target_os = "macos")]
+    let (home, bundled) = os::bundle_home(&exe);
+    #[cfg(not(target_os = "macos"))]
     let home = [exe.clone(), exe.join("../.."), ".".into()].into_iter().find(|d| d.join("image/system").exists()).unwrap_or(exe);
     let at = |p: &str| home.join(p).to_string_lossy().into_owned();
-    if o.data.is_empty() { o.data = at("storage"); }
+    if o.data.is_empty() {
+        #[cfg(target_os = "macos")]
+        { o.data = if bundled { os::default_data().unwrap_or_else(|| at("storage")) } else { at("storage") }; }
+        #[cfg(not(target_os = "macos"))]
+        { o.data = at("storage"); }
+    }
     #[cfg(windows)]
     {
         tinydroid_core::lang::speak(&language(&o));
@@ -336,6 +388,8 @@ fn main() {
     if noadb { o.adb = None; }
     #[cfg(target_arch = "x86_64")]
     if jit { tinydroid_core::a64::jit::offer(os::translate); tinydroid_core::dj::offer(os::java_code); }
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if jit { tinydroid_core::a64::jit::offer(os::translate); }
     let _ = jit;
     #[cfg(windows)]
     if o.window && o.sys.is_empty() && !home.join("image/system").exists() { let me = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or("tinydroid.exe".into()); os::window::say(&[&tr!("The folder \"image\" is missing. It belongs next to {0}.", me), &tr!("Extract the whole ZIP file to a folder first, then start {0} from there.", me)]); std::process::exit(1); }
@@ -349,7 +403,23 @@ fn main() {
     }
     if o.sys.is_empty() { o.sys = at("image"); }
     one::claim(&mut o, !raw.is_empty() || a.iter().any(|x| x == "--script"));
-    let mended = if o.dex.is_empty() && !o.program { own::mend(&o.sys) } else { None };
+    #[cfg(target_os = "macos")]
+    if check {
+        if let Err(e) = os::check() { eprintln!("macOS check failed: {e}"); std::process::exit(1); }
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        // Only the verified heir keeps the window geometry across exec.
+        let inherited = o.fds.as_deref().is_some_and(|s| s.starts_with("mac,"));
+        o.screen = o.serve.is_none() && raw.is_empty() && !o.program && (inherited || !a.iter().any(|s| s == "--script"));
+        if o.screen { o.cfg.net = !off; tinydroid_core::lang::speak(&language(&o)); }
+    }
+    #[cfg(target_os = "macos")]
+    let skip_mend = bundled;
+    #[cfg(not(target_os = "macos"))]
+    let skip_mend = false;
+    let mended = if o.dex.is_empty() && !o.program && !skip_mend { own::mend(&o.sys) } else { None };
     if let Some((_, Err(e))) = &mended {
         // in English where it goes to a terminal or a log
         let t = |tr: fn(&'static str) -> &'static str| [tr("The folder \"image\" is from another version of Tinydroid and can't be adapted:").to_string(), e.clone(), tr("Extract the ZIP of this version into a new, empty folder, and move only the folder \"storage\" there.").to_string()];
@@ -373,7 +443,6 @@ fn main() {
 }
 /// The languages of the device, for what is said before there is one: those for this run, those that were chosen in its settings, or those of this computer. (Its folder may be another one
 /// than the one beside the program: `window_first`.)
-#[cfg(any(windows, target_os = "linux"))]
 fn language(o: &Opt) -> String {
     #[cfg(windows)]
     let var = |k| std::env::var(k).ok();
@@ -396,6 +465,7 @@ fn stress(m: &mut Machine, data: &str) {
     let n = if skipped() != 0 || chosen(data, "cores=1") { 1 } else { std::thread::available_parallelism().map_or(1, |n| n.get()).min(4) };
     let (n, w) = match std::env::var("TINYDROID_HANDS") { Ok(v) => (v.trim_end_matches(['!', '+']).parse().unwrap_or(n), if v.ends_with('!') { When::Chance } else if v.ends_with('+') { When::Always } else { When::Needed }), Err(_) => (n, When::Needed) };
     allow(n, w);
+    #[cfg(not(target_os = "macos"))]
     if n > 1 { cold::aside(); }
     if let Ok(k) = std::env::var("TINYDROID_GC") { m.vm.heap.check = true; m.vm.heap.young_limit = k.parse::<u32>().unwrap_or(256) << 10; }
     if let Ok(k) = std::env::var("TINYDROID_STEPS") { m.vm.heap.steps.prove = k.parse::<u64>().unwrap_or(100).max(1) * 1000; }
@@ -435,7 +505,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
     });
     if o.program {
         return prog::be(|lent| {
-            let host = Box::new(H { data: o.data.clone(), shelf: None, t0: std::time::Instant::now(), seen: Default::default(), /* its output is that of the program */ quiet: if cfg!(feature = "trace") && std::env::var_os("TINYDROID_LOUD").is_some() { 0 } else { 8 }, net: net::Net::new(o.cfg.net, o.proxy.clone()), sound: Default::default(), view: View::Nowhere, fonts: Default::default() });
+            let host = Box::new(H { data: o.data.clone(), #[cfg(target_arch = "x86_64")] shelf: None, t0: std::time::Instant::now(), seen: Default::default(), /* its output is that of the program */ quiet: if cfg!(feature = "trace") && std::env::var_os("TINYDROID_LOUD").is_some() { 0 } else { 8 }, net: net::Net::new(o.cfg.net, o.proxy.clone()), sound: Default::default(), view: View::Nowhere, fonts: Default::default() });
             let mut fs = os::fs::HostFs::new(&o.sys, &o.data);
             if !o.share.is_empty() { let _ = fs.share(&o.share); }
             for x in lent.chunks(2) { fs.bind(&x[0], &x[1]); }
@@ -445,8 +515,9 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
         });
     }
     if let Some(v) = own::WAS.get() { eprintln!("the image was of version {v}, now it is of {}", env!("CARGO_PKG_VERSION")); }
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     if !linked(&mut o) { return Ok(()); }
+    #[cfg(not(target_os = "macos"))]
     link::begin(&o.data, o.age != 0. || o.link.is_some());
     let _ = std::fs::create_dir_all(format!("{}/data/cache", o.data));
     o.cfg.cache = "/data/cache".into();
@@ -462,10 +533,16 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
     let sound = std::rc::Rc::new(std::cell::RefCell::new(Sound::default()));
     let page = match o.serve { Some(p) => Some(match o.fds.as_deref().and_then(serve::Serve::resume) { Some(w) => w, None => { println!("http://localhost:{p}/"); serve::Serve::new(p)? } }), None => None };
     let page = page.map(|mut w| -> std::rc::Rc<std::cell::RefCell<dyn serve::Front>> { w.data = o.data.clone(); w.size = (o.cfg.w, o.cfg.h); std::rc::Rc::new(std::cell::RefCell::new(w)) });
+    #[cfg(target_os = "macos")]
+    let page = if o.screen {
+        let w = os::screen::Screen::new(o.cfg.w, o.cfg.h, o.cfg.rgb565, &o.data, o.fds.as_deref())?;
+        sound.borrow_mut().on = true;
+        Some(std::rc::Rc::new(std::cell::RefCell::new(w)) as std::rc::Rc<std::cell::RefCell<dyn serve::Front>>)
+    } else { page };
     #[cfg(target_os = "linux")]
     let page = page.or(screen.map(|s| -> std::rc::Rc<std::cell::RefCell<dyn serve::Front>> { std::rc::Rc::new(std::cell::RefCell::new(s.0)) }));
     let view = match &page { Some(w) => View::Front(w.clone()), #[cfg(windows)] None if o.window => View::Window, None => View::Nowhere };
-    let host = Box::new(H { data: o.data.clone(), shelf: None, t0, seen: Default::default(), quiet: o.quiet, net: net::Net::new(o.cfg.net, o.proxy.clone()), sound: sound.clone(), view, fonts: Default::default() });
+    let host = Box::new(H { data: o.data.clone(), #[cfg(target_arch = "x86_64")] shelf: None, t0, seen: Default::default(), quiet: o.quiet, net: net::Net::new(o.cfg.net, o.proxy.clone()), sound: sound.clone(), view, fonts: Default::default() });
     let mut fs = os::fs::HostFs::new(&o.sys, &o.data);
     if !o.share.is_empty() { if let Err(e) = fs.share(&o.share) { eprintln!("--share: {e}"); } }
     let mut guest = String::new();
@@ -491,6 +568,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
         let mut b = boot(&o.sys, &o.dex)?;
         for d in &raw[1..] { b.push((d.clone(), os::map(d)?)); }
         let mut m = Machine::new(host, Box::new(fs), &b, &o.cfg)?;
+        #[cfg(not(target_os = "macos"))]
         if !o.nopack { cold::start(m.vm.heap.base); }
         m.vm.trace = o.trace;
         stress(&mut m, &o.data);
@@ -511,9 +589,11 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
         if kept || std::env::var_os("TINYDROID_DEX_COUNT").is_some() { println!("{}", tinydroid_core::dj::report(&m.vm)); }
         return Ok(());
     }
+    #[cfg(not(target_os = "macos"))]
     os::page::space();
     let b = boot(&o.sys, &o.dex)?;
     let mut m = Machine::new(host, Box::new(fs), &b, &o.cfg)?;
+    #[cfg(not(target_os = "macos"))]
     if !o.nopack { cold::start(m.vm.heap.base); }
     m.vm.trace = o.trace;
     stress(&mut m, &o.data);
@@ -537,6 +617,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
         loop {
             // (as in a window)
             let d = m.step(8_000_000);
+            #[cfg(not(target_os = "macos"))]
             link::turn(m, &o.data);
             one::look(m);
             for e in m.events() {
@@ -561,17 +642,20 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
         }
     };
     if let Some(w) = page {
-        // interactive: the screen is a page on this computer, or a window
+        // The Mac output unit buffers its own samples. Send even a single stereo frame:
+        // a short sound may have no next batch. Keep the browser's 10 ms packets.
+        let batch = if cfg!(target_os = "macos") && o.screen { 2 } else { 960 };
         let mut close: Option<std::time::Instant> = None;
         let mut next = std::time::Instant::now();
         let mut talk = if o.console { console::Talk::new(&mut m, 0) } else { None };
         loop {
             let d = m.step(8_000_000);
+            #[cfg(not(target_os = "macos"))]
             link::turn(&mut m, &o.data);
             one::look(&mut m);
             for e in m.events() {
                 if close.is_some() && matches!(e, Event::Home) { return done(&mut m); }
-                let to = match e { Event::Home => String::new(), Event::Open(x) => x, Event::Keyboard(b) => { w.borrow_mut().tell(&format!("keyboard {}", b as i32)); continue; } Event::Crash(s) => { eprintln!("crash: {s}"); fell(&mut m, Some((&guest, &s))); continue; } Event::Drawn(_) => { fell(&mut m, None); continue; } Event::Other(s) if ["fps ", "typing ", "full ", "caret "].iter().any(|k| s.starts_with(k)) || s.starts_with("url http") || s.starts_with("language ") => { w.borrow_mut().tell(&s); continue; } Event::Other(s) if s.starts_with("reveal ") => { if let Some(p) = outside(&o.data, &o.share, &s[7..]) { println!("{p}"); if o.screen { w.borrow_mut().tell(&format!("reveal {p}")); } } continue; } Event::Other(s) if s == "pick" => { if w.borrow_mut().pick() { continue; } let t = tr!("Put the .apk file into {0}/data/app", o.data); tinydroid_core::fw::sysui::toast(&mut m.vm, &t, 5000); continue; } _ => continue };
+                let to = match e { Event::Home => String::new(), Event::Open(x) => x, Event::Keyboard(b) => { w.borrow_mut().tell(&format!("keyboard {}", b as i32)); continue; } Event::Crash(s) => { eprintln!("crash: {s}"); fell(&mut m, Some((&guest, &s))); continue; } Event::Drawn(_) => { fell(&mut m, None); continue; } Event::Other(s) if ["fps ", "typing ", "full ", "caret "].iter().any(|k| s.starts_with(k)) || s.starts_with("url http") || s.starts_with("language ") || cfg!(target_os = "macos") && o.screen && s.starts_with("return ") => { w.borrow_mut().tell(&s); continue; } Event::Other(s) if s.starts_with("reveal ") => { if let Some(p) = outside(&o.data, &o.share, &s[7..]) { println!("{p}"); if o.screen { w.borrow_mut().tell(&format!("reveal {p}")); } } continue; } Event::Other(s) if s == "pick" => { if w.borrow_mut().pick() { continue; } let t = tr!("Put the .apk file into {0}/data/app", o.data); tinydroid_core::fw::sysui::toast(&mut m.vm, &t, 5000); continue; } _ => continue };
                 become_(&to, "", t0.elapsed().as_secs_f64(), w.borrow_mut().keep(), &mut m, &mut adb, &mut talk);
             }
             if m.vm.exit_code.is_some() && close.is_some() { return done(&mut m); }
@@ -583,7 +667,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
             if w.borrow_mut().closing() { if guest.is_empty() || close.is_some() { return done(&mut m); } close = Some(std::time::Instant::now()); m.key(0, 3, 0); m.key(1, 3, 0); }
             if close.is_some_and(|c| c.elapsed().as_millis() > 2500) { return done(&mut m); }
             if let Some(a) = to { become_(&a, "", t0.elapsed().as_secs_f64(), w.borrow_mut().keep(), &mut m, &mut adb, &mut talk); }
-            { let mut s = sound.borrow_mut(); s.on = w.borrow().listening(); if s.pcm.len() >= 960 || !s.on { if s.on { w.borrow_mut().hear(&s.pcm); } s.pcm.clear(); } }
+            { let mut s = sound.borrow_mut(); s.on = w.borrow().listening(); if s.pcm.len() >= batch || !s.on { if s.on { w.borrow_mut().hear(&s.pcm); } s.pcm.clear(); } }
             let now = std::time::Instant::now();
             if now >= next { next = now + std::time::Duration::from_secs(1); let s = os::usage(); let web = tinydroid_core::fw::web::memory(&mut m.vm); if o.screen { w.borrow_mut().title(&format!("Tinydroid{}, {} MB RAM{}", if m.vm.ext.fw.game { format!(", {}", tr!("game mode")) } else { String::new() }, (s.2 + 512) >> 10, if web == 0 { String::new() } else { format!(" + web {} MB", (web + 512) >> 10) })); } w.borrow_mut().tell(&format!("mem {}{}", tr!("{0} MB RAM, {1} MB of it can't be released", (s.0 + 512) >> 10, (s.2 + 512) >> 10), if web == 0 { String::new() } else { format!("; {}", tr!("browser for web pages: {0} MB", (web + 512) >> 10)) })); }
             let d = adb.as_mut().map_or(d, |a| d.min(a.pump(&mut m)));
@@ -688,6 +772,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
                 println!("{:7.3} used: {}", t0.elapsed().as_secs_f64(), v.len());
                 std::fs::write(w[1], v.join("\n") + "\n").map_err(|e| e.to_string())?;
             }
+            #[cfg(not(target_os = "macos"))]
             "cold" => match cold::stats() { Some((k, b, h, c)) => println!("{:7.3} pages open {} KiB, locked {} KiB, packed {} KiB into {} ({} held), zero {} KiB; {c:?}, {} ms, loop {} ms, all {} ms", t0.elapsed().as_secs_f64(), k[0] * 4, k[1] * 4, k[2] * 4, b >> 10, h >> 10, k[3] * 4, m.cooled() / 1_000_000, os::alone() / 1_000_000, os::spent() / 1_000_000), None => println!("no packing of cold memory") },
             #[cfg(feature = "trace")]
             "keepers" => println!("{}", m.vm.keepers(if f(1) > 0. { f(1) as u64 } else { 1024 } << 10, if f(2) > 0. { f(2) as usize } else { 16 })),
@@ -710,20 +795,20 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
                 worst.sort_by(|a, b| b.cmp(a));
                 println!("  most below: {}", worst.iter().take(12).map(|w| format!("{} {}+{}", w.1, w.2 >> 10, w.3 >> 10)).collect::<Vec<_>>().join(", "));
             }
-            #[cfg(feature = "trace")]
+            #[cfg(all(feature = "trace", not(target_os = "macos")))]
             "gl" => println!("{:7.3} gl: {}", t0.elapsed().as_secs_f64(), tinydroid_core::fw::gl::holds(&mut m.vm, &|a, n| { let p = cold::packed_bytes(a, n); [cold::open_bytes(a, n), p.0, p.1] })),
             #[cfg(feature = "trace")]
             "say" => println!("== {}", w[1..].join(" ")),
-            #[cfg(feature = "trace")]
+            #[cfg(all(feature = "trace", not(target_os = "macos")))]
             "pace" => cold::PACE.store(w.get(1).and_then(|n| n.parse().ok()).unwrap_or(0), std::sync::atomic::Ordering::Relaxed),
-            #[cfg(feature = "trace")]
+            #[cfg(all(feature = "trace", not(target_os = "macos")))]
             "cost" => print!("{}", cold::price()),
-            #[cfg(feature = "trace")]
+            #[cfg(all(feature = "trace", not(target_os = "macos")))]
             "trail" => cold::trail(w.get(1).copied(), m.vm.host.now()),
-            #[cfg(feature = "trace")]
+            #[cfg(all(feature = "trace", not(target_os = "macos")))]
             "dump" => cold::dump(w.get(1).unwrap_or(&"/tmp/dump")),
             // the tables about classes: how much there is of each, and how much of that is in memory
-            #[cfg(feature = "trace")]
+            #[cfg(all(feature = "trace", not(target_os = "macos")))]
             "tables" => {
                 let mut l: Vec<(&str, [usize; 2])> = vec![];
                 let open = cold::open_pages();
@@ -738,9 +823,9 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
                 let t = l.iter().fold([0; 2], |t, x| [t[0] + x.1[0], t[1] + x.1[1]]);
                 println!("{:7.3} tables{}: {:.1} MB, open {:.1} MB; {}\n  {}", t0.elapsed().as_secs_f64(), w.get(1).map_or(String::new(), |n| format!(" {n}")), t[0] as f64 / 1048576., t[1] as f64 / 1048576., l.iter().map(|(n, x)| format!("{n} {}/{}", x[1] >> 10, x[0] >> 10)).collect::<Vec<_>>().join(", "), m.vm.near.report());
             }
-            #[cfg(all(feature = "trace", unix, target_pointer_width = "64"))]
+            #[cfg(all(feature = "trace", target_os = "linux", target_pointer_width = "64"))]
             "holes" => print!("{}{}", cold::holes(), tinydroid_core::a64::blocks::report()),
-            #[cfg(feature = "trace")]
+            #[cfg(all(feature = "trace", not(target_os = "macos")))]
             "contents" => {
                 // what the memory is made of at this moment
                 let k: Vec<u8> = m.vm.heap.regions.iter().map(|r| if r.pinned { 6 } else { r.kind }).collect();
@@ -816,6 +901,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
                 let ms = |t: u64| t.saturating_sub(1_000_000_000) as f64 / 1e6;
                 println!("{:7.3} start: first picture after {:.0} ms with {:.0} ms of work, quiet after {:.0} ms with {:.0} ms of work", t0.elapsed().as_secs_f64(), ms(t), c as f64 / 1e6, ms(m.vm.host.now()), q as f64 / 1e6);
             }
+            #[cfg(not(target_os = "macos"))]
             "reclaim" => { let t = std::time::Instant::now(); let r = os::fs::reclaim(true, u64::MAX); println!("{:7.3} reclaimed {} KiB of zeros in {:?}", t0.elapsed().as_secs_f64(), r.1 >> 10, t.elapsed()); }
             "shot" => {
                 let end = std::time::Instant::now() + std::time::Duration::from_secs(1);
@@ -847,13 +933,13 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
                 }
             }
             "jit" => println!("{:7.3} {}{}\n{}", t0.elapsed().as_secs_f64(), tinydroid_core::a64::jit::report(), tinydroid_core::hands::report(&m.vm).map_or(String::new(), |s| format!("\n  {s}")), { #[cfg(target_arch = "x86_64")] println!("{}", tinydroid_core::dj::report(&m.vm)); tinydroid_core::a64::proc::tally(&mut m.vm) }),
-            #[cfg(unix)]
+            #[cfg(target_os = "linux")]
             "maps" => os::maps(),
             #[cfg(windows)]
             "maps" => println!("{}", os::places()),
-            #[cfg(feature = "lazy")]
+            #[cfg(all(feature = "lazy", not(target_os = "macos")))]
             "lazy" => { let mut v = tinydroid_core::mem::list(); v.sort_by_key(|x| std::cmp::Reverse(x.2)); let m = std::fs::read_to_string("/proc/self/maps").unwrap_or_default(); println!("{:7.3} lazy: {} of {} KiB read", t0.elapsed().as_secs_f64(), tinydroid_core::mem::usage().1 >> 10, tinydroid_core::mem::usage().0 >> 10); for (b, n, f) in v.iter().take(24) { let nm = m.lines().find(|l| l.starts_with(&format!("{b:x}-"))).and_then(|l| l.rsplit('/').next()).unwrap_or("?"); println!("  {:>7} of {:>7} KiB {nm}", f >> 10, n >> 10); } }
-            #[cfg(unix)]
+            #[cfg(target_os = "linux")]
             "smaps" => { let _ = std::fs::write(w[1], std::fs::read_to_string("/proc/self/smaps").unwrap_or_default()); }
             // from here on, as --trace
             #[cfg(feature = "trace")]
@@ -862,16 +948,16 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
             "native" => println!("{}", tinydroid_core::a64::hle::holders::report(&mut m.vm, c[6..].trim().parse().unwrap_or(40))),
             #[cfg(feature = "trace")]
             "pcs" => { tinydroid_core::a64::hle::holders::pcs(&mut m.vm, 0); run_for(&mut m, f(1) as u64, false); println!("{}", tinydroid_core::a64::hle::holders::pcs(&mut m.vm, 60)); }
-            #[cfg(all(unix, feature = "trace", target_arch = "x86_64"))]
+            #[cfg(all(target_os = "linux", feature = "trace", target_arch = "x86_64"))]
             "who" => { let on = w.get(1) == Some(&"on"); let l = if on { vec![] } else { let mut l: Vec<(String, usize, usize)> = m.vm.places().into_iter().map(|(n, a, b)| (n.into(), a, b)).collect(); l.extend(tinydroid_core::a64::hle::holders::places(&mut m.vm)); l }; prof::who(on, &std::env::var("TINYDROID_WHO").unwrap_or("/tmp/who.txt".into()), &|ip| tinydroid_core::dj::place(&m.vm, ip), &|| l.clone()) }
-            #[cfg(all(feature = "trace", unix))]
+            #[cfg(all(feature = "trace", target_os = "linux"))]
             "cpu" => { prof::VM.store(&mut *m.vm, std::sync::atomic::Ordering::Relaxed); prof::cpu(w.get(1) == Some(&"on"), &std::env::var("TINYDROID_CPU").unwrap_or("/tmp/cpu.txt".into()), &|ip| { #[cfg(target_arch = "x86_64")] { tinydroid_core::dj::place(&m.vm, ip) } #[cfg(not(target_arch = "x86_64"))] { let _ = ip; None } }); if w.get(1) != Some(&"on") { prof::java(&|k| m.vm.mpretty(k), f(2).max(40.) as usize); } }
-            #[cfg(unix)]
+            #[cfg(target_os = "linux")]
             "malloc" => {
                 let show = |w: &str| { let i = unsafe { libc::mallinfo2() }; let st = std::fs::read_to_string("/proc/self/smaps").unwrap_or_default(); let mut on = false; let mut r = 0u64; for l in st.lines() { if l.contains('-') && l.contains(" rw") { on = l.ends_with("[heap]"); } if on && l.starts_with("Rss:") { r += l.split_whitespace().nth(1).unwrap().parse::<u64>().unwrap(); } } println!("{:7.3} malloc {w}: heap rss {} KiB; brk {} KiB, used {} KiB, free {} KiB; mapped {} KiB in {}", t0.elapsed().as_secs_f64(), r, i.arena >> 10, i.uordblks >> 10, i.fordblks >> 10, i.hblkhd >> 10, i.hblks); };
                 show("now"); if c.contains("trim") { unsafe { libc::malloc_trim(0); } show("trimmed"); }
             }
-            #[cfg(all(feature = "trace", unix))]
+            #[cfg(all(feature = "trace", target_os = "linux"))]
             "heap" => { println!("{:7.3} live allocations {} KiB", t0.elapsed().as_secs_f64(), prof::LIVE.load(std::sync::atomic::Ordering::Relaxed) >> 10); if let Ok(p) = std::env::var("TINYDROID_HEAP") { prof::dump(&p); } }
             "poke" => {
                 // poke a.b.Class field value: change a static field of an app, to switch its own logging on

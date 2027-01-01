@@ -221,10 +221,30 @@ pub fn unmap(vm: &mut Vm, a: u64, n: u64) {
     if !p.exe.is_empty() { cut(&mut p.areas, a, a + up(n)); for q in &p.aside { v = rest(&q.areas, v); } }
     for (f, t) in v { vm.ext.files.fs.munmap(f, (t - f) as usize); }
 }
-pub fn protect(vm: &mut Vm, a: u64, n: u64, prot: i32) {
+pub fn protect(vm: &mut Vm, a: u64, n: u64, prot: i32) -> Result<(), i32> {
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    {
+        if prot & !7 != 0 || a & 4095 != 0 { return Err(22); }
+        if n == 0 { return Ok(()); }
+        vm.ext.files.fs.pages()?.protect(a, n as usize, prot as u8)?;
+    }
+    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+    vm.ext.files.fs.mprotect(a, n as usize, prot);
     let p = vm.proc();
     if !p.exe.is_empty() { for (f, t, _, k) in cut(&mut p.areas, a, a + up(n)) { p.areas.insert(f, (t, prot, k)); } }
-    vm.ext.files.fs.mprotect(a, n as usize, prot);
+    Ok(())
+}
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub fn remap(vm: &mut Vm, a: u64, old: u64, n: u64, flags: i32, to: u64) -> Result<u64, i32> {
+    let p = vm.proc();
+    if !p.aside.is_empty() { return Err(95); }
+    let dest = vm.ext.files.fs.pages()?.remap(a, old as usize, n as usize, flags, to)?;
+    if !p.exe.is_empty() {
+        let entries = cut(&mut p.areas, a, a + up(old));
+        cut(&mut p.areas, dest, dest + up(n));
+        if let Some(&(_, _, prot, k)) = entries.first() { p.areas.insert(dest, (dest + up(n), prot, k)); }
+    }
+    Ok(dest)
 }
 /// Which descriptors end when it becomes another program. `v`: what the system call has answered
 pub fn note(p: &mut Proc, nr: u64, a: &[u64; 6], v: u64) {
