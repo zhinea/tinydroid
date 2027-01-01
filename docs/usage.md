@@ -56,6 +56,8 @@ Files that you drop on the page go to the Download folder of the device, APKs ar
 
 With `--serve`, apps have no network unless you say `--net`.
 
+The page has one more button, the square beside Home: it shows the last apps, each with its last picture. A click opens one, and who drags it upwards takes it off the list. The list belongs to the tab of the browser and goes with it. Only one app runs at a time, so another one starts anew, where it was left if it has saved that.
+
 ## Browser
 
 The same runtime also exists as WebAssembly. It interprets all code, so it is much slower, and it has no network. [building.md](building.md#webassembly) says how to put the page together.

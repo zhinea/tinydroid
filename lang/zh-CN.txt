@@ -969,6 +969,12 @@ The file can't be copied to {0}
 无法将文件复制到“{0}”
 
 # (a button that brings the keyboard)
+Recent apps
+最近使用的应用
+
+No recent items
+近期没有任何内容
+
 Keyboard
 键盘
 
