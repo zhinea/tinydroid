@@ -673,7 +673,24 @@ impl Jit {
     pub fn held(&self) -> usize { (self.top.max(self.high) + 4095) & !4095 }
 }
 /// What an instruction is, without its registers
-fn class(i: u32) -> String { format!("{:08x}", if i >> 25 & 7 == 7 { if i >> 24 & 15 == 15 { i & 0xffc0_fc00 } else { i & 0xffe0_fc00 } } else { i & 0xffe0_fc00 }) }
+fn class(i: u32) -> String { format!("{:08x}", slow_key(i)) }
+fn slow_key(i: u32) -> u32 { i & if i >> 24 & 15 == 15 { 0xffc0_fc00 } else { 0xffe0_fc00 } }
+#[cfg(feature = "trace")]
+fn slow_hist() -> &'static Mutex<HashMap<u32, u64>> {
+    static H: std::sync::OnceLock<Mutex<HashMap<u32, u64>>> = std::sync::OnceLock::new();
+    H.get_or_init(|| Mutex::new(HashMap::new()))
+}
+#[cfg(feature = "trace")]
+pub fn perf_report() -> Option<String> {
+    if crate::hands::perf_mask() & crate::hands::PERF_SLOW == 0 { return None; }
+    let h = std::mem::take(&mut *slow_hist().lock().unwrap_or_else(|e| e.into_inner()));
+    if h.is_empty() { return None; }
+    let total: u64 = h.values().sum();
+    let mut v: Vec<_> = h.into_iter().collect();
+    v.sort_unstable_by_key(|x| std::cmp::Reverse(x.1));
+    let top: Vec<_> = v.iter().take(25).map(|(k, n)| format!("{k:08x}:{n}")).collect();
+    Some(format!("jit-slow: total={total} {}", top.join(", ")))
+}
 
 /// Tests count instructions and not time.
 pub(crate) static mut EXACT: bool = false;
@@ -681,6 +698,11 @@ pub(crate) static mut EXACT: bool = false;
 extern "sysv64" fn slow(c: *mut Cpu, pc: u64) -> u64 {
     let c = unsafe { &mut *c };
     let i = unsafe { *(pc as usize as *const u32) };
+    #[cfg(feature = "trace")]
+    if crate::hands::perf_mask() & crate::hands::PERF_SLOW != 0 {
+        let mut h = slow_hist().lock().unwrap_or_else(|e| e.into_inner());
+        *h.entry(slow_key(i)).or_default() += 1;
+    }
     c.flags_in();
     c.pc = pc + 4;
     c.busy = 1;

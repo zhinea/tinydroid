@@ -524,16 +524,38 @@ fn pass(c: &mut Context, a: &A) -> u64 {
     if e.at == 0 { return c.fail(INVALID_OPERATION); }
     unsafe { raw(&e, a) }
 }
+#[cfg(feature = "trace")]
+fn gl_perf() -> &'static std::sync::Mutex<Vec<(u64, u64)>> {
+    static CALLS: std::sync::Mutex<Vec<(u64, u64)>> = std::sync::Mutex::new(Vec::new());
+    &CALLS
+}
+#[cfg(feature = "trace")]
+pub fn perf_report() -> Option<String> {
+    if crate::hands::perf_mask() & crate::hands::PERF_GL == 0 { return None; }
+    let calls = std::mem::take(&mut *gl_perf().lock().unwrap_or_else(|e| e.into_inner()));
+    let mut v: Vec<_> = calls.into_iter().enumerate().filter(|(_, (n, _))| *n != 0).collect();
+    v.sort_unstable_by_key(|(_, (_, ns))| std::cmp::Reverse(*ns));
+    let top: Vec<_> = v.iter().take(12).map(|(k, (n, ns))| format!("{}({n})={:.1}ms", api::fun(*k).map_or("?", |f| f.0), *ns as f64 / 1e6)).collect();
+    (!top.is_empty()).then(|| format!("gl-top: {}", top.join(", ")))
+}
 pub fn call(c: &mut Context, k: usize, a: &A) -> u64 {
     let d = card();
     d.now(c.gpu.as_ref().unwrap().h);
     let Some(e) = d.f.get(k) else { return 0 };
     d.k = k;
     let w = api::watch();
-    if w & 7 != 0 { return told(c, k, a, w); }
-    if let Some(f) = e.own { return f(c, a); }
-    if e.at == 0 { return c.fail(INVALID_OPERATION); }
-    unsafe { raw(e, a) }
+    #[cfg(feature = "trace")]
+    let start = (crate::hands::perf_mask() & crate::hands::PERF_GL != 0).then(crate::hands::perf_now);
+    let r = if w & 7 != 0 { told(c, k, a, w) } else if let Some(f) = e.own { f(c, a) } else if e.at == 0 { c.fail(INVALID_OPERATION) } else { unsafe { raw(e, a) } };
+    #[cfg(feature = "trace")]
+    if let Some(t) = start {
+        let ns = crate::hands::perf_now().saturating_sub(t);
+        let mut calls = gl_perf().lock().unwrap_or_else(|e| e.into_inner());
+        if calls.len() <= k { calls.resize(k + 1, (0, 0)); }
+        calls[k].0 += 1;
+        calls[k].1 += ns;
+    }
+    r
 }
 /// The same with an eye on errors (TINYDROID_GL=errors,calls,shaders)
 fn told(c: &mut Context, k: usize, a: &A, w: u32) -> u64 {

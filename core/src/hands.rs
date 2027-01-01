@@ -55,6 +55,52 @@ static BEGAN: AtomicU64 = AtomicU64::new(0);
 /// For `report`, of each hand in ns: in code of the program, waiting for the lock, without work
 static TIMES: [[AtomicU64; 3]; MOST] = [const { [const { AtomicU64::new(0) }; 3] }; MOST];
 fn spent<R>(what: usize, f: impl FnOnce() -> R) -> R { let t = clock(); let r = f(); TIMES[jit::me()][what].fetch_add(clock() - t, Relaxed); r }
+#[cfg(feature = "trace")]
+pub const PERF_LOCK: u8 = 1;
+#[cfg(feature = "trace")]
+pub const PERF_GL: u8 = 2;
+#[cfg(feature = "trace")]
+pub const PERF_SLOW: u8 = 4;
+#[cfg(feature = "trace")]
+pub const PERF_FRAME: u8 = 8;
+#[cfg(feature = "trace")]
+pub fn perf_mask() -> u8 {
+    static M: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+    *M.get_or_init(|| std::env::var("TINYDROID_PERF").map_or(0, |v| v.split(',').fold(0u8, |a, k| a | match k.trim() { "frame" => PERF_FRAME, "lock" => PERF_LOCK, "gl" => PERF_GL, "slow" => PERF_SLOW, "all" => PERF_FRAME | PERF_LOCK | PERF_GL | PERF_SLOW, _ => 0 })))
+}
+#[cfg(all(feature = "trace", not(target_arch = "wasm32")))]
+pub(crate) fn perf_now() -> u64 {
+    static T0: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    T0.get_or_init(std::time::Instant::now).elapsed().as_nanos() as u64
+}
+#[cfg(all(feature = "trace", target_arch = "wasm32"))]
+pub(crate) fn perf_now() -> u64 { clock() }
+#[cfg(feature = "trace")]
+struct LockStat { wait_ns: AtomicU64, spin_ns: AtomicU64, spin_ok: AtomicU64, spin_miss: AtomicU64, hold_ns: AtomicU64, free_n: AtomicU64, held_at: AtomicU64, waits: AtomicU64 }
+#[cfg(feature = "trace")]
+impl LockStat { const fn new() -> Self { Self { wait_ns: AtomicU64::new(0), spin_ns: AtomicU64::new(0), spin_ok: AtomicU64::new(0), spin_miss: AtomicU64::new(0), hold_ns: AtomicU64::new(0), free_n: AtomicU64::new(0), held_at: AtomicU64::new(0), waits: AtomicU64::new(0) } } }
+#[cfg(feature = "trace")]
+static LOCK_STATS: [LockStat; MOST] = [const { LockStat::new() }; MOST];
+#[cfg(feature = "trace")]
+pub fn perf_report() -> Option<String> {
+    if perf_mask() & PERF_LOCK == 0 { return None; }
+    let n = THERE.load(Relaxed) as usize + 1;
+    let mut parts = Vec::new();
+    for k in 0..n.min(MOST) {
+        let s = &LOCK_STATS[k];
+        let w = s.waits.swap(0, Relaxed);
+        let wn = s.wait_ns.swap(0, Relaxed) as f64 / 1e6;
+        let sn = s.spin_ns.swap(0, Relaxed) as f64 / 1e6;
+        let ok = s.spin_ok.swap(0, Relaxed);
+        let ms = s.spin_miss.swap(0, Relaxed);
+        let hn = s.hold_ns.swap(0, Relaxed) as f64 / 1e6;
+        let fr = s.free_n.swap(0, Relaxed);
+        if w != 0 || ok != 0 || ms != 0 || hn > 0.0 || fr != 0 {
+            parts.push(format!("h{k}[wait={wn:.1}ms/{w} spin={sn:.1}ms ok/miss={ok}/{ms} hold={hn:.1}ms free={fr}]"));
+        }
+    }
+    (!parts.is_empty()).then(|| format!("lock: {}", parts.join(" ")))
+}
 fn clock() -> u64 { let v = DEVICE.load(Relaxed); if v.is_null() { 0 } else { let h: *const dyn Host = unsafe { &*(*v).host }; unsafe { (*h).now() } } }
 static BELL: Mutex<Option<fn()>> = Mutex::new(None);
 static GREET: Mutex<Option<fn(usize)>> = Mutex::new(None);
@@ -118,33 +164,63 @@ pub fn hush<R>(f: impl FnOnce(&dyn Fn(usize) -> bool) -> R) -> R { HUSH.store(tr
 fn queue() -> MutexGuard<'static, ()> {
     let n = AWAKE.load(Relaxed);
     let t = if n != 0 { Some(std::time::Instant::now()) } else { None };
+    #[cfg(feature = "trace")]
+    let spin = t.is_some() && perf_mask() & PERF_LOCK != 0;
     while let Some(t) = t {
         for _ in 0..20 {
             for _ in 0..8 { std::hint::spin_loop(); }
-            match BIG.try_lock() { Ok(g) => return g, Err(TryLockError::Poisoned(e)) => return e.into_inner(), _ => {} }
+            match BIG.try_lock() {
+                Ok(g) => {
+                    #[cfg(feature = "trace")]
+                    if spin { let s = &LOCK_STATS[jit::me()]; s.spin_ns.fetch_add(t.elapsed().as_nanos() as u64, Relaxed); s.spin_ok.fetch_add(1, Relaxed); }
+                    return g;
+                }
+                Err(TryLockError::Poisoned(e)) => return e.into_inner(),
+                _ => {}
+            }
         }
         if t.elapsed().as_nanos() as u64 > n { break; }
     }
+    #[cfg(feature = "trace")]
+    if spin { let s = &LOCK_STATS[jit::me()]; s.spin_ns.fetch_add(t.unwrap().elapsed().as_nanos() as u64, Relaxed); s.spin_miss.fetch_add(1, Relaxed); }
     BIG.lock().unwrap_or_else(|e| e.into_inner())
 }
 /// How long, in ns. Not at all where there are fewer processors than hands: he would keep the one that has the lock from going on.
 static AWAKE: AtomicU64 = AtomicU64::new(0);
 #[allow(static_mut_refs)]
 fn take() {
+    #[cfg(feature = "trace")]
+    let track = perf_mask() & PERF_LOCK != 0;
     let g = match BIG.try_lock() { Ok(g) => g, _ => {
         let since = &SINCE[jit::me()];
         since.store(clock().max(1), SeqCst);
+        #[cfg(feature = "trace")]
+        let t0 = if track { perf_now() } else { 0 };
         let g = spent(1, || off(|| { WANT.fetch_add(1, SeqCst); let g = queue(); WANT.fetch_sub(1, SeqCst); g }));
+        #[cfg(feature = "trace")]
+        if track { let s = &LOCK_STATS[jit::me()]; s.wait_ns.fetch_add(perf_now() - t0, Relaxed); s.waits.fetch_add(1, Relaxed); }
         let ns = clock().saturating_sub(since.swap(0, SeqCst));
         #[cfg(feature = "trace")]
         WAITED[(jit::me() != 0) as usize][(64 - (ns / 1000).leading_zeros()).min(15) as usize].fetch_add(1, Relaxed);
         g
     } };
+    #[cfg(feature = "trace")]
+    if track { LOCK_STATS[jit::me()].held_at.store(perf_now(), Relaxed); }
     unsafe { HOLD[jit::me()] = Some(g); }
     WHO.store(jit::me() as u32 + 1, SeqCst);
 }
 #[allow(static_mut_refs)]
-fn leave() { WHO.store(0, SeqCst); unsafe { HOLD[jit::me()] = None; } }
+fn leave() {
+    #[cfg(feature = "trace")]
+    if perf_mask() & PERF_LOCK != 0 {
+        let s = &LOCK_STATS[jit::me()];
+        s.free_n.fetch_add(1, Relaxed);
+        let at = s.held_at.swap(0, Relaxed);
+        if at != 0 { s.hold_ns.fetch_add(perf_now().saturating_sub(at), Relaxed); }
+    }
+    WHO.store(0, SeqCst);
+    unsafe { HOLD[jit::me()] = None; }
+}
 /// Since when each of them has been waiting for the lock; 0: he is not
 static SINCE: [AtomicU64; MOST] = [const { AtomicU64::new(0) }; MOST];
 /// For `report`: how often the first hand, and any of the others, has waited for less than 1, 2, 4 ... us
@@ -204,6 +280,8 @@ pub fn under<R>(f: impl FnOnce() -> R) -> R {
     let r = loop {
         let g = match BIG.try_lock() { Ok(g) => Some(g), Err(TryLockError::Poisoned(e)) => Some(e.into_inner()), Err(TryLockError::WouldBlock) => None };
         if let Some(g) = g {
+            #[cfg(feature = "trace")]
+            if perf_mask() & PERF_LOCK != 0 { LOCK_STATS[jit::me()].held_at.store(perf_now(), Relaxed); }
             unsafe { HOLD[jit::me()] = Some(g); }
             WHO.store(me, SeqCst);
             WANT.fetch_sub(1, SeqCst);

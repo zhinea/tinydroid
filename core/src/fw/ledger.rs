@@ -40,6 +40,9 @@ pub struct Ledger {
     ran: Vec<(u32, u64)>,
     /// Pictures that came one after the other: when the last one was there, how many, how long that took altogether, and how long the slowest one of them
     row: Row,
+    /// Per-frame durations (us) collected during game mode for percentile and low-FPS reporting.
+    #[cfg(feature = "trace")]
+    gaps: Vec<u32>,
     /// Until when slow pictures are looked at, and from when on that may be again; how often it was told
     until: u64, again: u64, slow: u32,
 }
@@ -305,6 +308,8 @@ pub fn tick(vm: &mut Vm, now: u64) {
     let _ = write!(s, " Java {:.1}, idle {:.1}; threads: {}", ((all as f64 / 1e6 - known) / n).max(0.), l.idle as f64 / 1e6 / n, w.join(", "));
     let r = l.row;
     if r.n > 0 { let _ = write!(s, "; late {} of {}, {} ms at most", r.late, r.n, r.worst / 1_000_000); }
+    #[cfg(feature = "trace")]
+    if game && !l.gaps.is_empty() { frame_times(&mut s, &mut l.gaps); }
     let e = std::mem::take(&mut vm.ext.fw.pulse.even);
     if e.all > 0 { let _ = write!(s, "; uneven {} and not seen {} of {}", e.uneven, e.lost, e.all); }
     let (all, late) = crate::gl::host::lagged();
@@ -312,6 +317,13 @@ pub fn tick(vm: &mut Vm, now: u64) {
     let (w, h) = (vm.ext.fw.screen.w, vm.ext.fw.screen.h);
     let _ = write!(s, "; screen {w}x{h}{}", vm.host.way(count));
     vm.log(5, "tinydroid", &s);
+    #[cfg(feature = "trace")]
+    if game && crate::hands::perf_mask() != 0 {
+        if let Some(l) = crate::hands::perf_report() { vm.log(5, "perf", &l); }
+        if let Some(l) = crate::gl::host::perf_report() { vm.log(5, "perf", &l); }
+        #[cfg(target_arch = "x86_64")]
+        if let Some(l) = crate::a64::jit::perf_report() { vm.log(5, "perf", &l); }
+    }
     vm.ext.fw.ledger = Ledger { slow: keep.slow + !game as u32, told: keep.told + game as u32, ..keep };
     if game { begin(vm, now); }
 }
@@ -336,11 +348,42 @@ pub fn there(vm: &mut Vm, now: u64) {
         if let Some(o) = one { if SINGLE.with(|s| *s.get_or_init(|| std::env::var_os("TINYDROID_JANK").is_some())) { let s = o.tell(vm); vm.log(5, "one", &s); } }
     }
     let l = &mut vm.ext.fw.ledger;
-    if l.there(now, every) && !vm.ext.fw.game { vm.ext.fw.ledger.until = now + SPELL; }
+    #[cfg(feature = "trace")]
+    let prev_last = l.row.last;
+    let slow = l.there(now, every);
+    #[cfg(feature = "trace")]
+    if vm.ext.fw.game && l.on && crate::hands::perf_mask() & crate::hands::PERF_FRAME != 0 && l.gaps.len() < 10_000 { let d = now.saturating_sub(prev_last); if d > 0 && d <= STILL { l.gaps.push((d / 1000) as u32); } }
+    if slow && !vm.ext.fw.game { vm.ext.fw.ledger.until = now + SPELL; }
 }
+#[cfg(any(feature = "trace", test))]
+fn frame_times(s: &mut String, g: &mut [u32]) {
+    if g.len() >= 10 {
+        g.sort_unstable();
+        let at = |sl: &[u32], p: usize| sl[(sl.len() - 1) * p / 1000] as f64 / 1000.;
+        let low = |sl: &[u32], permille: usize| { let k = (sl.len() * permille / 1000).max(1); let avg = sl[sl.len() - k..].iter().map(|&v| v as u64).sum::<u64>() as f64 / k as f64; if avg > 0. { 1e6 / avg } else { 0. } };
+        let _ = write!(s, "; p50 {:.1} p95 {:.1} p99 {:.1} ms (1% low {:.1}, 0.1% low {:.1})", at(g, 500), at(g, 950), at(g, 990), low(g, 10), low(g, 1));
+        let spikes = g.iter().filter(|&&v| v > 100_000).count();
+        if spikes > 0 && g.len() - spikes >= 10 {
+            let st = &g[..g.len() - spikes];
+            let _ = write!(s, " [steady: p95 {:.1} p99 {:.1} ms, 1% low {:.1}, spikes >100ms: {spikes}]", at(st, 950), at(st, 990), low(st, 10));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn frame_time_tails() {
+        let mut s = String::new();
+        frame_times(&mut s, &mut [12_000; 9]);
+        assert!(s.is_empty());
+        let mut gaps = [10_000; 1000];
+        gaps[0] = 110_000;
+        frame_times(&mut s, &mut gaps);
+        assert!(s.contains("p50 10.0 p95 10.0 p99 10.0 ms (1% low 50.0, 0.1% low 9.1)"));
+        assert!(s.contains("steady: p95 10.0 p99 10.0 ms, 1% low 100.0, spikes >100ms: 1"));
+    }
     const MS: u64 = 1_000_000;
     #[test]
     fn pauses() {
