@@ -77,7 +77,8 @@ impl Client {
         true
     }
     /// Answers plain requests and turns one into a web socket.
-    fn hello(&mut self) -> bool {
+    /// `size`: that of the screen, so that the phone on the page has its shape before the first picture comes
+    fn hello(&mut self, size: (i32, i32)) -> bool {
         let e = match self.inp.windows(4).position(|w| w == b"\r\n\r\n") { Some(e) => e, None => return self.inp.len() < 16384 };
         let q = String::from_utf8_lossy(&self.inp[..e]).into_owned();
         self.inp.drain(..e + 4);
@@ -90,7 +91,7 @@ impl Client {
             self.out.extend(format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {k}\r\n\r\n").bytes());
             self.up = true;
         } else {
-            let (st, b) = if local && q.starts_with("GET / ") { ("200 OK", lang::page(include_str!("serve.html")).replace("/* gamepad */", include_str!("../../web/www/gamepad.js"))) } else { ("404 Not Found", String::new()) };
+            let (st, b) = if local && q.starts_with("GET / ") { ("200 OK", shaped(&lang::page(include_str!("serve.html")), size).replace("/* gamepad */", include_str!("../../web/www/gamepad.js"))) } else { ("404 Not Found", String::new()) };
             self.out.extend(format!("HTTP/1.1 {st}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{b}", b.len()).bytes());
         }
         true
@@ -150,6 +151,11 @@ pub fn take(data: &str, path: &str) -> Option<(String, bool)> {
     if std::io::copy(&mut f, &mut g.f).is_err() { g.left = 1; }
     g.done()
 }
+/// The page with a phone of this size
+fn shaped(page: &str, (w, h): (i32, i32)) -> String {
+    if w <= 0 || h <= 0 { return page.into(); }
+    page.replacen("<div id=\"p\">", &format!("<div id=\"p\" style=\"--a:{}\"{}>", w as f32 / h as f32, if w > h { " class=\"lie\"" } else { "" }), 1).replacen("width=\"720\" height=\"1280\"", &format!("width=\"{w}\" height=\"{h}\""), 1)
+}
 impl Serve {
     pub fn new(port: u16) -> Result<Serve, String> { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("port {port}: {e}"))?; let _ = l.set_nonblocking(true); crate::net::listens(&l); Ok(Serve { l, c: None, guests: vec![], data: String::new(), open: None, size: (0, 0) }) }
     pub fn resume(s: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::net::listens(&l); crate::os::sock::alone(raw(&l)); Some(Serve { guests: vec![], data: String::new(), open: None, size: (0, 0), l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); c.sound = v.get(2) == Some(&"1"); c }) }) } }
@@ -158,7 +164,8 @@ impl Serve {
         while crate::os::sock::knock(raw(&self.l)) { match self.l.accept() { Ok(x) => self.guests.push(Client::new(x.0, false)), Err(_) => break } }
         // no browser needs that many, and each one takes a descriptor
         self.guests.drain(..self.guests.len().saturating_sub(16));
-        self.guests.retain_mut(|g| g.flow() && (g.up || g.hello()));
+        let size = self.size;
+        self.guests.retain_mut(|g| g.flow() && (g.up || g.hello(size)));
         self.guests.iter().position(|g| g.up).map(|i| self.guests.remove(i))
     }
     /// The page is gone, or another one takes its place: nobody says any more that a key comes up there.
@@ -250,6 +257,14 @@ impl Front for Serve {
 mod tests {
     use super::*;
     use std::io::Read;
+    #[test]
+    fn the_page_has_the_shape_of_the_screen() {
+        let p = include_str!("serve.html");
+        let (up, lies) = (shaped(p, (720, 1600)), shaped(p, (1600, 720)));
+        assert!(up.contains("<div id=\"p\" style=\"--a:0.45\">") && up.contains("width=\"720\" height=\"1600\""));
+        assert!(lies.contains("<div id=\"p\" style=\"--a:2.2222223\" class=\"lie\">") && lies.contains("width=\"1600\" height=\"720\""));
+        assert_eq!(shaped(p, (0, 0)), p);
+    }
     fn client() -> Client { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap(); Client::new(TcpStream::connect(l.local_addr().unwrap()).unwrap(), true) }
     /// A piece of a message as a browser sends it
     fn piece(op: u8, last: bool, d: &[u8]) -> Vec<u8> {
