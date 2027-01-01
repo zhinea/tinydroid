@@ -1146,3 +1146,6 @@ Press the key that is to be another one.
 
 Space
 空格
+
+Since Tinydroid was opened, apps received {0} and sent {1} over the network. These numbers stay on this computer.
+自打开 Tinydroid 以来，应用通过网络接收了 {0}，发送了 {1}。这些数字只留在本机。

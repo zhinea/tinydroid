@@ -115,7 +115,7 @@ pub fn start(p: &Program) -> Result<Box<dyn Prog>, i32> {
     let mut c = Command::new(me);
     c.arg("--program").args(WITH.get().into_iter().flatten()).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     // with these it would write into the files of this process, or among what the program says
-    for n in ["TINYDROID_PID", "TINYDROID_CPU", "TINYDROID_HEAP", "TINYDROID_WROTE"] { c.env_remove(n); }
+    for n in ["TINYDROID_PID", "TINYDROID_CPU", "TINYDROID_HEAP", "TINYDROID_WROTE", "TINYDROID_TRAFFIC"] { c.env_remove(n); }
     // (in tests: it looks at its memory, too, but does not say so among what the app reads)
     if std::env::var_os("TINYDROID_STRICT_HEAP").is_some() { c.env("TINYDROID_STRICT_HEAP", "still"); }
     let child = c.spawn().map_err(|_| 11)?;

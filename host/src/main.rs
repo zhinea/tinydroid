@@ -187,7 +187,7 @@ const SAY: &str = "TINYDROID_SAY";
 fn leave(m: &mut Machine) {
     // an app that closes at once has often said why: that can be read for as long as it wanted
     if let (Some((t, at)), false, false) = (&m.vm.ext.fw.ui.toast, m.vm.ext.fw.pkg == "id.tinydroid.home", std::env::var_os(SAY).is_some()) { std::env::set_var(SAY, format!("{} {}", at.saturating_sub(m.vm.host.now()) / 1_000_000, t.replace('\0', "").chars().take(500).collect::<String>())); }
-    tinydroid_core::adb::exec::end(&mut m.vm); card::end(); web::end(); m.vm.ext.files.fs.sync(); tally::keep(m); std::env::set_var("TINYDROID_WROTE", disk::keep());
+    tinydroid_core::adb::exec::end(&mut m.vm); card::end(); web::end(); m.vm.ext.files.fs.sync(); tally::keep(m); std::env::set_var("TINYDROID_WROTE", disk::keep()); std::env::set_var("TINYDROID_TRAFFIC", net::keep());
 }
 /// How much went to the disk
 fn wrote() -> String { format!("written to the disk: {:.1} MB; only in RAM: {:.1} MB", os::written() as f64 / 1048576., disk::ram() as f64 / 1048576.) }
@@ -407,6 +407,7 @@ fn stress(m: &mut Machine, data: &str) {
 fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
     if std::env::var("TINYDROID_CLOCK").map_or(false, |v| v == "work") { SKIPPED.store(1_000_000_000, std::sync::atomic::Ordering::Relaxed); }
     if let Ok(k) = std::env::var("TINYDROID_WROTE") { disk::resume(&k); }
+    if let Ok(k) = std::env::var("TINYDROID_TRAFFIC") { net::resume(&k); }
     // (the settings lie in its folder)
     #[cfg(windows)]
     if o.window { window_first(&mut o)?; }
@@ -1018,6 +1019,7 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
                 Event::Other(s) if s == "pick" => w::pick(None),
                 Event::Other(s) if s.starts_with("fps ") => w::fps(s[4..].parse().unwrap_or(0)),
                 Event::Other(s) if s.starts_with("full ") => w::full(s.ends_with('1')),
+                Event::Other(s) if s == "traffic" => { m.tell("Ltinydroid/Prefs;", "traffic(Ljava/lang/String;)V", &net::keep()); }
                 Event::Other(s) if s.starts_with("typing ") => w::typing(s.ends_with('1')),
                 Event::Other(s) if s.starts_with("caret ") => { let v: Vec<i32> = s.split(' ').filter_map(|n| n.parse().ok()).collect(); if let [l, t, r, b] = v[..] { w::caret(l, t, r, b); } }
                 Event::Other(s) if s.starts_with("chosen ") => w::chosen(match &s[7..] { "on" => 1, "off" => 2, _ => 0 }),

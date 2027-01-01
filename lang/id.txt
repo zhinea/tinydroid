@@ -1146,3 +1146,6 @@ Tekan tombol yang akan menjadi tombol lain.
 
 Space
 Spasi
+
+Since Tinydroid was opened, apps received {0} and sent {1} over the network. These numbers stay on this computer.
+Sejak Tinydroid dibuka, aplikasi menerima {0} dan mengirim {1} lewat jaringan. Angka ini tetap di komputer ini.

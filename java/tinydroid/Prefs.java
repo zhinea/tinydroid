@@ -41,6 +41,16 @@ public final class Prefs {
     public static boolean meter() { return get("meter", "0").equals("1"); }
     public static void meter(boolean on) { put("meter", on ? "1" : "0"); apply(); }
 
+    /** Bytes that apps received and sent since Tinydroid was opened: asks the host, and the answer comes later. Where nobody counts, none comes. */
+    public static void traffic(java.util.function.BiConsumer<Long, Long> then) { counted = then; Sys.host("traffic"); }
+    private static java.util.function.BiConsumer<Long, Long> counted;
+    /** From the host */
+    static void traffic(String v) {
+        String[] n = v.split(" ");
+        if (counted != null && n.length == 2) counted.accept(Long.parseLong(n[0]), Long.parseLong(n[1]));
+        counted = null;
+    }
+
     /** Does everything go to the disk at once, as on a phone? If not, caches stay in memory. The host reads it when the next app starts. */
     public static boolean safe() { return get("safe", "0").equals("1"); }
     public static void safe(boolean on) { put("safe", on ? "1" : "0"); }

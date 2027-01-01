@@ -4,6 +4,13 @@ use crate::os::sock::{self, Sock};
 use tinydroid_core::vfs::{here, seen, v4, At, SELF, SIX, WLAN};
 use std::collections::{HashMap, VecDeque};
 
+/// Bytes that apps received (0) and sent (1) since Tinydroid was opened, for Settings. They stay on this computer.
+static TOTAL: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomic::AtomicU64::new(0) }; 2];
+pub fn total() -> (u64, u64) { (TOTAL[0].load(std::sync::atomic::Ordering::Relaxed), TOTAL[1].load(std::sync::atomic::Ordering::Relaxed)) }
+/// For the process of the next app, which goes on counting
+pub fn keep() -> String { let (a, b) = total(); format!("{a} {b}") }
+pub fn resume(s: &str) { if let Some((a, b)) = s.split_once(' ') { for (t, v) in TOTAL.iter().zip([a, b]) { t.store(v.parse().unwrap_or(0), std::sync::atomic::Ordering::Relaxed); } } }
+
 const EAGAIN: i32 = 11;
 const EINPROGRESS: i32 = 115;
 #[derive(PartialEq, Clone, Copy, Debug)]
@@ -107,6 +114,7 @@ impl Net {
     pub fn send(&mut self, h: i32, b: &[u8], to: Option<(&[u8], u16)>) -> Result<usize, i32> {
         let n = self.put(h, b, to)?;
         self.count[2] += n as u64; self.count[3] += n.div_ceil(1400) as u64;
+        TOTAL[1].fetch_add(n as u64, std::sync::atomic::Ordering::Relaxed);
         Ok(n)
     }
     fn put(&mut self, h: i32, b: &[u8], to: Option<(&[u8], u16)>) -> Result<usize, i32> {
@@ -134,7 +142,7 @@ impl Net {
         let (n, a) = sock::recv(s.fd, b, peek)?;
         let from = if s.udp { Some((inside(a, asks).to_vec(), a.1)) } else { None };
         self.busy();
-        if !peek { self.count[0] += n as u64; self.count[1] += n.div_ceil(1400) as u64; }
+        if !peek { self.count[0] += n as u64; self.count[1] += n.div_ceil(1400) as u64; TOTAL[0].fetch_add(n as u64, std::sync::atomic::Ordering::Relaxed); }
         Ok((n, from))
     }
     pub fn poll(&mut self, h: i32) -> u16 {
