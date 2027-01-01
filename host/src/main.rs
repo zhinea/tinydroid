@@ -530,6 +530,8 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
     let kept = o.afds.as_deref().and_then(|k| adb::Adb::resume(k, &mut m));
     let mut adb: Option<adb::Adb> = kept.or_else(|| { let p = o.adb?; match adb::Adb::new(p, &mut m) { Ok(a) => { if o.age == 0. { adb::Adb::hello(p); } Some(a) } Err(e) => { eprintln!("{e}"); None } } });
     m.open(&guest)?;
+    // the home screen and its settings are no app to come back to
+    if let (Some(w), at) = (&page, apk(&guest)) { if at.starts_with("/data/") { let n = called(&mut m, at).unwrap_or_else(|| at.rsplit('/').next().unwrap_or("").trim_end_matches(".apk").into()); w.borrow_mut().named(at, &n); } }
     let cmds: Vec<String> = o.script.split(';').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).flat_map(roam::parts).collect();
     let at = std::cell::Cell::new(0usize);
     #[cfg(windows)]
@@ -580,7 +582,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
             one::look(&mut m);
             for e in m.events() {
                 if close.is_some() && matches!(e, Event::Home) { return done(&mut m); }
-                let to = match e { Event::Home => String::new(), Event::Open(x) => x, Event::Keyboard(b) => { w.borrow_mut().tell(&format!("keyboard {}", b as i32)); continue; } Event::Crash(s) => { eprintln!("crash: {s}"); fell(&mut m, Some((&guest, &s))); continue; } Event::Drawn(_) => { fell(&mut m, None); continue; } Event::Other(s) if ["fps ", "typing ", "full ", "caret ", "window "].iter().any(|k| s.starts_with(k)) || s.starts_with("url http") || s.starts_with("language ") => { w.borrow_mut().tell(&s); continue; } Event::Other(s) if s.starts_with("reveal ") => { if let Some(p) = outside(&o.data, &o.share, &s[7..]) { println!("{p}"); if o.screen { w.borrow_mut().tell(&format!("reveal {p}")); } } continue; } Event::Other(s) if s == "pick" => { if w.borrow_mut().pick() { continue; } let t = tr!("Put the .apk file into {0}/data/app", o.data); tinydroid_core::fw::sysui::toast(&mut m.vm, &t, 5000); continue; } _ => continue };
+                let to = match e { Event::Home => w.borrow_mut().then().unwrap_or_default(), Event::Open(x) => x, Event::Keyboard(b) => { w.borrow_mut().tell(&format!("keyboard {}", b as i32)); continue; } Event::Crash(s) => { eprintln!("crash: {s}"); fell(&mut m, Some((&guest, &s))); continue; } Event::Drawn(_) => { fell(&mut m, None); continue; } Event::Other(s) if ["fps ", "typing ", "full ", "caret ", "window "].iter().any(|k| s.starts_with(k)) || s.starts_with("url http") || s.starts_with("language ") => { w.borrow_mut().tell(&s); continue; } Event::Other(s) if s.starts_with("reveal ") => { if let Some(p) = outside(&o.data, &o.share, &s[7..]) { println!("{p}"); if o.screen { w.borrow_mut().tell(&format!("reveal {p}")); } } continue; } Event::Other(s) if s == "pick" => { if w.borrow_mut().pick() { continue; } let t = tr!("Put the .apk file into {0}/data/app", o.data); tinydroid_core::fw::sysui::toast(&mut m.vm, &t, 5000); continue; } _ => continue };
                 become_(&to, "", t0.elapsed().as_secs_f64(), w.borrow_mut().keep(), &mut m, &mut adb, &mut talk);
             }
             if m.vm.exit_code.is_some() && close.is_some() { return done(&mut m); }
@@ -963,13 +965,14 @@ fn details() -> &'static str { tr!("The details are in the storage folder, in th
 /// Has an app ended in the library with which Google Play protects apps against changes? It checks them from a second process, which there is none here
 /// (docs/architecture.md, `fork`). We do not get around it, but whoever reads an address of memory takes it for a mistake of ours.
 fn guarded(why: &str) -> bool { why.contains("native code stopped: ") && why.contains(", pc libpairipcore.so+") }
+/// What an app is called on the home screen, if that has ever looked into it
+fn called(m: &mut Machine, at: &str) -> Option<String> { at.get(1..).and_then(|k| m.vm.ext.files.slurp(&format!("/data/system/apps/{}.txt", k.replace('/', "-")))).and_then(|t| String::from_utf8_lossy(&t).lines().nth(2).map(String::from)).filter(|n| !n.is_empty()) }
 /// An app has crashed (which, why; without a reason it did not answer any more and opens again): its process ends in a moment, so the next one, which is the home screen, tells the user.
 fn fell(m: &mut Machine, what: Option<(&str, &str)>) {
     if let Some((app, why)) = what {
         tally::crashed(m, why.is_empty());
         let at = apk(app);
-        // what it is called on the home screen, if that has ever looked into it
-        let known = at.get(1..).and_then(|k| m.vm.ext.files.slurp(&format!("/data/system/apps/{}.txt", k.replace('/', "-")))).and_then(|t| String::from_utf8_lossy(&t).lines().nth(2).map(String::from)).filter(|n| !n.is_empty());
+        let known = called(m, at);
         let n = known.as_deref().unwrap_or_else(|| at.rsplit('/').next().unwrap_or("").trim_end_matches(".apk"));
         let n = if n.is_empty() { tr!("The home screen") } else { n };
         // (core/src/a64/proc.rs; everything else is an exception of Java, in English on every phone)

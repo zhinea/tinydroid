@@ -42,13 +42,17 @@ pub trait Front {
     fn title(&mut self, _t: &str) {}
     /// Ask somebody for a file. False: there is no way to
     fn pick(&mut self) -> bool { false }
+    /// The app in front: where its file is, and what it is called. Nothing on the home screen
+    fn named(&mut self, _path: &str, _name: &str) {}
+    /// The app that somebody has chosen among the last ones. The one in front saves first, as if Home had been pressed, and then this one comes and not the home screen
+    fn then(&mut self) -> Option<String> { None }
     /// Has somebody closed it?
     fn closing(&mut self) -> bool { false }
     /// It is not there any more, and will not come back.
     fn gone(&self) -> bool { false }
 }
 /// `guests`: who has come and is not the screen. `data`: the storage folder, for files that are dropped on the page. `open`: an app that came that way.
-pub struct Serve { l: TcpListener, c: Option<Client>, guests: Vec<Client>, pub data: String, pub open: Option<String>, pub size: (i32, i32) }
+pub struct Serve { l: TcpListener, c: Option<Client>, guests: Vec<Client>, pub data: String, pub open: Option<String>, pub size: (i32, i32), app: (String, String), then: Option<String> }
 /// A file on its way in: what is there so far, where it goes, and how many bytes are missing
 struct Gift { f: std::fs::File, part: String, dir: String, name: String, left: u64 }
 /// `busy`: so many parts of the picture are on their way to the window; `new`: it has not got any yet; `held`: the keys that are down there;
@@ -150,9 +154,11 @@ pub fn take(data: &str, path: &str) -> Option<(String, bool)> {
     if std::io::copy(&mut f, &mut g.f).is_err() { g.left = 1; }
     g.done()
 }
+/// Is this the file of an app that somebody has installed?
+fn installed(data: &str, a: &str) -> bool { a.strip_prefix("/data/app/").is_some_and(|n| !n.is_empty() && !n.contains("..") && !n.contains(" intent:")) && std::path::Path::new(&format!("{data}{a}")).exists() }
 impl Serve {
-    pub fn new(port: u16) -> Result<Serve, String> { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("port {port}: {e}"))?; let _ = l.set_nonblocking(true); crate::net::listens(&l); Ok(Serve { l, c: None, guests: vec![], data: String::new(), open: None, size: (0, 0) }) }
-    pub fn resume(s: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::net::listens(&l); crate::os::sock::alone(raw(&l)); Some(Serve { guests: vec![], data: String::new(), open: None, size: (0, 0), l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); c.sound = v.get(2) == Some(&"1"); c }) }) } }
+    pub fn new(port: u16) -> Result<Serve, String> { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("port {port}: {e}"))?; let _ = l.set_nonblocking(true); crate::net::listens(&l); Ok(Serve { l, c: None, guests: vec![], data: String::new(), open: None, size: (0, 0), app: Default::default(), then: None }) }
+    pub fn resume(s: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::net::listens(&l); crate::os::sock::alone(raw(&l)); Some(Serve { guests: vec![], data: String::new(), open: None, size: (0, 0), app: Default::default(), then: None, l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); c.sound = v.get(2) == Some(&"1"); c }) }) } }
     /// Answers whoever comes, and waits for nobody: browsers open connections ahead and say nothing on them. Back comes a page that wants the screen.
     fn meet(&mut self) -> Option<Client> {
         while crate::os::sock::knock(raw(&self.l)) { match self.l.accept() { Ok(x) => self.guests.push(Client::new(x.0, false)), Err(_) => break } }
@@ -173,6 +179,8 @@ impl Front for Serve {
     /// Descriptors for `resume`, which keep the window connected over the change to another app.
     fn keep(&mut self) -> Option<String> { let f = |s: Sock| { crate::os::inherit(s); s.to_string() }; let mut s = f(raw(&self.l)); if let Some(c) = &self.c { if c.up && c.out.is_empty() { s += &format!(",{},{}", f(raw(&c.s)), c.sound as i32); } } Some(s) }
     fn opened(&mut self) -> Option<String> { self.open.take() }
+    fn named(&mut self, path: &str, name: &str) { self.app = (path.into(), name.into()); }
+    fn then(&mut self) -> Option<String> { self.then.take() }
     fn turned(&mut self, w: i32, h: i32) { self.size = (w, h); }
     /// Sleep until something happens on a socket, at most `ns`.
     fn sleep(&self, ns: u64, more: Vec<(crate::os::sock::Sock, bool)>) {
@@ -193,7 +201,7 @@ impl Front for Serve {
         if let Some(n) = self.meet() { self.part(m); self.c = Some(n); }
         let c = match &mut self.c { Some(c) => c, None => return };
         // (it may know from an app that was there before that somebody writes)
-        if std::mem::take(&mut c.new) { c.send(1, format!("fps {}", m.vm.ext.fw.pulse.rate).as_bytes()); c.send(1, format!("typing {}", m.vm.ext.fw.keymap.typing as i32).as_bytes()); m.expose(IRect::new(0, 0, i32::MAX >> 1, i32::MAX >> 1)); }
+        if std::mem::take(&mut c.new) { c.send(1, format!("app {}\t{}", self.app.0, self.app.1).as_bytes()); c.send(1, format!("fps {}", m.vm.ext.fw.pulse.rate).as_bytes()); c.send(1, format!("typing {}", m.vm.ext.fw.keymap.typing as i32).as_bytes()); m.expose(IRect::new(0, 0, i32::MAX >> 1, i32::MAX >> 1)); }
         let mut ok = c.flow();
         while let Some((op, d)) = c.next() {
             if op == 8 { ok = false; break; }
@@ -210,6 +218,8 @@ impl Front for Serve {
             match (w[0], v.len()) {
                 ("file", _) => { let (n, name) = w.get(1).and_then(|x| x.split_once(' ')).unwrap_or(("", "")); c.gift = n.parse().ok().and_then(|n| Gift::new(&self.data, n, name)); }
                 ("done", _) => { let r = c.gift.take().and_then(|g| g.done()); match r { Some((n, true)) => self.open = Some(format!("/data/app/{n}")), r => { tinydroid_core::fw::sysui::toast(&mut m.vm, &r.map_or(tr!("The file can't be copied").into(), |x| tr!("Copied to Downloads: {0}", x.0)), 5000); } } }
+                // (an app that has gone since then would leave nothing to go on with)
+                ("open", _) => { let a = w.get(1).copied().unwrap_or(""); if !installed(&self.data, a) { c.send(1, format!("gone {a}").as_bytes()); } else if self.app.0.is_empty() { self.open = Some(a.into()); } else { self.then = Some(a.into()); m.key(0, 3, 0); m.key(1, 3, 0); } }
                 ("ok", _) => c.busy = c.busy.saturating_sub(1), ("sound", _) => c.sound = true, ("turn", _) => m.turn(""), ("quick", _) => m.quick(), ("meter", _) => m.tell("Ltinydroid/Prefs;", "meter(Ljava/lang/String;)V", ""), ("fps", 1) => m.fps(v[0] as u32), ("t", 3) => m.touch(v[0] as i32, v[1], v[2]), ("w", 5) => m.wheel(v[0], v[1], v[2], v[3], v[4] != 0.), ("k", 3) => { let k = v[1] as i32; if !tinydroid_core::keymap::PAD.contains(&k) { c.held.retain(|h| *h != k); if v[0] == 0. { c.held.push(k); } } m.key(v[0] as i32, k, v[2] as i32); } ("x", _) => m.text(w.get(1).unwrap_or(&"")), ("c", _) => m.compose(w.get(1).unwrap_or(&"")), _ => {} }
         }
         if !ok { self.part(m); }
@@ -250,6 +260,17 @@ impl Front for Serve {
 mod tests {
     use super::*;
     use std::io::Read;
+    #[test]
+    fn only_what_is_installed_is_opened() {
+        let d = std::env::temp_dir().join(format!("tinydroid-last-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("data/app")).unwrap();
+        std::fs::write(d.join("data/app/my app.apk"), b"").unwrap();
+        std::fs::write(d.join("data/other"), b"").unwrap();
+        let is = |a| installed(d.to_str().unwrap(), a);
+        assert!(is("/data/app/my app.apk"));
+        for a in ["", "/data/app/", "/data/app/gone.apk", "/data/other", "/data/app/../other", "/data/app/my app.apk intent:#Intent;end"] { assert!(!is(a), "{a}"); }
+        std::fs::remove_dir_all(d).unwrap();
+    }
     fn client() -> Client { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap(); Client::new(TcpStream::connect(l.local_addr().unwrap()).unwrap(), true) }
     /// A piece of a message as a browser sends it
     fn piece(op: u8, last: bool, d: &[u8]) -> Vec<u8> {
