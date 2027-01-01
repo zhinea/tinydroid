@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 /// What the window wants from the program
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ask { Install(String), Say(String), /* an address from the browser */ Link(String), /* the panel above the three dots */ Quick, /* hold it another way */ Turn, /* count pictures */ Meter, /* fill the monitor */ Full(bool), Close }
-enum In { Touch(i32, f32, f32), /* where the mouse is, how far to go, whether that is a notch of a wheel */ Wheel(f32, f32, f32, f32, bool), /* down or up, code, shift and the like */ Key(bool, i32, i32), Text(String), /* what an input method is working on */ Half(String) }
+enum In { Touch(i32, f32, f32), /* where the mouse is, how far to go, whether that is a notch of a wheel */ Wheel(f32, f32, f32, f32, bool), /* down or up, code, shift and the like */ Key(bool, i32, i32), Text(String), Paste(String), ArmCopy, /* what an input method is working on */ Half(String) }
 struct State {
     wnd: H, tick: H, dev: (i32, i32), dots: i32, bar: i32, client: (i32, i32), at: Rect,
     focus: bool, pad: Pad, input: Vec<In>, asks: Vec<Ask>, down: bool, hover: i32, press: i32, high: u16,
@@ -30,7 +30,7 @@ struct State {
     /// the device was turned to this size, and the window follows with the first picture; pixels of the window for one of the device
     later: Option<(i32, i32)>, zoom: f32, /* is it maximized, and has it got back a size since then that may not fit the way the device is held now */ wide: bool, askew: bool,
     /// keys that are down, whether somebody writes text, whether the character of the last key is not wanted
-    /* which keys are down, and what each went down as */ held: Vec<(usize, i32)>, /* an input method works on something; where its list of words belongs, in points of the device */ half: bool, caret: [i32; 4], typing: bool, mute: bool,
+    /* which keys are down, and what each went down as */ held: Vec<(usize, i32)>, /* an input method works on something; where its list of words belongs, in points of the device */ half: bool, caret: [i32; 4], typing: bool, mute: bool, copy: Option<Instant>,
     game: bool, /* when the mouse has moved last and where, and whether one sees it */ mouse: (i32, i32), moved: Option<Instant>, gone: bool,
 }
 impl State {
@@ -40,7 +40,7 @@ static mut S: State = State {
     wnd: 0, tick: 0, dev: (0, 0), dots: 320, bar: 44, client: (0, 0), at: Rect { l: 0, t: 0, r: 0, b: 0 }, focus: false, pad: Pad::NEW, input: Vec::new(), asks: Vec::new(), down: false, hover: -1, press: -1, high: 0,
     whole: false, need: None, came: None, alone: None, parts: carry::Parts::NONE, again: Rect { l: 0, t: 0, r: 0, b: 0 }, when: 0, about: true,
     fps: 0, shown: false, old: 0, leaving: false, modal: false, busy: false, turn: None, helper: 0, first: None, drawn: false, next: 0, place: Rect { l: 0, t: 0, r: 0, b: 0 },
-    big: false, wish: false, up: false, back: Rect { l: 0, t: 0, r: 0, b: 0 }, later: None, zoom: 1., wide: false, askew: false, held: Vec::new(), half: false, caret: [0; 4], typing: false, mute: false, game: false, mouse: (0, 0), moved: None, gone: false,
+    big: false, wish: false, up: false, back: Rect { l: 0, t: 0, r: 0, b: 0 }, later: None, zoom: 1., wide: false, askew: false, held: Vec::new(), half: false, caret: [0; 4], typing: false, mute: false, copy: None, game: false, mouse: (0, 0), moved: None, gone: false,
 };
 #[allow(static_mut_refs)]
 fn s() -> &'static mut State { unsafe { &mut S } }
@@ -372,7 +372,7 @@ fn point(x: i32, y: i32) -> (f32, f32) { let t = s(); let a = t.at; ((x - a.l) a
 fn meta() -> i32 { let d = |k| unsafe { GetKeyState(k) < 0 }; (if d(0x10) { 0x41 } else { 0 }) | (if d(0x11) { 0x3000 } else { 0 }) | if unsafe { GetKeyState(0x14) } & 1 != 0 { 0x10_0000 } else { 0 } }
 fn key(c: i32) { let m = meta(); let i = &mut s().input; i.push(In::Key(true, c, m)); i.push(In::Key(false, c, m)); }
 /// Nothing is held down any more: somebody else gets the keys.
-fn release() { let t = s(); for (_, c) in std::mem::take(&mut t.held) { t.input.push(In::Key(false, c, 0)); } }
+fn release() { let t = s(); t.copy = None; for (_, c) in std::mem::take(&mut t.held) { t.input.push(In::Key(false, c, 0)); } }
 /// Which key of the keyboard this is. What it stands for may be something else when it comes up: with Shift on the number pad, or when somebody writes text by then. (Programs that press keys do not always say which one)
 fn which(a: usize, b: isize) -> usize { let k = b as usize >> 16 & 0x1ff; if k & 0xff != 0 { k } else { 0x200 | a } }
 /// The number that a key has in Android. Those with characters on them are keys only when nobody writes text.
@@ -386,13 +386,43 @@ fn code(a: usize, b: isize, typing: bool) -> i32 {
         0xbc => 55, 0xbe => 56, 0xbd => 69, 0xbb => 70, 0xba => 74, 0xde => 75, 0xdb => 71, 0xdd => 72, 0xdc => 73, 0xbf => 76, 0xc0 => 68, 0x6a => 155, 0x6b => 157, 0x6d => 156, 0x6e => 158, 0x6f => 154, _ => 0,
     }
 }
+// A clipboard belongs to whoever explicitly copied or pasted, not an app in the background.
+const CLIP_LIMIT: usize = 100_000;
+fn clip_open() -> bool {
+    unsafe { (0..20).any(|i| { if i > 0 { Sleep(5); } OpenClipboard(s().wnd) != 0 }) }
+}
+fn clipboard_text(v: &[u16]) -> String {
+    let n = v.iter().position(|c| *c == 0).unwrap_or(v.len()).min(CLIP_LIMIT);
+    String::from_utf16_lossy(&v[..n]).replace("\r\n", "\n")
+}
+fn clipboard_words(text: &str) -> Option<Vec<u16>> {
+    if text.contains('\0') || text.encode_utf16().count() > CLIP_LIMIT { return None; }
+    Some(text.replace("\r\n", "\n").replace('\n', "\r\n").encode_utf16().chain([0]).collect())
+}
 fn paste() {
+    s().copy = None;
+    if !clip_open() { return; }
     unsafe {
-        // only one can have it open at a time, and many look at what was just copied
-        if !(0..20).any(|i| { if i > 0 { Sleep(5); } OpenClipboard(s().wnd) != 0 }) { return; }
-        let h = GetClipboardData(13);
-        if h != 0 { let p = GlobalLock(h); if !p.is_null() { let n = (0..100_000).take_while(|i| *p.add(*i) != 0).count(); let v = String::from_utf16_lossy(std::slice::from_raw_parts(p, n)); GlobalUnlock(h); s().input.push(In::Text(v)); } }
+        let h = GetClipboardData(13); // CF_UNICODETEXT
+        // GlobalSize bounds the read even if a clipboard producer omitted its NUL.
+        if h != 0 { let n = (GlobalSize(h) / 2).min(CLIP_LIMIT + 1); let p = GlobalLock(h); if !p.is_null() { let v = clipboard_text(std::slice::from_raw_parts(p, n)); GlobalUnlock(h); if !v.is_empty() { s().input.push(In::Paste(v)); } } }
         CloseClipboard();
+    }
+}
+pub fn copy(text: &str) {
+    let t = s();
+    if !t.copy.take().is_some_and(|at| at.elapsed() < Duration::from_secs(2)) || unsafe { GetForegroundWindow() } != t.wnd { return; }
+    let Some(text) = clipboard_words(text) else { return };
+    unsafe {
+        let h = GlobalAlloc(2, text.len() * 2); // GMEM_MOVEABLE, as SetClipboardData needs
+        if h == 0 { return; }
+        let p = GlobalLock(h);
+        if p.is_null() { GlobalFree(h); return; }
+        std::ptr::copy_nonoverlapping(text.as_ptr(), p as *mut u16, text.len()); GlobalUnlock(h);
+        if !clip_open() { GlobalFree(h); return; }
+        let given = EmptyClipboard() != 0 && SetClipboardData(13, h) != 0;
+        CloseClipboard();
+        if !given { GlobalFree(h); }
     }
 }
 unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
@@ -501,14 +531,16 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
         0x100 | 0x104 => {
             // AltGr is Ctrl and Alt for Windows, and types something on many keyboards
             let (ctrl, alt, again) = (GetKeyState(0x11) < 0, GetKeyState(0x12) < 0, b >> 30 & 1 != 0);
-            if a == 0x56 && ctrl && !alt { paste(); return 0; }
+            if a == 0x56 && ctrl && !alt { t.mute = true; paste(); return 0; }
+            let copy = ctrl && !alt && matches!(a, 0x43 | 0x58);
+            if copy && !again { t.copy = Some(Instant::now()); t.input.push(In::ArmCopy); }
             // what is for the window and not for the device
             if a == 0x52 && ctrl && !alt { if !again { t.asks.push(Ask::Turn); } t.mute = true; return 0; }
             if a == 0x7a || a == 13 && alt { if !again { toggle(); } return 0; }
             if a == 0x79 { if !again { t.asks.push(Ask::Meter); } return 0; }
             // (Ctrl+Shift+F9 is for the keys of a game and never a text: core/src/keymap.rs)
             let k = which(a, b);
-            let (c, down) = match t.held.iter().find(|h| h.0 == k) { Some(h) => (h.1, true), None => (code(a, b, t.typing && !(a == 0x78 && ctrl && GetKeyState(0x10) < 0)), false) };
+            let (c, down) = match t.held.iter().find(|h| h.0 == k) { Some(h) => (h.1, true), None => (code(a, b, t.typing && !copy && !(a == 0x78 && ctrl && GetKeyState(0x10) < 0)), false) };
             t.mute = c != 0 && !alt;
             if t.mute { let m = meta(); t.input.push(In::Key(true, c, m)); if !down { t.held.push((k, c)); } return 0; }
         }
@@ -616,7 +648,7 @@ pub fn pump(m: &mut Machine) {
     if m.vm.ext.fw.keymap.wants_pad() && t.shown && t.focus && !t.modal && !t.leaving && unsafe { IsIconic(t.wnd) == 0 } {
         t.pad.poll(Instant::now(), gamepad::read, |d, c| t.input.push(In::Key(d, c, 0)));
     } else { t.unpad(); }
-    for i in std::mem::take(&mut t.input) { match i { In::Touch(a, x, y) => m.touch(a, x, y), In::Wheel(x, y, dx, dy, n) => m.wheel(x, y, dx, dy, n), In::Key(d, c, k) => m.key(!d as i32, c, k), In::Text(x) => m.text(&x), In::Half(x) => m.compose(&x) } }
+    for i in std::mem::take(&mut t.input) { match i { In::Touch(a, x, y) => m.touch(a, x, y), In::Wheel(x, y, dx, dy, n) => m.wheel(x, y, dx, dy, n), In::Key(d, c, k) => m.key(!d as i32, c, k), In::Text(x) => m.text(&x), In::Paste(x) => m.tell("Ltinydroid/Wm;", "paste(Ljava/lang/String;)V", &x), In::ArmCopy => m.tell("Ltinydroid/Misc$Clip;", "armCopy(Ljava/lang/String;)V", ""), In::Half(x) => m.compose(&x) } }
     let r = std::mem::take(&mut t.again);
     if r.r > r.l { m.expose(IRect::new(r.l, r.t, r.r, r.b)); }
     if !t.shown {
@@ -948,4 +980,24 @@ pub fn helper(d: &str, owner: H, files: &[String]) -> i32 {
     let r = match (app, kept.len()) { (Some(a), _) => a, (None, 0) => return 4, (None, 1) => format!("say {}", tr!("Copied to Downloads: {0}", kept[0])), (None, n) => format!("say {}", tr!("{0} {0|file|files} copied to Downloads", n)) };
     let _ = std::fs::write(picked(d), r);
     0
+}
+
+
+#[cfg(test)]
+mod clipboard_tests {
+    use super::{clipboard_text, clipboard_words, CLIP_LIMIT};
+    #[test]
+    fn host_text() {
+        let v: Vec<u16> = "abc\r\n😀é\0ignored".encode_utf16().collect();
+        assert_eq!(clipboard_text(&v), "abc\n😀é");
+        assert_eq!(clipboard_text(&[65, 66]), "AB");
+        assert_eq!(clipboard_text(&[]), "");
+        let text = "one\ntwo 😀é";
+        let data = clipboard_words(text).unwrap();
+        assert_eq!(data.last(), Some(&0));
+        assert_eq!(clipboard_text(&data), text);
+        assert_eq!(String::from_utf16_lossy(&data[..data.len()-1]), "one\r\ntwo 😀é");
+        assert!(clipboard_words("a\0b").is_none());
+        assert!(clipboard_words(&"x".repeat(CLIP_LIMIT + 1)).is_none());
+    }
 }

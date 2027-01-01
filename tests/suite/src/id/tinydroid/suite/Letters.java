@@ -147,6 +147,13 @@ public class Letters {
                 on.now(() -> half.invoke(null, "x")); on.now(() -> half.invoke(null, "")); on.now(() -> eq(e[0].getText().toString(), "a\u65e5\u672cb"));
                 // a letter with its sign, a picture beyond 16 bits
                 on.now(() -> type.invoke(null, "\u00e9\ud83d\ude00")); on.now(() -> eq(e[0].getText().toString(), "a\u65e5\u672c\u00e9\ud83d\ude00b"));
+                // A paste coming from the host replaces the selection and updates the real Android clipboard.
+                java.lang.reflect.Method paste = c.getDeclaredMethod("paste", String.class); paste.setAccessible(true);
+                android.content.ClipboardManager clipboard = s.getSystemService(android.content.ClipboardManager.class);
+                String pasted = "first\nsecond \u00e9\ud83d\ude00";
+                on.now(() -> e[0].selectAll());
+                on.now(() -> paste.invoke(null, pasted));
+                on.now(() -> { eq(e[0].getText().toString(), pasted); eq(clipboard.getPrimaryClip().getItemAt(0).getText().toString(), pasted); clipboard.clearPrimaryClip(); });
             } finally { on.now(() -> w[0].dismiss()); }
         });
         s.test("letters: from right to left", () -> {

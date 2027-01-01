@@ -84,6 +84,8 @@ impl Host for H {
     fn listening(&self) -> bool { self.sound.borrow().on }
     fn font(&mut self, script: &str) -> Option<(&'static [u8], usize)> { self.fonts.find(script) }
     fn audio(&mut self, pcm: &[i16]) { self.sound.borrow_mut().pcm.extend_from_slice(pcm) }
+    #[cfg(windows)]
+    fn clipboard(&mut self, text: &str) { if let View::Window = self.view { os::window::copy(text); } }
     /// While a computer sleeps, the clock of Windows goes on and that of Linux stands still. Apps know the latter:
     /// hours that nobody saw pass do not count, or everything that was to happen in them would happen at once.
     fn now(&self) -> u64 {

@@ -585,6 +585,9 @@ public abstract class Wm extends IWindowManager.Stub {
         if (w.focus != null) Sys.send(w.focus.in, new KeyEvent(SystemClock.uptimeMillis(), s, KeyCharacterMap.VIRTUAL_KEYBOARD, 0));
     }
 
+    /** Pasted text is also the device's primary clip; the existing input method inserts it. */
+    static void paste(String s) { Misc.Clip.fromHost(s); type(s); }
+
     /** The host's input method works on this; "" when it has given up or begins. Its list of words opens beside the caret, so the host hears where that is. */
     static void compose(String s) { Misc.Ime.compose(s); new Handler(Boot.looper).post(Wm::caret); }
     private static void caret() {

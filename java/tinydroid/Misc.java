@@ -145,6 +145,11 @@ public final class Misc {
         /** Text goes into a file too: the app where it is pasted runs in another process. */
         private static final File F = new File("/data/system/clip");
         private ClipData d; private boolean known;
+        private static long copyUntil;
+        /** A physical copy or cut shortcut on the host makes just one clipboard write public to that host. */
+        static synchronized void armCopy(String ignored) { copyUntil = SystemClock.uptimeMillis() + 2000; }
+        private static synchronized boolean takeCopy() { boolean armed = copyUntil > SystemClock.uptimeMillis(); copyUntil = 0; return armed; }
+        static void fromHost(String s) { takeCopy(); ((Clip) Services.get("clipboard")).set(ClipData.newPlainText("", s)); }
         private final List<IOnPrimaryClipChangedListener> ears = new java.util.concurrent.CopyOnWriteArrayList<>();
         private synchronized ClipData clip() { if (!known) { if (F.exists()) try { d = ClipData.newPlainText("", Apps.read(F)); } catch (java.io.IOException e) { } known = true; } return d; }
         private static CharSequence text(ClipData c) { return c == null || c.getItemCount() == 0 ? null : c.getItemAt(0).getText(); }
@@ -155,7 +160,12 @@ public final class Misc {
             try { c.writeToParcel(p, 0); p.setDataPosition(0); return ClipData.CREATOR.createFromParcel(p); } finally { p.recycle(); }
         }
         private void set(ClipData c) { ClipData n = copy(c); CharSequence t = text(n); byte[] b = t == null ? null : t.toString().getBytes(); synchronized (this) { d = n; known = true; if (b == null) F.delete(); else Apps.write(F, b); } for (IOnPrimaryClipChangedListener l : ears) try { l.dispatchPrimaryClipChanged(); } catch (RemoteException e) { } }
-        public void setPrimaryClip(ClipData c, String p, int u) { set(c); }
+        public void setPrimaryClip(ClipData c, String p, int u) {
+            boolean host = takeCopy();
+            set(c);
+            CharSequence t = text(c);
+            if (host && t != null && t.length() <= 100000) Sys.host("clipboard " + t);
+        }
         public void clearPrimaryClip(String p, int u) { set(null); }
         public ClipData getPrimaryClip(String p, int u) { return copy(clip()); }
         public ClipDescription getPrimaryClipDescription(String p, int u) { ClipData c = clip(); return c == null ? null : c.getDescription(); }

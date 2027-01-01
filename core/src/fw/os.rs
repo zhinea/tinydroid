@@ -406,6 +406,8 @@ pub fn register(n: &mut Nats) {
             "typing" => { crate::keymap::typing(vm, v == "1"); vm.ext.fw.cmds.push(s.clone()); }
             // the windows have their new size: show them
             "seen" => { let w = &mut vm.ext.fw.screen.wait; *w = (*w).min(1); }
+            // Clipboard contents are not commands to be queued or printed in diagnostic logs.
+            "clipboard" => vm.host.clipboard(v),
             _ => vm.ext.fw.cmds.push(s.clone()),
         }
         Ok(0)
