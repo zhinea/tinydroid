@@ -235,6 +235,10 @@ that begin with java, host, lang, apps or tools are complete.
       Copyright 2015 Google Inc. All rights reserved.
     Licence: [Apache-2.0]
 
+  fontkit: gfx/font.rs (AAT morx state table and ligature lookup; the reading of sbix tables)
+      Copyright (c) 2014-present Devon Govett
+    Licence: [MIT]
+
   libpng: the Paeth filter in gfx/image.rs
       Copyright (c) 2018 Cosmin Truta
       Copyright (c) 2016-2017 Glenn Randers-Pehrson

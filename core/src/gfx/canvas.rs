@@ -716,10 +716,15 @@ impl Ren {
         for g in &r.gs {
             let (f, bold, slant) = &r.fonts[g.f()];
             let gx = x + g.x;
-            if f.is_color() { if let Some(c) = f.color(g.g) { self.emoji(f, g.g, c, gx, y, r.size, pt); continue; } if self.painted(f, g.g, gx, y, r.size, pt) { continue; } }
+            let gy = y + g.y() * r.size;
+            if f.is_color() {
+                if let Some((c, overlay)) = f.bitmap(g.g) {
+                    self.emoji(f, g.g, c, gx, gy, r.size, pt);
+                    if !overlay { continue; }
+                } else if self.painted(f, g.g, gx, y, r.size, pt) { continue; }
+            }
             let skew = r.skew + if *slant { -0.25 } else { 0. };
             let gm = Matrix([r.size * r.sx, -skew.abs() * r.size * if skew > 0. { -1. } else { 1. }, 0., 0., r.size, 0., 0., 0., 1.]);
-            let gy = y + g.y() * r.size;
             let (dx, dy) = m.map(gx, gy);
             if dy + r.size * m.0[4] * 0.6 < clip.t as f32 && plain { continue; }
             if plain {
@@ -1270,6 +1275,45 @@ fn pad(m: &Mask, g: i32, sigma: f32) -> Mask {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sbix_outline_over_bitmap() {
+        // Glyph 1 has a white square for its bitmap and a rectangle over its left half.
+        let png = crate::gfx::image::encode_png(8, 8, true, &|_, _| 0xffff_ffff);
+        for flags in [1u16, 3] {
+            let mut data = vec![0u8; 12 + 7 * 16];
+            data[0..4].copy_from_slice(&0x10000u32.to_be_bytes());
+            data[5] = 7;
+            let mut table = |i: usize, tag: &[u8; 4], bytes: &[u8]| {
+                let o = 12 + i * 16;
+                let start = data.len() as u32;
+                data[o..o + 4].copy_from_slice(tag);
+                data[o + 8..o + 12].copy_from_slice(&start.to_be_bytes());
+                data[o + 12..o + 16].copy_from_slice(&(bytes.len() as u32).to_be_bytes());
+                data.extend_from_slice(bytes);
+            };
+            let mut head = [0; 54];
+            head[18] = 4; // 1024 units per em
+            table(0, b"head", &head);
+            table(1, b"hhea", &[0; 36]);
+            table(2, b"cmap", &[0; 4]);
+            table(3, b"maxp", &[0, 1, 0, 0, 0, 2]);
+            table(4, b"loca", &[0, 0, 0, 0, 0, 17]);
+            let glyph = [1i16, 0, 0, 512, 1024, 3, 0, 0x101, 0x101, 0, 512, 0, -512, 0, 0, 1024, 0];
+            table(5, b"glyf", &glyph.into_iter().flat_map(i16::to_be_bytes).collect::<Vec<_>>());
+            let mut sbix = vec![0, 1, 0, flags as u8, 0, 0, 0, 1, 0, 0, 0, 12, 0, 8, 0, 72, 0, 0, 0, 16, 0, 0, 0, 16];
+            sbix.extend((24 + png.len() as u32).to_be_bytes());
+            sbix.extend(b"\0\0\0\0png ");
+            sbix.extend(&png);
+            table(6, b"sbix", &sbix);
+            let font = Font::open(Box::leak(data.into_boxed_slice()), 0, "", 0xff00 + flags as u32).unwrap();
+            let run = Run { gs: vec![G::new(1, 0, 0., 0.)], fonts: vec![(Rc::new(font), false, false)], width: 8., size: 8., sx: 1., skew: 0. };
+            let mut px = [0u32; 64];
+            let mut r = Ren::new(Target { p: px.as_mut_ptr().cast(), w: 8, h: 8, stride: 32, fmt: Fmt::Rgba }, IRect::new(0, 0, 8, 8));
+            r.text(&run, 0., 8., &Paint { color: 0xff00_0000, ..Default::default() });
+            assert_eq!(px[4 * 8 + 6], 0xffff_ffff);
+            assert_eq!(px[4 * 8 + 2], if flags == 3 { 0xff00_0000 } else { 0xffff_ffff });
+        }
+    }
     fn dice() -> impl FnMut() -> u64 { let mut r = 0x1234_5678_9abc_def1u64; move || { r ^= r << 13; r ^= r >> 7; r ^= r << 17; r } }
     /// A clip that ends nowhere (Compose clips its refresh indicator only at the top, the other edges are Float.MAX_VALUE) hides nothing, also far from the corner
     #[test]

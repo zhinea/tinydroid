@@ -1,4 +1,4 @@
-// Parts follow Android (Apache-2.0), see NOTICE
+// Parts follow Android (Apache-2.0) and fontkit (MIT), see NOTICE
 //! TrueType: outlines, metrics and a small glyph cache.
 use super::geom::*;
 use super::raster::Mask;
@@ -17,7 +17,7 @@ pub(super) fn u32b(d: &[u8], o: usize) -> u32 { (u16b(d, o) as u32) << 16 | u16b
 
 pub struct Font {
     pub d: &'static [u8], pub id: u32, glyf: usize, loca: usize, long: bool, hmtx: usize, nh: u16, cmap: usize, cfmt: u16, pub upem: f32, pub ng: u16,
-    pub asc: f32, pub desc: f32, pub gap: f32, pub weight: u16, pub italic: bool, pub(super) kern: usize, cff: Option<Cff>, cbdt: (usize, usize), pub(super) colr: (usize, usize), pub path: String,
+    pub asc: f32, pub desc: f32, pub gap: f32, pub weight: u16, pub italic: bool, pub(super) kern: usize, cff: Option<Cff>, cbdt: (usize, usize), sbix: &'static [u8], morx: &'static [u8], pub(super) colr: (usize, usize), pub path: String,
     ascii: [u16; 128], under: (f32, f32), pub top: f32, pub bottom: f32, ttc: usize, var: Option<Var>,
     // substitutions of glyphs and their positions, and where those of a feature are, once somebody has asked
     pub(super) subst: usize, pub(super) place: usize, asked: RefCell<Vec<([u8; 4], [u8; 4], Rc<Vec<usize>>)>>,
@@ -184,7 +184,9 @@ impl Font {
         let base = if part(d, 0, 4) == b"ttcf" { if ttc as u32 >= u32b(d, 8) { return None; } u32b(d, 12 + ttc * 4) as usize } else { 0 };
         if !matches!(u32b(d, base), 0x10000 | 0x4f54544f | 0x74727565 | 0x74797031) { return None; }
         let nt = u16b(d, base + 4) as usize;
-        let t = |n: &[u8; 4]| (0..nt).map(|i| base + 12 + i * 16).find(|&o| part(d, o, o + 4) == n).map(|o| u32b(d, o + 8) as usize).unwrap_or(0);
+        let entry = |n: &[u8; 4]| (0..nt).map(|i| base + 12 + i * 16).find(|&o| part(d, o, o + 4) == n);
+        let t = |n| entry(n).map(|o| u32b(d, o + 8) as usize).unwrap_or(0);
+        let bytes = |n| entry(n).and_then(|o| d.get(u32b(d, o + 8) as usize..)?.get(..u32b(d, o + 12) as usize)).unwrap_or_default();
         let (head, hhea, cmap, os2, post) = (t(b"head"), t(b"hhea"), t(b"cmap"), t(b"OS/2"), t(b"post"));
         if head == 0 || hhea == 0 || cmap == 0 { return None; }
         let mut best = (0, 0, 0u16);
@@ -201,7 +203,7 @@ impl Font {
         let mut f = Font {
             d, id, glyf: t(b"glyf"), loca: t(b"loca"), long: i16b(d, head + 50) != 0, hmtx: t(b"hmtx"), nh: u16b(d, hhea + 34).max(1), cmap: best.1, cfmt: best.2, upem,
             ng: u16b(d, t(b"maxp") + 4), asc: -(i16b(d, hhea + 4) as f32) / upem, desc: -(i16b(d, hhea + 6) as f32) / upem, gap: i16b(d, hhea + 8) as f32 / upem,
-            weight: if os2 != 0 { u16b(d, os2 + 4) } else { 400 }, italic: os2 != 0 && u16b(d, os2 + 62) & 1 != 0, kern: t(b"kern"), cff, cbdt: (t(b"CBLC"), t(b"CBDT")), colr: (t(b"COLR"), t(b"CPAL")), path: path.into(), ascii: [0; 128],
+            weight: if os2 != 0 { u16b(d, os2 + 4) } else { 400 }, italic: os2 != 0 && u16b(d, os2 + 62) & 1 != 0, kern: t(b"kern"), cff, cbdt: (t(b"CBLC"), t(b"CBDT")), sbix: bytes(b"sbix"), morx: bytes(b"morx"), colr: (t(b"COLR"), t(b"CPAL")), path: path.into(), ascii: [0; 128],
             under: if post != 0 { (-(i16b(d, post + 8) as f32) / upem, i16b(d, post + 10) as f32 / upem) } else { (0.1, 0.05) },
             top: -(i16b(d, head + 42) as f32) / upem, bottom: -(i16b(d, head + 38) as f32) / upem, ttc, var: None, subst: t(b"GSUB"), place: t(b"GPOS"), asked: Default::default(), pairs: Default::default(), joins: Cell::new(None), lang: Cell::new((0, false)), plans: Default::default(),
         };
@@ -287,7 +289,7 @@ impl Font {
     /// Advance in ems.
     pub fn advance(&self, g: u16) -> f32 { (u16b(self.d, self.hmtx + g.min(self.nh - 1) as usize * 4) as f32 + self.var.as_ref().map_or(0., |v| v.width(self.d, g))) / self.upem }
     pub fn underline(&self) -> (f32, f32) { self.under }
-    pub fn is_color(&self) -> bool { self.cbdt.0 != 0 || self.colr.0 != 0 }
+    pub fn is_color(&self) -> bool { self.cbdt.0 != 0 || self.colr.0 != 0 || !self.sbix.is_empty() }
 
     fn at(&self, g: u16) -> Option<usize> {
         if g >= self.ng || self.glyf == 0 { return None; }
@@ -571,9 +573,16 @@ impl Font {
         if (m[0] | if free { m[1] } else { 0 }) >> c & 1 != 0 { long as usize } else { 0 }
     }
     /// PNG strike of a colour glyph: (png, bearing x, bearing y, ppem)
-    pub fn color(&self, g: u16) -> Option<(&'static [u8], f32, f32, f32)> {
+    pub fn color(&self, g: u16) -> Option<(&'static [u8], f32, f32, f32)> { self.bitmap(g).map(|(c, _)| c) }
+    /// Bit 1 of the sbix flags asks for the outline on top of the bitmap.
+    /// It applies only when that table supplied the picture.
+    pub(super) fn bitmap(&self, g: u16) -> Option<((&'static [u8], f32, f32, f32), bool)> {
+        if self.cbdt.0 != 0 { if let Some(c) = self.color_cbdt(g) { return Some((c, false)); } }
+        if self.sbix.is_empty() { return None; }
+        Some((Self::color_sbix(self.sbix, self.ng, g)?, u16b(self.sbix, 2) & 2 != 0))
+    }
+    fn color_cbdt(&self, g: u16) -> Option<(&'static [u8], f32, f32, f32)> {
         let (l, t) = self.cbdt;
-        if l == 0 { return None; }
         let d = self.d;
         let s = l + 8;
         let (ia, ni, ppem) = (l + u32b(d, s) as usize, u32b(d, s + 8) as usize, u8b(d, s + 45) as f32);
@@ -592,6 +601,171 @@ impl Font {
             return Some((part(d, p + hs + 4, p + hs + 4 + n), bx, by, ppem));
         }
         None
+    }
+    /// Apple's `sbix` table: PNG strikes per glyph, with the largest strike used for sharp scaling.
+    fn color_sbix<'a>(d: &'a [u8], ng: u16, mut g: u16) -> Option<(&'a [u8], f32, f32, f32)> {
+        let n = u32b(d, 4) as usize;
+        if g >= ng || n > 1024 || 8 + n * 4 > d.len() { return None; }
+        let record = |s: &'a [u8], x: u16| {
+            let o = 4 + x as usize * 4;
+            let (a, b) = (u32b(s, o) as usize, u32b(s, o + 4) as usize);
+            if a < 8 + ng as usize * 4 || a >= b { return None; }
+            s.get(a..b)
+        };
+        let mut best = None;
+        let mut ppem = 0;
+        for i in 0..n {
+            // Strikes are listed by size and can lie in any order in the file.
+            // Each ends at its own last glyph offset.
+            let start = u32b(d, 8 + i * 4) as usize;
+            if start < 8 + n * 4 { continue; }
+            let Some(s) = d.get(start..) else { continue };
+            let Some(s) = s.get(..u32b(s, 4 + ng as usize * 4) as usize) else { continue };
+            let p = u16b(s, 0);
+            if p > ppem && record(s, g).is_some() { best = Some(s); ppem = p; }
+        }
+        // References are local to this strike. A broken font can point back to itself.
+        let s = best?;
+        for _ in 0..32 {
+            let rec = record(s, g)?;
+            match part(rec, 4, 8) {
+                b"png " if rec.len() >= 32 => {
+                    let png = part(rec, 8, rec.len());
+                    return Some((png, i16b(rec, 0) as f32, u32b(png, 20) as f32 + i16b(rec, 2) as f32, ppem as f32));
+                }
+                b"dupe" | b"flip" if rec.len() >= 10 => {
+                    g = u16b(rec, 8);
+                    if g >= ng { return None; }
+                }
+                _ => return None,
+            }
+        }
+        None
+    }
+    /// AAT `morx`: non-contextual (4) and ligature (2) subtables, enough for Apple's emoji.
+    fn morx_ligature(&self, glyphs: &[u16]) -> Option<u16> {
+        let d = self.morx;
+        if d.is_empty() || glyphs.len() < 2 { return None; }
+        let mut g = glyphs.to_vec();
+        let mut chains = d.get(8..)?;
+        // All chains share a budget, including transitions that don't advance the input.
+        let mut ops = 65536usize;
+        for _ in 0..u32b(d, 4) {
+            ops = ops.checked_sub(1)?;
+            let len = u32b(chains, 4) as usize;
+            let chain = chains.get(..len)?;
+            chains = chains.get(len..)?;
+            let flags = u32b(chain, 0);
+            let nf = u32b(chain, 8) as usize;
+            let mut subs = chain.get(16usize.checked_add(nf.checked_mul(12)?)?..)?;
+            for _ in 0..u32b(chain, 12) {
+                ops = ops.checked_sub(1)?;
+                let len = u32b(subs, 0) as usize;
+                let data = subs.get(12..len)?;
+                let cov = u32b(subs, 4);
+                let horizontal = cov & 0x8000_0000 == 0 || cov & 0x2000_0000 != 0;
+                if u32b(subs, 8) & flags != 0 && horizontal {
+                    match cov & 0xff {
+                        4 => for x in &mut g {
+                            if *x != 0xffff { if let Some(v) = aat_lookup(data, *x) { *x = v; } }
+                        },
+                        2 => Self::morx_apply(data, cov & 0x4000_0000 != 0, &mut g, &mut ops)?,
+                        _ => {}
+                    }
+                }
+                subs = &subs[len..];
+            }
+        }
+        // Later subtables, even in another chain, see deleted glyphs as class 2.
+        g.retain(|&x| x != 0xffff);
+        if g.len() == 1 { Some(g[0]) } else { None }
+    }
+    fn morx_apply(d: &[u8], reverse: bool, g: &mut [u16], ops: &mut usize) -> Option<()> {
+        let ncls = u32b(d, 0) as usize;
+        if d.len() < 28 || ncls < 2 { return None; }
+        let table = |o| d.get(u32b(d, o) as usize..);
+        let (ct, sa, et) = (table(4)?, table(8)?, table(12)?);
+        let (actions, comps, ligs) = (table(16)?, table(20)?, table(24)?);
+        let mut stack = Vec::new();
+        let mut state = 0usize;
+        let mut pos = 0;
+        while pos <= g.len() {
+            *ops = ops.checked_sub(1)?;
+            let current = (pos < g.len()).then(|| if reverse { g.len() - 1 - pos } else { pos });
+            let cls = match current.map(|i| g[i]) {
+                None => 0,
+                Some(0xffff) => 2,
+                Some(x) => aat_lookup(ct, x).unwrap_or(1) as usize,
+            };
+            let c = if cls < ncls { cls } else { 1 };
+            let row = state.checked_mul(ncls)?.checked_add(c)?.checked_mul(2)?;
+            if row >= sa.len().saturating_sub(1) { return None; }
+            let eo = u16b(sa, row) as usize * 6;
+            let entry = et.get(eo..eo + 6)?;
+            state = u16b(entry, 0) as usize;
+            let flags = u16b(entry, 2);
+            if let Some(i) = current {
+                if flags & 0x8000 != 0 && g[i] != 0xffff && stack.last() != Some(&i) { stack.push(i); }
+                if flags & 0x2000 != 0 && !stack.is_empty() {
+                    let mut ao = u16b(entry, 4) as usize * 4;
+                    let mut li = 0usize;
+                    let mut cursor = stack.len();
+                    loop {
+                        *ops = ops.checked_sub(1)?;
+                        cursor = cursor.checked_sub(1)?;
+                        let cg = stack[cursor];
+                        if ao + 4 > actions.len() { return None; }
+                        let act = u32b(actions, ao);
+                        ao += 4;
+                        let off = (act << 2) as i32 >> 2;
+                        let component = usize::try_from(off + g[cg] as i32).ok()?;
+                        if component >= comps.len() / 2 { return None; }
+                        li = li.checked_add(u16b(comps, component * 2) as usize)?;
+                        if act & 0xc000_0000 != 0 {
+                            if li >= ligs.len() / 2 { return None; }
+                            // A later store includes this result and continues adding to the same index.
+                            for p in stack.drain(cursor + 1..) { g[p] = 0xffff; }
+                            g[cg] = u16b(ligs, li * 2);
+                        }
+                        if act & 0x8000_0000 != 0 { break; }
+                    }
+                }
+            }
+            if current.is_some() && flags & 0x4000 != 0 { continue; }
+            pos += 1;
+        }
+        Some(())
+    }
+}
+/// Lookup a glyph in an AAT LookupTable (formats 0, 2, 4, 6, 8).
+fn aat_lookup(d: &[u8], g: u16) -> Option<u16> {
+    let value = |o: usize| (o + 2 <= d.len()).then(|| u16b(d, o));
+    let ver = value(0)?;
+    match ver {
+        0 => value(2 + g as usize * 2),
+        2 | 4 | 6 => {
+            let size = if ver == 6 { 4 } else { 6 };
+            let n = value(4)? as usize;
+            if 12 + n * size > d.len() { return None; }
+            // Segments are ordered by their last glyph. Format 6 has one glyph per record.
+            let (mut lo, mut hi) = (0, n);
+            while lo < hi {
+                let mid = (lo + hi) / 2;
+                let e = 12 + mid * size;
+                let last = u16b(d, e);
+                if last < g { lo = mid + 1; continue; }
+                let first = if ver == 6 { last } else { u16b(d, e + 2) };
+                if first > g { hi = mid; continue; }
+                let v = u16b(d, e + size - 2);
+                return if ver == 4 { value(v as usize + (g - first) as usize * 2) } else { Some(v) };
+            }
+            None
+        }
+        8 => {
+            let i = g.checked_sub(value(2)?)?;
+            if i < value(4)? { value(6 + i as usize * 2) } else { None }
+        }
+        _ => None,
     }
 }
 struct Cs { st: Vec<f32>, x: f32, y: f32, hints: usize, wid: bool, open: bool }
@@ -711,7 +885,20 @@ impl Shaper {
             all.push((f.glyph(d), j));
         }
         let one = |v: &[(u16, usize)]| if v.len() > 1 { f.ligature(b"DFLT", b"ccmp", &v.iter().map(|x| x.0).collect::<Vec<_>>()).map(|(q, u)| (q, v[u - 1].1 - i)) } else { None };
-        one(&gs).or_else(|| one(&all))
+        if let Some(x) = one(&gs).or_else(|| one(&all)) { return Some(x); }
+        if f.morx.is_empty() || all.len() < 2 { return None; }
+        let mut best = None;
+        for v in [&gs, &all] {
+            // Allow a selector per character without trying unbounded prefixes of repeated selectors.
+            let glyphs: Vec<_> = v.iter().take(24).map(|x| x.0).collect();
+            for k in (2..=glyphs.len()).rev() {
+                let used = v[k - 1].1 - i;
+                if matches!(best, Some((_, n)) if n >= used) { break; }
+                if let Some(q) = f.morx_ligature(&glyphs[..k]) { best = Some((q, used)); break; }
+            }
+            if gs.len() == all.len() { break; }
+        }
+        best
     }
     /// Lay out a part of a UTF-16 text; what is around it matters where letters join. `adv`, if given, gets one advance per unit.
     pub fn shape(&mut self, all: &[u16], part: std::ops::Range<usize>, p: &super::paint::Paint, face: &Face, mut adv: Option<&mut Vec<f32>>, way: Way) -> Run {
@@ -944,6 +1131,181 @@ mod tests {
         assert_eq!(run("homehome", 0.).0, [home, home]);
         // a view that runs from right to left asks the rules for all scripts, and they know these pictures, too
         for (s, g) in [("home", home), ("home_work", work)] { assert_eq!(look(s, 0., Way::Look(Base::Right)), (vec![g], 1)); }
+    }
+    #[test]
+    fn apple_colour_emoji_lookups() {
+        let lookup = |words: &[u16], g| aat_lookup(&words.iter().flat_map(|w| w.to_be_bytes()).collect::<Vec<_>>(), g);
+        assert_eq!(lookup(&[0, 5, 6], 1), Some(6));
+        assert_eq!(lookup(&[8, 9, 2, 5, 6], 10), Some(6));
+        for (fmt, records) in [
+            (2, &[2, 6, 3, 0, 0, 0, 3, 2, 7, 8, 7, 9, 12, 11, 13][..]),
+            (4, &[4, 6, 3, 0, 0, 0, 3, 2, 30, 8, 7, 34, 12, 11, 38, 6, 7, 8, 9, 12, 13]),
+            (6, &[6, 4, 3, 0, 0, 0, 3, 7, 8, 9, 12, 13]),
+        ] {
+            for (g, v) in [(1, None), (3, Some(7)), (5, None), (8, Some(9)), (12, Some(13)), (13, None)] {
+                assert_eq!(lookup(records, g), v, "format {fmt}, glyph {g}");
+            }
+        }
+    }
+    #[test]
+    fn apple_colour_emoji_substitutions() {
+        let mut f = Font::open(include_bytes!("icons.ttf"), 0, "icons", 1).unwrap();
+        // A single type 4 subtable maps glyph 1 to .notdef and deletes glyph 2.
+        let words: &[u16] = &[2, 0, 0, 1, 0, 1, 0, 38, 0, 0, 0, 1, 0, 22, 0, 4, 0, 1, 8, 1, 2, 0, 0xffff];
+        f.morx = Box::leak(words.iter().flat_map(|w| w.to_be_bytes()).collect::<Vec<_>>().into_boxed_slice());
+        assert_eq!(f.morx_ligature(&[1, 2]), Some(0));
+        assert_eq!(f.morx_ligature(&[3, 2]), Some(3));
+        let t: Vec<u16> = "a1\u{fe0f}".encode_utf16().collect();
+        assert_eq!(Shaper::picture(&f, &t, 1, 1, 2), Some((f.glyph(0xfe0f), 2)));
+    }
+    #[test]
+    fn apple_colour_emoji_ligature_subtables() {
+        let mut f = Font::open(include_bytes!("icons.ttf"), 0, "icons", 1).unwrap();
+        // Each subtable joins two consecutive glyph IDs. Class 2 resets the pending match.
+        let sub = |first: u16, coverage: u16| [
+            0, 108, coverage, 2, 0, 1,
+            0, 5, 0, 28, 0, 38, 0, 58, 0, 76, 0, 84, 0, 94,
+            8, first, 2, 3, 4,
+            0, 0, 0, 1, 0,
+            0, 0, 0, 1, 2,
+            0, 0, 0, 1, 0x8000, 0, 0, 0xa000, 0,
+            0, 0, 0x8000, 0,
+            0, 0, 0, 0, 0, first + 2,
+        ];
+        let chain = [0, 1, 0, 124, 0, 0, 0, 1];
+        let table = |words: Vec<u16>| -> &'static [u8] {
+            Box::leak(words.iter().flat_map(|w| w.to_be_bytes()).collect::<Vec<_>>().into_boxed_slice())
+        };
+        for separate in [false, true] {
+            let mut words = vec![2, 0, 0, if separate { 2 } else { 1 }];
+            words.extend(if separate { chain } else { [0, 1, 0, 232, 0, 0, 0, 2] });
+            words.extend(sub(1, 0));
+            if separate { words.extend(chain); }
+            words.extend(sub(3, 0));
+            f.morx = table(words);
+            assert_eq!(f.morx_ligature(&[1, 2]), Some(3));
+            assert_eq!(f.morx_ligature(&[3, 4]), Some(5));
+            // The first match leaves [3, deleted, 4], so 3 and 4 stay separate.
+            assert_eq!(f.morx_ligature(&[1, 2, 4]), None);
+        }
+        for (coverage, expected) in [(0x8000, None), (0xa000, Some(3))] {
+            let mut words = vec![2, 0, 0, 1];
+            words.extend(chain);
+            words.extend(sub(1, coverage));
+            f.morx = table(words);
+            assert_eq!(f.morx_ligature(&[1, 2]), expected);
+        }
+    }
+    #[test]
+    fn apple_colour_emoji_deleted_glyph_dont_advance() {
+        let mut f = Font::open(include_bytes!("icons.ttf"), 0, "icons", 1).unwrap();
+        // Type 4 deletes glyph 4. Type 2 must visit the marker twice to return
+        // to state 1, where glyph 2 completes the ligature with glyph 1.
+        let words: &[u16] = &[
+            2, 0, 0, 1, 0, 1, 0, 168, 0, 0, 0, 2,
+            0, 20, 0, 4, 0, 1, 8, 4, 1, 0xffff,
+            0, 132, 0, 2, 0, 1,
+            0, 6, 0, 28, 0, 38, 0, 74, 0, 104, 0, 112, 0, 118,
+            8, 1, 2, 4, 5,
+            0, 0, 0, 0, 1, 0,
+            0, 0, 2, 0, 0, 4,
+            0, 0, 3, 0, 0, 0,
+            0, 0, 0, 1, 0x8000, 0, 2, 0x4000, 0, 1, 0, 0, 0, 0xa000, 0,
+            0, 0, 0x8000, 0,
+            0, 0, 0, 3,
+        ];
+        f.morx = Box::leak(words.iter().flat_map(|w| w.to_be_bytes()).collect::<Vec<_>>().into_boxed_slice());
+        assert_eq!(f.morx_ligature(&[1, 4, 2]), Some(3));
+    }
+    #[test]
+    fn apple_colour_emoji_deleted_glyph_action() {
+        let mut f = Font::open(include_bytes!("icons.ttf"), 0, "icons", 1).unwrap();
+        // Type 4 deletes glyph 4. Its marker triggers the join of glyphs 1 and 2
+        // without contributing a component of its own.
+        let words: &[u16] = &[
+            2, 0, 0, 1, 0, 1, 0, 164, 0, 0, 0, 2,
+            0, 20, 0, 4, 0, 1, 8, 4, 1, 0xffff,
+            0, 128, 0, 2, 0, 1,
+            0, 6, 0, 28, 0, 38, 0, 74, 0, 100, 0, 108, 0, 114,
+            8, 1, 2, 4, 5,
+            0, 0, 0, 0, 1, 0,
+            0, 0, 0, 0, 0, 2,
+            0, 0, 3, 0, 0, 0,
+            0, 0, 0, 1, 0x8000, 0, 2, 0x8000, 0, 0, 0x2000, 0, 0,
+            0, 0, 0x8000, 0,
+            0, 0, 0, 3,
+        ];
+        f.morx = Box::leak(words.iter().flat_map(|w| w.to_be_bytes()).collect::<Vec<_>>().into_boxed_slice());
+        assert_eq!(f.morx_ligature(&[1, 2, 4]), Some(3));
+    }
+    #[test]
+    fn apple_colour_emoji_stores() {
+        // Two components contribute 1 and 2. Store selects glyph 7 and Last replaces both with 9.
+        let words: &[u16] = &[
+            0, 5, 0, 28, 0, 38, 0, 48, 0, 66, 0, 74, 0, 80,
+            8, 1, 2, 3, 4,
+            0, 0, 0, 1, 2,
+            0, 0, 0, 0, 0x8000, 0, 0, 0xa000, 0,
+            0x4000, 0, 0x8000, 0,
+            0, 2, 1, 0, 7, 8, 9,
+        ];
+        let d: Vec<_> = words.iter().flat_map(|w| w.to_be_bytes()).collect();
+        let mut g = [1, 2];
+        let mut ops = 5;
+        assert_eq!(Font::morx_apply(&d, false, &mut g, &mut ops), Some(()));
+        assert_eq!(g, [9, 0xffff]);
+        assert_eq!(ops, 0);
+        for mut budget in 0..5 { assert_eq!(Font::morx_apply(&d, false, &mut [1, 2], &mut budget), None); }
+        for o in [19, 23, 27] {
+            let mut broken = d.clone();
+            broken[o] = 85;
+            assert_eq!(Font::morx_apply(&broken, false, &mut [1, 2], &mut 10), None);
+        }
+    }
+    #[test]
+    fn apple_colour_emoji_references() {
+        // Only the smaller strike has glyph 0. Its two references must stay in that strike.
+        let mut d = vec![0u8; 140];
+        for (o, v) in [(7, 2), (11, 16), (15, 88), (17, 32), (23, 20), (27, 30), (31, 40), (35, 72),
+                       (45, 1), (55, 2), (59, 3), (87, 26), (89, 64), (95, 20), (99, 20), (103, 52), (107, 52)] { d[o] = v; }
+        d[40..44].copy_from_slice(b"dupe");
+        d[50..54].copy_from_slice(b"flip");
+        d[60..64].copy_from_slice(b"png ");
+        d[112..116].copy_from_slice(b"png ");
+        assert_eq!(Font::color_sbix(&d, 3, 0), Some((&d[64..88], 0., 29., 32.)));
+        assert_eq!(Font::color_sbix(&d, 3, 1).unwrap().3, 64.);
+        // The directory still lists 32 before 64, but the 64 ppem strike comes first in the file.
+        let mut swapped = d.clone();
+        swapped[16..].rotate_left(72);
+        swapped[11] = 68;
+        swapped[15] = 16;
+        assert_eq!(Font::color_sbix(&swapped, 3, 0), Some((&d[64..88], 0., 29., 32.)));
+        assert_eq!(Font::color_sbix(&swapped, 3, 1).unwrap().3, 64.);
+        assert_eq!(Font::color_sbix(&swapped[..139], 3, 0), None);
+        d[55] = 0;
+        assert_eq!(Font::color_sbix(&d, 3, 0), None);
+    }
+    #[cfg(target_vendor = "apple")]
+    #[test]
+    fn apple_colour_emoji() {
+        let path = ["/System/Library/Fonts/Apple Color Emoji.ttc", "/Library/Fonts/Apple Color Emoji.ttc"].iter().find(|p| std::path::Path::new(p).exists()).copied().unwrap_or("/System/Library/Fonts/Apple Color Emoji.ttc");
+        let d: &'static [u8] = Box::leak(std::fs::read(path).unwrap().into_boxed_slice());
+        let f = Rc::new(Font::open(d, 0, path, 1).unwrap());
+        assert!(f.color(f.glyph(0x1f600)).is_some());
+        for s in ["🇨🇳", "👍🏽", "1️⃣", "🏳️‍🌈", "👨‍👩‍👧"] {
+            let gs: Vec<u16> = s.chars().map(|c| f.glyph(c as u32)).collect();
+            let g = f.morx_ligature(&gs).unwrap_or_else(|| panic!("no ligature for {s}"));
+            assert!(f.color(g).is_some(), "{s}");
+        }
+        let keycap: Vec<u16> = "a1️⃣👍".encode_utf16().collect();
+        let digit = f.glyph(b'1' as u32);
+        let key = f.morx_ligature(&[digit, f.glyph(0xfe0f), f.glyph(0x20e3)]).unwrap();
+        assert_eq!(Shaper::picture(&f, &keycap, 1, 1, digit), Some((key, 3)));
+        let pair = f.morx_ligature(&[f.glyph(0x1f44d), f.glyph(0x1f3fd)]).unwrap();
+        let prefix: Vec<u16> = "a👍🏽🏽".encode_utf16().collect();
+        assert_eq!(Shaper::picture(&f, &prefix, 1, 2, f.glyph(0x1f44d)), Some((pair, 4)));
+        let t: Vec<u16> = "👍🏽\u{200d}🦄".encode_utf16().collect();
+        assert_eq!(Shaper::picture(&f, &t, 0, 2, f.glyph(0x1f44d)), Some((pair, 5)));
     }
     #[test]
     fn letters_next_to_letters() {
