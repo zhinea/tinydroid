@@ -116,6 +116,7 @@ The port is open to this computer only, and it does not ask for a key. The shell
 | `--gl gpu`, `cpu`, `auto` | who draws OpenGL |
 | `--landscape` | hold the device lying, for apps that do not mind |
 | `--tv` | a television instead of a phone: 1920x1080 unless `--size` says something else, a remote control (the arrow keys, Enter and Esc) instead of fingers, and the page that an app has for televisions |
+| `--hide-bars` | no status bar, whatever the app asks for, so an app looks like a program of the computer. On Windows also the bar with the buttons under the picture is gone. On Linux and with `--serve` only the status bar goes away |
 | `--size WxH`, `--dpi N` | another screen, for example `--size 1080x1920 --dpi 480` |
 | `--locale id-ID` | another language and country than that of the computer |
 | `--565` | 16-bit colours, which takes less memory |

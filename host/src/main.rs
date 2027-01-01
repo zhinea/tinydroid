@@ -198,6 +198,7 @@ const FIRST: &str = "  (nothing)        a window with the home screen, on the di
 const HELP: &str = "  --serve PORT     show the screen at http://localhost:PORT
   --app FILE       install an APK for this run (repeatable); APKs in storage/data/app stay.
                    An archive (.xapk .apks .apkm .apk+ .zip) is installed for good, a folder with base.apk and its parts is used where it is
+  --hide-bars      no status bar: the app has the whole screen, like a window of the computer
   --net            let apps use the network of this computer
   --proxy URL      reach it through an HTTP proxy
   --no-stats       send no statistics in this run (docs/privacy.md); --no-telemetry is the same
@@ -273,6 +274,7 @@ fn main() {
             "--console" => { o.console = true; i -= 1; }
             "--game" | "--no-game" => { o.cfg.props.push(("tinydroid.game".into(), if a[i - 2] == "--game" { "on" } else { "off" }.into())); i -= 1; }
             "--tv" => { o.cfg.props.push(("tinydroid.tv".into(), "1".into())); tv = true; i -= 1; }
+            "--hide-bars" => { o.cfg.props.push(("tinydroid.bars".into(), "0".into())); i -= 1; }
             "--landscape" => { o.cfg.props.push(("tinydroid.rotate".into(), "1".into())); i -= 1; }
             "--script" => o.script = v,
             "--sys" => o.sys = v,
@@ -939,6 +941,7 @@ fn window_first(o: &mut Opt) -> Result<(), String> {
     if o.cfg.net { o.cfg.net = disk::text(format!("{d}\\network")).map_or(true, |s| s.trim() != "0"); }
     if !std::env::args().any(|a| a == "--size" || a == "--tv") { let (x, y, z) = w::fit(); o.cfg.w = x; o.cfg.h = y; if !std::env::args().any(|a| a == "--dpi") { o.cfg.dpi = z; } }
     if let Some((x, y, z)) = sharp(o, &d) { o.cfg.w = x; o.cfg.h = y; o.cfg.dpi = z; }
+    if o.cfg.props.iter().any(|p| p.0 == "tinydroid.bars" && p.1 == "0") { w::nobar(); }
     w::open(o.cfg.w, o.cfg.h, o.cfg.net);
     w::dots(o.cfg.dpi);
     Ok(())

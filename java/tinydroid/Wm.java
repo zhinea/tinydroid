@@ -61,7 +61,9 @@ public abstract class Wm extends IWindowManager.Stub {
     static int barHeight() { return 24 * Sys.display()[2] / 160; }
     Rect screen() { int[] d = Sys.display(); return new Rect(0, 0, d[0], d[1]); }
     private Rect screen(Win w) { return w == null || w.on == null ? screen() : w.on.all(); }
-    void bars() { Sys.host(barHidden ? "bar 0" : "bar 1"); }
+    void bars() { if (forced()) barHidden = true; Sys.host(barHidden ? "bar 0" : "bar 1"); }
+    /** --hide-bars: no status bar, whatever the app asks for. */
+    static boolean forced() { return "0".equals(android.os.SystemProperties.get("tinydroid.bars", "1")); }
 
     InsetsState insets(Win w) {
         InsetsState s = new InsetsState();
@@ -251,7 +253,7 @@ public abstract class Wm extends IWindowManager.Stub {
     void game() { hideBar(wish); }
     void hideBar(boolean h) {
         wish = h;
-        h |= Prefs.playing;
+        h |= Prefs.playing || forced();
         if (h == barHidden) return;
         barHidden = h;
         for (Win w : new ArrayList<>(wins)) changed(w);
