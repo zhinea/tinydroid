@@ -77,7 +77,7 @@ pub struct Jit {
     /// When old ones had to go the last time, and how many times twice as often is often because they have to go too often
     turned: Option<std::time::Instant>, press: u32,
     notes: Vec<u8>,
-    has: (bool, bool, bool),
+    has: (bool, bool, bool, bool),
     traps: bool,
     /// How many pages of `rw` may be in memory although nobody writes to them
     touched: u32,
@@ -280,7 +280,7 @@ pub fn has_aes() -> bool { std::arch::is_x86_feature_detected!("aes") && std::ar
 pub fn provide(s: Space, less: bool) {
     use std::arch::is_x86_feature_detected as f;
     let v3 = !less && f!("avx2") && f!("bmi1") && f!("bmi2") && f!("lzcnt");
-    let mut j = Box::new(Jit { s, all_of: s.len, top: 0, free: s.len, high: 0, st: Stubs::default(), tabs: [Tab::new(), Tab::new()], near: (0..HANDS).map(|_| [vec![], vec![]]).collect(), old: vec![], slots: COUNTS, regions: vec![], split: 0, turned: None, press: 0, notes: vec![], has: (v3, v3, v3 && f!("fma")), traps: s.traps, touched: 0, often: OFTEN, step: STEP, all: false, greedy: false, stats: Stats::default(), slow: Default::default(), odd: HashMap::new(), calm: None, more: false });
+    let mut j = Box::new(Jit { s, all_of: s.len, top: 0, free: s.len, high: 0, st: Stubs::default(), tabs: [Tab::new(), Tab::new()], near: (0..HANDS).map(|_| [vec![], vec![]]).collect(), old: vec![], slots: COUNTS, regions: vec![], split: 0, turned: None, press: 0, notes: vec![], has: (v3, v3, v3 && f!("fma"), f!("sse4.2")), traps: s.traps, touched: 0, often: OFTEN, step: STEP, all: false, greedy: false, stats: Stats::default(), slow: Default::default(), odd: HashMap::new(), calm: None, more: false });
     j.stubs();
     if j.all_of > USUAL { j.room(unsafe { GAME }); }
     unsafe { J = Some(j); ON = 2; }
@@ -360,7 +360,7 @@ impl Jit {
         self.put(0, &b);
         self.st.pool = self.rx(0);
         let start = b.len();
-        let mut a = Asm::new(self.rx(start), self.has.0, self.has.1);
+        let mut a = Asm::new(self.rx(start), self.has.0, self.has.1, self.has.3);
         let mx = |a: &mut Asm, load: bool, m: Rm| a.sse(N, 1, 0xae, false, if load { 2 } else { 3 }, m, 0);
         // enter(cpu, code)
         self.st.enter = a.here();

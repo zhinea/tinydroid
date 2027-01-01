@@ -22,7 +22,7 @@ fn start(less: bool) -> MutexGuard<'static, ()> {
     j.all = true;
     unsafe { EXACT = true; }
     let v3 = !less && std::arch::is_x86_feature_detected!("avx2");
-    j.has = (v3, v3, v3);
+    j.has = (v3, v3, v3, v3);
     crowd(false);
     never();
     j.s.len = USUAL.min(j.all_of);
@@ -191,6 +191,19 @@ fn one_by_one_in_a_crowd() { singles_(false, false, true); }
 fn one_by_one_old_processor() { singles(true, false); }
 #[test]
 fn one_by_one_other_numbers() { singles(false, true); }
+/// CRC32C needs SSE4.2; without it the instruction goes to the interpreter.
+#[test]
+fn crc32_on_old_processor() {
+    let _g = start(false);
+    jit().unwrap().has.3 = false;
+    let mut r = Rng::new(0x1234_5678_9abc_def1);
+    let mut l = Lab::new();
+    let mut c = state(&mut r, &l);
+    c.x[0] = 0;
+    c.x[1] = 0x1234_5678;
+    c.x[2] = 0x9abc_def0;
+    check(&mut l, &c, &[0x1ac0_5000 | 2 << 16 | 1 << 5, HLT], 1000, "crc32cb");
+}
 
 /// What is translated only when it has been reached often enough, as it is for apps
 fn slowly(often: u32) { let j = jit().unwrap(); (j.all, j.often) = (false, often); ALL.enough.store(j.enough(), Relaxed); }
