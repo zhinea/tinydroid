@@ -969,6 +969,12 @@ The file can't be copied to {0}
 Berkas tidak bisa disalin ke {0}
 
 # (a button that brings the keyboard)
+Volume up
+Naikkan volume
+
+Volume down
+Turunkan volume
+
 Keyboard
 Papan ketik
 

@@ -969,6 +969,12 @@ The file can't be copied to {0}
 无法将文件复制到“{0}”
 
 # (a button that brings the keyboard)
+Volume up
+调高音量
+
+Volume down
+调低音量
+
 Keyboard
 键盘
 
