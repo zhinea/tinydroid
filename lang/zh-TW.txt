@@ -1,0 +1,1148 @@
+# Traditional Chinese (Taiwan)
+#
+# Every text stands here in English first, and below it in this language.
+#
+# For another language, copy this file and name the copy after the language: de.txt, or pt-BR.txt for one country. Then write your words into the second line
+# of every pair. The first line stays as it is, because the program finds a text by it. What is missing here is shown in English.
+# "python3 tests/lang.py" tells what is missing, and what is not needed any more.
+#
+# {0} and {1} are places for a name or a number. They may stand in any order. {0|file|files} is the word that goes with the number {0}: the first one with 1,
+# the last one with all others. A language that has only one word for it just writes that. One that has more than two adds a pair with a rule, such as
+#   plurals
+#   *1 -*11 | *2 *3 *4 -*12 -*13 -*14
+# for Russian, and three words: {0|файл|файла|файлов}. *1 is every number that ends with 1, and 1 is only that one; - takes numbers out again.
+#
+# Lines that begin with # are notes like this one. Texts that Android has, too, are the ones that it has there (Android Open Source Project, see NOTICE).
+
+# ---- Used in many places ----
+
+Cancel
+取消
+
+OK
+確定
+
+Done
+完成
+
+Close
+關閉
+
+Open
+開啟
+
+Allow
+允許
+
+Don't allow
+不允許
+
+Install
+安裝
+
+Installing
+安裝中
+
+Uninstall
+解除安裝
+
+Delete
+刪除
+
+This can't be undone.
+此操作無法復原。
+
+Share
+分享
+
+Open with
+開啟方式
+
+Open APK
+開啟 APK
+
+Settings
+設定
+
+# (the app that shows files)
+Files
+檔案
+
+{0} {0|file|files}
+{0} 個檔案
+
+The file can't be read.
+無法讀取檔案。
+
+# (how full the storage is, and the name of the topmost folder)
+Storage
+儲存空間
+
+The storage may be full.
+儲存空間可能已滿。
+
+# ---- Home screen ----
+
+Apps
+應用程式
+
+RAM of the whole system, limit {0} MB
+整個系統的記憶體用量，上限 {0} MB
+
+Clear data
+清除資料
+
+Cleared the data of {0}
+已清除「{0}」的資料
+
+This APK can't be read
+無法讀取此 APK
+
+# ---- Settings ----
+
+Automatic
+自動
+
+On
+開啟
+
+Off
+關閉
+
+Applies from the next app you open.
+從下次開啟應用程式時起生效。
+
+Frames per second (FPS)
+影格率 (FPS)
+
+Dynamic
+動態
+
+Only draws when something has changed, in step with the monitor (about 60). Uses the least power.
+只在畫面有變化時繪製，並與螢幕更新率同步（約 60）。最省電。
+
+Less smooth, easiest on the CPU.
+流暢度較低，對 CPU 的負擔最小。
+
+Right for most monitors.
+適合大多數螢幕。
+
+For monitors with 90 Hz or more.
+適合 90 Hz 或以上的螢幕。
+
+For monitors with 120 Hz or more. Uses the most power.
+適合 120 Hz 或以上的螢幕。最耗電。
+
+This is how movement looks with the choice above. If an app can't keep up with it, the number is divided evenly, such as 120 to 60, so that nothing stutters. Games are not divided: every frame is shown as soon as it is ready, and Unity games that usually stop at 60 go up to 90 or 120, too. If a game runs too fast, choose 60.
+這裡呈現的就是上方設定下的動態效果。如果應用程式跟不上，影格率會平均降低（例如從 120 降到 60），以免畫面卡頓。遊戲不會降幀：每個影格一準備好就顯示，原本通常停在 60 的 Unity 遊戲也能提升到 90 或 120。如果遊戲跑得太快，請選擇 60。
+
+Game mode
+遊戲模式
+
+Turns on by itself when a game is opened.
+開啟遊戲時會自動啟用。
+
+For all apps, not only games.
+對所有應用程式生效，不限於遊戲。
+
+Games use as little RAM as other apps.
+遊戲佔用的記憶體和其他應用程式一樣少。
+
+In game mode RAM has no limit, and there are 60 frames per second unless something else is chosen above. All of this ends when the game is closed.
+遊戲模式下記憶體不受限制，而且除非上方另選影格率，否則為每秒 60 個影格。關閉遊戲後這些設定就失效。
+
+# (of the computer)
+Processor
+處理器
+
+Several cores at once
+同時使用多個核心
+
+Apps that have a lot to compute use up to four cores and are done sooner. Turn this off if an app has problems with it. Applies from the next app you open.
+運算量大的應用程式最多可使用四個核心，處理得更快。如果應用程式因此出現問題，請關閉這個選項。從下次開啟應用程式時起生效。
+
+Game graphics (OpenGL)
+遊戲畫面 (OpenGL)
+
+Graphics card
+顯示卡
+
+The graphics card for games, the processor for other apps.
+遊戲使用顯示卡，其他應用程式使用處理器。
+
+For all apps. The driver alone can use hundreds of MB of RAM.
+所有應用程式都使用顯示卡。光是驅動程式就可能佔用數百 MB 記憶體。
+
+Uses the least RAM. Choose this if a game looks wrong.
+最省記憶體。如果遊戲畫面異常，請選擇這個。
+
+Straight to the window
+直接顯示在視窗上
+
+What the graphics card draws is shown without being copied first, which is faster. Turn this off if a game stays blank or flickers.
+顯示卡繪製的畫面不先複製就直接顯示，速度更快。如果遊戲畫面一直空白或閃爍，請關閉這個選項。
+
+Web pages
+網頁
+
+Chrome or Chromium of this computer runs without a window, and only while a web page can be seen in an app.
+只在應用程式中看得到網頁時，才以沒有視窗的方式執行這台電腦上的 Chrome 或 Chromium。
+
+Hidden ones, too
+也包含隱藏的網頁
+
+Also for apps that load pages in the background. Uses more RAM.
+也適用於在背景載入網頁的應用程式。會佔用更多記憶體。
+
+Apps only get a button that opens the page in the computer's browser.
+應用程式只會得到一個按鈕，按下後在電腦的瀏覽器中開啟網頁。
+
+The number in the status bar does not include the RAM of this browser. It is shown separately, such as 38 MB + web 140 MB.
+狀態列上的數字不含這個瀏覽器佔用的記憶體，它會另外顯示，例如 38 MB + web 140 MB。
+
+Device
+裝置
+
+Language and time
+語言與時間
+
+Language, region, time zone and clock. Until you choose something, they are the same as on this computer.
+語言、地區、時區與時鐘。在您選擇之前，都與這台電腦相同。
+
+Status bar
+狀態列
+
+Show FPS
+顯示影格率
+
+How many frames were really shown in the last second.
+過去一秒實際顯示的影格數。
+
+Statistics
+統計資料
+
+Send statistics
+傳送統計資料
+
+Once a day: how well Tinydroid ran, which apps crashed, and what kind of computer it runs on.
+每天一次：Tinydroid 的執行狀況、哪些應用程式當掉，以及它所執行的電腦類型。
+
+Tinydroid sends statistics
+Tinydroid 會傳送統計資料
+
+Once a day Tinydroid reports how well it ran, which apps crashed, and what kind of computer it runs on. This helps us fix problems.
+Tinydroid 每天會回報一次執行狀況、哪些應用程式當掉，以及它所執行的電腦類型。這有助於我們修正問題。
+
+What is sent, and how to turn it off
+傳送哪些內容，以及如何關閉
+
+Cache in RAM
+快取在記憶體中
+
+Temporary videos and pictures of apps are not written to the SSD. Applies from the next app you open.
+應用程式的暫存影片與圖片不會寫入固態硬碟。從下次開啟應用程式時起生效。
+
+Since Tinydroid was opened: {0} written to the SSD, {1} kept in RAM.
+自 Tinydroid 啟動以來：已寫入固態硬碟 {0}，保留在記憶體 {1}。
+
+# ---- Settings: language and time ----
+
+Language and region
+語言與地區
+
+Same as the computer
+與電腦相同
+
+Same as the computer: {0}
+與電腦相同：{0}
+
+Choose a language
+選擇語言
+
+Search languages
+搜尋語言
+
+Time zone
+時區
+
+Search cities
+搜尋城市
+
+24-hour format
+24 小時制
+
+# ---- Files, and choosing one for an app ----
+
+Menu
+選單
+
+Downloads
+下載
+
+Pictures
+圖片
+
+Camera
+相機
+
+Videos
+影片
+
+Music
+音樂
+
+Documents
+文件
+
+# (the folder that the device has in common with the computer it runs on)
+Computer
+電腦
+
+No files here yet
+這裡還沒有檔案
+
+This folder can't be read
+無法讀取這個資料夾
+
+# (a time)
+today {0}
+今天 {0}
+
+{0} selected
+已選取 {0} 項
+
+Select
+選取
+
+Select all
+全選
+
+Sort by name
+依名稱排序
+
+Newest first
+最新的在前
+
+Largest first
+最大的在前
+
+New folder
+新增資料夾
+
+Folder name
+資料夾名稱
+
+Create
+建立
+
+The folder can't be created
+無法建立資料夾
+
+Rename
+重新命名
+
+That name can't be used
+無法使用這個名稱
+
+Copy
+複製
+
+Copy here
+複製到此處
+
+Copied
+已複製
+
+Move
+移動
+
+Move here
+移動到此處
+
+Moved
+已移動
+
+A folder can't be put inside itself
+資料夾不能放進它自己裡面
+
+Delete {0}?
+要刪除「{0}」嗎？
+
+Delete {0} {0|file|files}?
+要刪除 {0} 個檔案嗎？
+
+Deleted
+已刪除
+
+Still busy with the last task
+上一項工作還在進行
+
+Failed: {0}
+失敗：{0}
+
+Folders can't be shared
+資料夾無法分享
+
+Open folder on the computer
+在電腦上開啟資料夾
+
+Details
+詳細資料
+
+Location: {0}
+位置：{0}
+
+Modified: {0}
+修改時間：{0}
+
+# (how many things are in a folder)
+Items: {0}
+項目數：{0}
+
+Size: {0}
+大小：{0}
+
+Type: {0}
+類型：{0}
+
+Free space: {0}
+可用空間：{0}
+
+This picture is too large or can't be read
+圖片過大或無法讀取
+
+(Only the beginning is shown. The whole file has {0}.)
+（只顯示開頭部分。整份檔案有 {0}。）
+
+Choose a file
+選擇檔案
+
+Choose a folder
+選擇資料夾
+
+Choose a picture
+選擇圖片
+
+Choose a video
+選擇影片
+
+Choose audio
+選擇音訊
+
+# (how many have been marked)
+Choose {0}
+選擇 {0} 項
+
+No more than {0}
+最多 {0} 項
+
+Use this folder
+使用這個資料夾
+
+Save to
+儲存到
+
+Save
+儲存
+
+File name
+檔案名稱
+
+Enter a name first
+請先輸入名稱
+
+Replace the file?
+要取代檔案嗎？
+
+{0} is already in this folder.
+這個資料夾中已有「{0}」。
+
+Replace
+取代
+
+Keep both
+兩者都保留
+
+Can't write to this folder
+無法寫入這個資料夾
+
+Internal shared storage
+內部共用儲存空間
+
+# ---- Installing apps ----
+
+Version {0}, {1}
+版本 {0}，{1}
+
+Install {0}?
+要安裝「{0}」嗎？
+
+The app is copied to Tinydroid and appears on the home screen.
+應用程式會複製到 Tinydroid，並出現在主畫面。
+
+Installed, see the home screen
+已安裝，請看主畫面
+
+Install this app?
+要安裝這個應用程式嗎？
+
+Update this app? Its data stays.
+要更新這個應用程式嗎？應用程式資料會保留。
+
+Update
+更新
+
+Uninstall this app and delete its data?
+要解除安裝這個應用程式並刪除它的資料嗎？
+
+Reading the file
+正在讀取檔案
+
+Installing {0}: {1}%
+正在安裝「{0}」：{1}%
+
+Installing game data: {0}%
+正在安裝遊戲資料：{0}%
+
+Installed
+已安裝
+
+This app can't be installed
+無法安裝這個應用程式
+
+# (a reason follows, one of those below)
+Not installed. {0}
+未安裝。{0}
+
+The file is damaged, or it is not an APK.
+檔案已損毀，或不是 APK。
+
+This app only has code for other processors, not for arm64-v8a.
+這個應用程式只有其他處理器的程式碼，沒有 arm64-v8a 的。
+
+Its signature doesn't match the {0} that is already installed.
+它的簽章與已安裝的「{0}」不符。
+
+Uninstall the old one first if you still want to install this one.
+如果仍要安裝這個版本，請先解除安裝舊的。
+
+The file is incomplete, or it is not an app package.
+檔案不完整，或不是應用程式套件。
+
+The list of its contents is damaged.
+套件的內容清單已損毀。
+
+The package ends too early.
+套件結束得太早。
+
+The package is incomplete or damaged.
+套件不完整或已損毀。
+
+{0} can't be read from the package.
+無法從套件讀取「{0}」。
+
+{0} is damaged.
+「{0}」已損毀。
+
+There is no app in it.
+裡面沒有應用程式。
+
+This is only a part of the app. Use the whole package (.xapk, .apks, .apkm).
+這只是應用程式的一部分。請使用完整的套件（.xapk、.apks、.apkm）。
+
+There isn't enough storage space: {0} needed, {1} free.
+儲存空間不足：需要 {0}，可用 {1}。
+
+{0} is no longer in the storage folder. Install the app again.
+儲存資料夾中已找不到「{0}」。請重新安裝應用程式。
+
+{0} can't be opened because the file is damaged. Install the app again.
+檔案已損毀，無法開啟「{0}」。請重新安裝應用程式。
+
+There is no Play Store here
+這裡沒有 Play 商店
+
+This app is on Google Play, and Tinydroid has no Google Play. If it is open source, F-Droid may have it, too.
+這個應用程式在 Google Play 上，但 Tinydroid 沒有 Google Play。如果它是開放原始碼的，F-Droid 可能也有。
+
+This page is on Google Play, and Tinydroid has no Google Play.
+這個頁面在 Google Play 上，但 Tinydroid 沒有 Google Play。
+
+# (another app)
+Search in {0}
+在 {0} 中搜尋
+
+Search on the F-Droid site
+在 F-Droid 網站搜尋
+
+Open in the computer's browser
+在電腦的瀏覽器中開啟
+
+# ---- What an app may do ----
+
+Contacts
+聯絡人
+
+Calendar
+行事曆
+
+SMS
+簡訊
+
+Call logs
+通話記錄
+
+Allow {0} to access your contacts?
+要允許「{0}」存取您的聯絡人嗎？
+
+Allow {0} to access your calendar?
+要允許「{0}」存取您的行事曆嗎？
+
+Allow {0} to send and view SMS messages?
+要允許「{0}」傳送與檢視簡訊嗎？
+
+Allow {0} to access your phone call logs?
+要允許「{0}」存取您的通話記錄嗎？
+
+Allow {0} to see which apps are used and when?
+要允許「{0}」查看使用了哪些應用程式，以及使用的時間嗎？
+
+Allow {0} to display over other apps?
+要允許「{0}」顯示在其他應用程式上層嗎？
+
+Allow {0} to change the settings of this device?
+要允許「{0}」變更這個裝置的設定嗎？
+
+Allow {0} to install other apps?
+要允許「{0}」安裝其他應用程式嗎？
+
+Let {0} always run in the background?
+要讓「{0}」一直在背景執行嗎？
+
+Always run in the background
+一直在背景執行
+
+Set {0} as your default SMS app?
+要將「{0}」設為預設簡訊應用程式嗎？
+
+Set {0} as your default phone app?
+要將「{0}」設為預設電話應用程式嗎？
+
+This app will be able to use SMS, contacts and call logs on this device.
+這個應用程式將能使用這個裝置上的簡訊、聯絡人與通話記錄。
+
+Current default: {0}
+目前的預設：{0}
+
+Set as default
+設為預設
+
+Allow {0} to modify this item?
+要允許「{0}」修改這個項目嗎？
+
+Allow {0} to modify {1} {1|item|items}?
+要允許「{0}」修改 {1} 個項目嗎？
+
+Allow {0} to move this item to trash?
+要允許「{0}」將這個項目移到垃圾桶嗎？
+
+Allow {0} to move {1} {1|item|items} to trash?
+要允許「{0}」將 {1} 個項目移到垃圾桶嗎？
+
+Items in the trash are deleted after 30 days.
+垃圾桶中的項目會在 30 天後刪除。
+
+Allow {0} to move this item out of trash?
+要允許「{0}」將這個項目移出垃圾桶嗎？
+
+Allow {0} to move {1} {1|item|items} out of trash?
+要允許「{0}」將 {1} 個項目移出垃圾桶嗎？
+
+Allow {0} to delete this item?
+要允許「{0}」刪除這個項目嗎？
+
+Allow {0} to delete {1} {1|item|items}?
+要允許「{0}」刪除 {1} 個項目嗎？
+
+Connection request
+連線要求
+
+{0} wants to set up a VPN connection that allows it to monitor network traffic. Only accept if you trust the source.
+「{0}」要求建立 VPN 連線，建立後可以監控網路流量。只有在信任來源時才接受。
+
+Can't record the screen
+無法錄製螢幕
+
+{0} wants to record or share the screen. This device can't do that yet.
+「{0}」想要錄製或分享螢幕。這個裝置目前還不能這麼做。
+
+# ---- What an app asks for ----
+
+Add account
+新增帳號
+
+# (what kind of account)
+Add account: {0}
+新增帳號：{0}
+
+Choose an account for {0}
+為「{0}」選擇帳號
+
+No accounts
+沒有帳號
+
+{0} wants to use an account of this device, but there is none that fits.
+「{0}」想使用這個裝置上的帳號，但沒有符合的。
+
+No certificates
+沒有憑證
+
+{0} asks for a certificate to sign in, but there is none on this device.
+「{0}」需要憑證才能登入，但這個裝置上沒有憑證。
+
+Certificates can't be installed on this device.
+這個裝置無法安裝憑證。
+
+Choose a contact
+選擇聯絡人
+
+There are no contacts on this device yet.
+這個裝置上還沒有聯絡人。
+
+# (a list of sounds to choose from)
+Sounds
+音效
+
+Default sound
+預設音效
+
+# (no sound at all)
+Silent
+靜音
+
+Ringtone
+鈴聲
+
+Notification sound
+通知音效
+
+Alarm sound
+鬧鐘音效
+
+This picture can't be opened
+無法開啟這張圖片
+
+The picture can't be saved
+無法儲存圖片
+
+# ---- Sharing, printing, downloads ----
+
+Install the app
+安裝應用程式
+
+It opens right after that
+安裝後會立即開啟
+
+Save to Files
+儲存到「檔案」
+
+In the Downloads folder
+在下載資料夾中
+
+Copy text
+複製文字
+
+Text copied
+已複製文字
+
+Saved to Downloads: {0}
+已儲存到下載：{0}
+
+{0} {0|file|files} saved to Downloads
+已將 {0} 個檔案儲存到下載
+
+Print {0}
+列印「{0}」
+
+# (how the paper lies)
+Landscape
+橫向
+
+Save as PDF
+另存為 PDF
+
+This can't be printed
+無法列印這個內容
+
+Downloaded: {0}
+已下載：{0}
+
+Couldn't download {0}
+無法下載「{0}」
+
+# ---- Short messages ----
+
+# (a button that takes all notifications away)
+Clear all
+全部清除
+
+# (a button beside an answer to a notification)
+Send
+傳送
+
+Volume {0}%
+音量 {0}%
+
+# (a name in the list of apps that can open a page)
+Browser on the computer
+電腦上的瀏覽器
+
+No apps can perform this action.
+沒有應用程式可以執行這個動作。
+
+{0} has no screen to open
+「{0}」沒有可開啟的畫面
+
+Tinydroid has no settings page for this
+Tinydroid 沒有這方面的設定頁面
+
+This device can't make phone calls
+這個裝置無法撥打電話
+
+This device has no camera
+這個裝置沒有相機
+
+There is no SMS app yet
+還沒有簡訊應用程式
+
+There is no email app yet
+還沒有電子郵件應用程式
+
+There is no clock app yet
+還沒有時鐘應用程式
+
+There is no calendar app yet
+還沒有行事曆應用程式
+
+This app only works in portrait
+這個應用程式只能在直向使用
+
+This app only works in landscape
+這個應用程式只能在橫向使用
+
+Web pages are turned off in the settings
+設定中已關閉網頁功能
+
+Web pages can't be shown here
+這裡無法顯示網頁
+
+This computer has no Chrome or Chromium
+這台電腦沒有 Chrome 或 Chromium
+
+Full screen. F11 brings the window back, Esc is still the back button. The other buttons appear when the mouse touches the bottom edge.
+已進入全螢幕。按 F11 可回到視窗，Esc 仍是返回鍵。將滑鼠移到畫面下緣就會出現其他按鈕。
+
+The next time you open this game, its picture will be sharper.
+下次開啟這個遊戲時，畫面會更清晰。
+
+The next time you open this game, its picture will be as sharp as the monitor. F11 brings the window back.
+下次開啟這個遊戲時，畫面會和螢幕一樣清晰。按 F11 可回到視窗。
+
+The graphics card can't keep up. The next time you open this game, its picture will be a little less sharp, so that it runs smoothly.
+顯示卡效能不足。為了讓遊戲順暢，下次開啟這個遊戲時畫面會稍微不那麼清晰。
+
+The graphics card isn't used this time, because Tinydroid stopped unexpectedly last time.
+這次不使用顯示卡，因為 Tinydroid 上次意外結束。
+
+# ---- When an app has stopped ----
+
+# (an app, and why)
+{0} has stopped: {1}.
+{0} 已停止：{1}。
+
+{0} can't run here: it is protected by Google Play, and that protection does not work in Tinydroid.
+{0} 無法在這裡執行：它受到 Google Play 保護，而這層保護在 Tinydroid 中無法運作。
+
+# (such a why)
+it closed itself (code {0})
+它自行關閉（代碼 {0}）
+
+# (an app that has stopped)
+The home screen
+主畫面
+
+{0} didn't respond and was opened again.
+{0} 沒有回應，已重新開啟。
+
+The app stopped while opening (code {0}).
+應用程式在開啟時停止（代碼 {0}）。
+
+The app stopped because of an error.
+應用程式因錯誤而停止。
+
+The app stopped because of an error and was opened again.
+應用程式因錯誤而停止，已重新開啟。
+
+The app got stuck.
+應用程式卡住了。
+
+The app got stuck and was opened again.
+應用程式卡住了，已重新開啟。
+
+The details are in the storage folder, in the file tinydroid.log.
+詳細資料在儲存資料夾中的 tinydroid.log 檔案裡。
+
+# ---- The window on Windows, and the page of --serve ----
+
+Back
+返回
+
+Home
+主畫面
+
+Network on
+網路已開啟
+
+Network off
+網路已關閉
+
+Dynamic FPS
+動態影格率
+
+# (a button that leaves the full screen)
+Window
+視窗
+
+Full screen
+全螢幕
+
+Exit full screen
+離開全螢幕
+
+Dynamic (follows the monitor, as needed)
+動態（依需要跟著螢幕）
+
+Game mode: automatic
+遊戲模式：自動
+
+Game mode: on
+遊戲模式：開啟
+
+Game mode: off
+遊戲模式：關閉
+
+Rotate screen
+旋轉螢幕
+
+# (in the title of the window)
+game mode
+遊戲模式
+
+Tinydroid, opening...
+Tinydroid，正在開啟…
+
+An app wants to open this page in the browser:
+有應用程式想在瀏覽器中開啟這個頁面：
+
+Android apps
+Android 應用程式
+
+All files
+所有檔案
+
+Too many files at once. Drag in a few at a time, or the folder they are in.
+一次拖進太多檔案了。請一次拖幾個，或直接拖進它們所在的資料夾。
+
+The file can't be opened.
+無法開啟檔案。
+
+Copied to Downloads: {0}
+已複製到下載：{0}
+
+{0} {0|file|files} copied to Downloads
+已將 {0} 個檔案複製到下載
+
+{0} can't be copied: {1}
+無法複製「{0}」：{1}
+
+The file can't be copied
+無法複製檔案
+
+# (a folder)
+The file can't be copied to {0}
+無法將檔案複製到「{0}」
+
+# (a button that brings the keyboard)
+Keyboard
+鍵盤
+
+Rotate
+旋轉
+
+Frames per second
+影格率
+
+Connecting
+正在連線
+
+Disconnected, trying again
+已中斷連線，正在重試
+
+Copying {0}
+正在複製「{0}」
+
+{0} MB RAM, {1} MB of it can't be released
+記憶體 {0} MB，其中 {1} MB 無法釋放
+
+browser for web pages: {0} MB
+網頁瀏覽器：{0} MB
+
+Put the .apk file into {0}/data/app
+請將 .apk 檔案放進 {0}/data/app
+
+# ---- Starting ----
+
+Tinydroid is already running on this computer. A computer can only run one.
+Tinydroid 已在執行中。一部電腦只能執行一個 Tinydroid。
+
+Tinydroid is already running on this computer, as administrator. A computer can only run one.
+Tinydroid 已以系統管理員身分在這台電腦上執行。一部電腦只能執行一個 Tinydroid。
+
+Tinydroid is already running on this computer: without a window, for another user or in a sandbox. A computer can only run one.
+Tinydroid 已在執行中：可能沒有視窗、由其他使用者啟動，或在沙箱中執行。一部電腦只能執行一個 Tinydroid。
+
+Tinydroid can't make sure that it is the only one on this computer: {0}
+Tinydroid 無法確認這台電腦上是不是只有它在執行：{0}
+
+Tinydroid doesn't run in a virtual machine, an emulator or a container. Start it on the computer itself. ({0})
+Tinydroid 不能在虛擬機、模擬器或容器中執行。請直接在電腦上啟動它。（{0}）
+
+Close that one first, then check again.
+請先關閉那一個，然後再檢查一次。
+
+The Tinydroid that is open can't take files right now. Try again later.
+已開啟的 Tinydroid 目前無法接收檔案。請稍後再試。
+
+The Tinydroid that was opened before is stuck.
+之前開啟的 Tinydroid 卡住了。
+
+End it and start again?
+要結束它並重新啟動嗎？
+
+The other Tinydroid doesn't close. End it in the Task Manager, then try again.
+另一個 Tinydroid 關不掉。請在工作管理員中結束它，然後再試一次。
+
+# (a version)
+Tinydroid {0} is still open.
+Tinydroid {0} 仍在執行中。
+
+Another version of Tinydroid is still open.
+另一個版本的 Tinydroid 仍在執行中。
+
+Close it and open Tinydroid {0}?
+要關閉它並開啟 Tinydroid {0} 嗎？
+
+The self-check needs two small test apps. Get {0} from the page where you got Tinydroid, unpack it into the folder of the program and try again.
+自我檢查需要兩個小型測試應用程式。請從下載 Tinydroid 的頁面取得 {0}，解壓縮到程式所在的資料夾後再試一次。
+
+Tinydroid can't start.
+Tinydroid 無法啟動。
+
+There is no file {0}.
+沒有「{0}」這個檔案。
+
+The folder "image" is missing. It belongs next to {0}.
+缺少「image」資料夾。它應該和 {0} 放在一起。
+
+Extract the whole ZIP file to a folder first, then start {0} from there.
+請先將整個 ZIP 檔解壓縮到資料夾，再從那裡啟動 {0}。
+
+The folder "image" is from another version of Tinydroid and can't be adapted:
+「image」資料夾來自其他版本的 Tinydroid，無法調整：
+
+Extract the ZIP of this version into a new, empty folder, and move only the folder "storage" there.
+請將這個版本的 ZIP 解壓縮到新的空資料夾，並只把「storage」資料夾移過去。
+
+Tinydroid can't start itself again: {0}
+Tinydroid 無法自行重新啟動：{0}
+
+Tinydroid stopped because of an error.
+Tinydroid 因錯誤而停止。
+
+Tinydroid got stuck while starting.
+Tinydroid 在啟動時卡住了。
+
+Close Tinydroid?
+要關閉 Tinydroid 嗎？
+
+This app isn't responding.
+這個應用程式沒有回應。
+
+Open it again? If not, Tinydroid keeps waiting.
+要重新開啟它嗎？否則 Tinydroid 會繼續等待。
+
+This app got stuck while opening.
+這個應用程式在開啟時卡住了。
+
+Go back to the home screen?
+要回到主畫面嗎？
+
+Keys for games
+遊戲按鍵
+
+What the keys of the keyboard touch in a game, for each app.
+為每個應用程式設定鍵盤按鍵在遊戲中碰觸的位置。
+
+In a game that is made for fingers, a key can touch a place, swipe, move a stick or be another key. Ctrl+Shift+F9 in the game shows what the keys do there, and lets you change it.
+在為手指設計的遊戲中，按鍵可以碰觸某個位置、滑動、控制搖桿，或代替另一個按鍵。在遊戲中按 Ctrl+Shift+F9 就能看到並變更按鍵的作用。
+
+Set up keys for another app
+為其他應用程式設定按鍵
+
+{0} {0|key|keys}
+{0} 個按鍵
+
+Edit
+編輯
+
+Copy to another app
+複製到其他應用程式
+
+Delete the keys of {0}?
+要刪除「{0}」的按鍵設定嗎？
+
+{0} has keys already. Replace them?
+「{0}」已經有按鍵設定。要取代嗎？
+
+Open a game first, then press Ctrl+Shift+F9.
+請先開啟遊戲，再按 Ctrl+Shift+F9。
+
+Press a key or a gamepad button.
+請按一個按鍵或手把按鈕。
+
+Press a key or a gamepad button, or click a circle to delete it.
+請按一個按鍵或手把按鈕，或點選圓圈將它刪除。
+
+{0}: click the place that it touches, or drag for a swipe.
+{0}：點選要碰觸的位置，或拖曳設定滑動。
+
+Stick
+搖桿
+
+{0}: click the center of the stick, or drag from there to its edge. For other keys, press the ones for up, left, down and right.
+{0}：點選搖桿中心，或從中心拖曳到邊緣。若要改用其他按鍵，請依序按下代表上、左、下、右的按鍵。
+
+Another key
+另一個按鍵
+
+Press the key that is to be another one.
+請按下要被代替的那個按鍵。
+
+{0}: press the key that the app gets instead.
+{0}：請按下應用程式實際會收到的按鍵。
+
+{0} is used already. Replace it?
+{0} 已被使用。要取代嗎？
+
+Space
+空白鍵
