@@ -170,6 +170,7 @@ extern "system" {
     pub fn TrackPopupMenu(m: H, f: u32, x: i32, y: i32, z: i32, w: H, r: usize) -> i32;
     pub fn DestroyMenu(m: H) -> i32;
     pub fn MonitorFromWindow(w: H, f: u32) -> H;
+    pub fn MonitorFromRect(r: *const Rect, f: u32) -> H;
     pub fn GetMonitorInfoW(m: H, i: *mut i32) -> i32;
     pub fn SetWindowLongPtrW(w: H, i: i32, v: isize) -> isize;
     pub fn GetWindowLongPtrW(w: H, i: i32) -> isize;
