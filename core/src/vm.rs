@@ -1178,7 +1178,7 @@ impl Vm {
                 // Of the collector's work he pays a little in each turn, so that whoever makes much garbage does not get more than the others. A long step only happened to come in
                 // his turn (on a phone it is another thread's): if he paid for it he would stand still for as long as it takes all others together to get as much
                 let spent = now - before - (self.heap.gc_ns - gc).saturating_sub(1_000_000).min(now - before);
-                t.vrt += spent * 1024 / WEIGHT[(if pick == front { t.nice.min(-10) } else { t.nice } + 20).clamp(0, 39) as usize];
+                t.vrt += vrt_step(spent, t.nice, pick == front, self.ext.fw.screen.seq == 0);
                 if pick == front && pick == self.main_tid { t.vrt = t.vrt.min(self.vnow + 3_000_000); }
             }
             if strict { self.took(pick, front, now - before, now); }
@@ -1729,4 +1729,24 @@ impl Vm {
         o
     }
     pub fn stats(&self) -> String { format!("classes {} (of {} known), methods {} of {}, regmaps {}, strings interned {}, threads {}", self.nloaded, self.classes.len(), self.methods.len(), self.made.len(), self.regmaps.len(), self.nstrs, self.threads.iter().flatten().count()) }
+}
+
+/// Virtual-time cost of `spent` ns. Before the first frame is drawn, low-priority workers
+/// share CPU evenly with normal workers so startup initialization is not starved.
+fn vrt_step(spent: u64, nice: i32, front: bool, opens: bool) -> u64 {
+    let eff = if front { nice.min(-10) } else if opens && nice > 0 { 0 } else { nice };
+    spent * 1024 / WEIGHT[(eff + 20).clamp(0, 39) as usize]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::vrt_step;
+
+    #[test]
+    fn startup_background_threads_share_weight_with_normal() {
+        let spent = 1_000_000;
+        assert_eq!(vrt_step(spent, 10, false, true), vrt_step(spent, 0, false, true));
+        assert!(vrt_step(spent, 10, false, false) > vrt_step(spent, 0, false, false) * 8);
+        assert_eq!(vrt_step(spent, 0, true, true), vrt_step(spent, 0, true, false));
+    }
 }
