@@ -603,7 +603,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
             if let Some(a) = to { become_(&a, "", t0.elapsed().as_secs_f64(), w.borrow_mut().keep(), &mut m, &mut adb, &mut talk); }
             { let mut s = sound.borrow_mut(); s.on = w.borrow().listening(); if s.pcm.len() >= 960 || !s.on { if s.on { w.borrow_mut().hear(&s.pcm); } s.pcm.clear(); } }
             let now = std::time::Instant::now();
-            if now >= next { next = now + std::time::Duration::from_secs(1); let s = os::usage(); let web = tinydroid_core::fw::web::memory(&mut m.vm); if o.screen { w.borrow_mut().title(&format!("Tinydroid{}, {} MB RAM{}", if m.vm.ext.fw.game { format!(", {}", tr!("game mode")) } else { String::new() }, (s.2 + 512) >> 10, if web == 0 { String::new() } else { format!(" + web {} MB", (web + 512) >> 10) })); } w.borrow_mut().tell(&format!("mem {}{}", tr!("{0} MB RAM, {1} MB of it can't be released", (s.0 + 512) >> 10, (s.2 + 512) >> 10), if web == 0 { String::new() } else { format!("; {}", tr!("browser for web pages: {0} MB", (web + 512) >> 10)) })); }
+            if now >= next { next = now + std::time::Duration::from_secs(1); let s = os::usage(); let web = tinydroid_core::fw::web::memory(&mut m.vm); if o.screen { w.borrow_mut().title(&format!("Tinydroid{}, {} MB RAM{}", if m.vm.ext.fw.game { format!(", {}", tr!("game mode")) } else { String::new() }, (s.2 + 512) >> 10, if web == 0 { String::new() } else { format!(" + web {} MB", (web + 512) >> 10) })); } w.borrow_mut().tell(&format!("mem {}", serve::memory(s.0, s.2, web))); }
             let d = adb.as_mut().map_or(d, |a| d.min(a.pump(&mut m)));
             let d = talk.as_mut().map_or(d, |t| d.min(t.pump(&mut m)));
             let d = m.rest(d);

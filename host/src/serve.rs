@@ -15,6 +15,14 @@ use crate::os::sock::{self, Sock};
 pub fn raw(s: &impl AsRawFd) -> Sock { s.as_raw_fd() }
 #[cfg(windows)]
 pub fn raw(s: &impl AsRawSocket) -> Sock { s.as_raw_socket() as Sock }
+/// The macOS footprint can exceed RSS. Both are in KiB, shown in decimal MB.
+pub fn memory(rss: u64, own: u64, web: u64) -> String {
+    let mb = |kb: u64| if cfg!(target_os = "macos") { ((kb as u128 * 1024 + 500_000) / 1_000_000) as u64 } else { (kb + 512) >> 10 };
+    let mut text = if cfg!(target_os = "macos") { tr!("Resident: {0} MB, physical footprint: {1} MB", mb(rss), mb(own)) }
+        else { tr!("{0} MB RAM, {1} MB of it can't be released", mb(rss), mb(own)) };
+    if web != 0 { text.push_str("; "); text.push_str(&tr!("browser for web pages: {0} MB", mb(web))); }
+    text
+}
 /// A socket that came from the process before
 #[cfg(unix)]
 pub unsafe fn back<T: FromRawFd>(s: &str) -> Option<T> { Some(T::from_raw_fd(s.parse().ok()?)) }
@@ -335,6 +343,15 @@ mod tests {
         page.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
         page.read_exact(&mut b).unwrap();
         assert_eq!(&b, b"\x81\x04pick");
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn resident_and_footprint_are_independent() {
+        assert_eq!(memory(3072, 8192, 0), "Resident: 3 MB, physical footprint: 8 MB");
+        assert_eq!(memory(40960, 14336, 0), "Resident: 42 MB, physical footprint: 15 MB");
+        assert_eq!(memory(1024, 1024, 0), "Resident: 1 MB, physical footprint: 1 MB");
+        assert_eq!(memory(0, 0, 0), "Resident: 0 MB, physical footprint: 0 MB");
+        assert_eq!(memory(488, 489, 40960), "Resident: 0 MB, physical footprint: 1 MB; browser for web pages: 42 MB");
     }
     /// A piece of a message as a browser sends it
     fn piece(op: u8, last: bool, d: &[u8]) -> Vec<u8> {

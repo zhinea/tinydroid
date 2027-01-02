@@ -987,6 +987,9 @@ Menyalin {0}
 {0} MB RAM, {1} MB of it can't be released
 {0} MB RAM, {1} MB di antaranya tidak bisa dilepas
 
+Resident: {0} MB, physical footprint: {1} MB
+Memori residen: {0} MB, jejak memori fisik: {1} MB
+
 browser for web pages: {0} MB
 browser untuk halaman web: {0} MB
 

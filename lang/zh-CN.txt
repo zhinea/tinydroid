@@ -987,6 +987,9 @@ Copying {0}
 {0} MB RAM, {1} MB of it can't be released
 已用内存 {0} MB，其中 {1} MB 无法释放
 
+Resident: {0} MB, physical footprint: {1} MB
+常驻内存 {0} MB，物理内存占用 {1} MB
+
 browser for web pages: {0} MB
 网页浏览器：{0} MB
 
