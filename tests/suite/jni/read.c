@@ -38,5 +38,10 @@ int Java_id_tinydroid_suite_Read_calls(void **env, void *cls, void *dir) {
     }
     // a child may do such things before it has a program
     int w = 0, pid = fork(); if (pid == 0) _exit(mkdir(a, 0700) == 0 && rmdir(a) == 0 && chmod(b, 0600) == 0 ? 7 : 8); OK(waitpid(pid, &w, 0) == pid && w == 7 << 8);
+    // copying from one file to another, at places of their own
+    int g = open(a, 0102, 0600); OK(g >= 0 && write(g, "0123456789", 10) == 10); unlink(b); int h = open(b, 0102, 0600); OK(h >= 0);
+    long io = 2, oo = 0; OK(syscall(285, g, &io, h, &oo, 4L, 0L) == 4 && io == 6 && oo == 4 && pread64(h, t, 4, 0) == 4 && t[0] == '2' && t[3] == '5');
+    OK(syscall(285, g, &io, h, &oo, 4L, 1L) == -1 && *__errno() == 22); io = 10; OK(syscall(285, g, &io, h, &oo, 4L, 0L) == 0);
+    close(g); close(h); unlink(a);
     unlink(b); return 0;
 }
