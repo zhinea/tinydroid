@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """words.py: Android's own words (Cancel, Copy, Paste ...) in every language.
-  words.py --collect <folder with strings.xml of the languages as de.xml, pt-rBR.xml ..., and en.xml> java/words/words.txt
-      The files are those of the source code of Android (core/res/res/values-*/strings.xml, Apache 2.0). Only words that apps show are taken, not those of the settings, of telephony and the like.
+  words.py --collect <folder with strings.xml of the languages as de.xml, pt-rBR.xml ..., and en.xml> java/words/words.txt <tag>
+      The files are those of the source code of Android at that tag, such as android-11.0.0_r48 (platform/frameworks/base, core/res/res/values-*/strings.xml, Apache 2.0). The first line of words.txt names the tag. Only words that apps show are taken, not those of the settings, of telephony and the like.
   words.py <image>
       A second table of resources beside framework-res.apk: the image's own one with these words in it. The runtime opens it instead if the device speaks one of these languages (core/src/fw/res.rs)."""
 import sys, os, re, struct, zipfile, xml.etree.ElementTree as E
@@ -39,7 +39,7 @@ def read(f):
         if e.tag == 'string': v = plain(e); r[n] = {None: v} if v is not None else None
         else: v = {i.get('quantity'): plain(i) for i in e}; r[n] = v if all(x is not None for x in v.values()) else None
     return {k: v for k, v in r.items() if v}
-def collect(d, out):
+def collect(d, out, tag):
     en = read(os.path.join(d, 'en.xml')); o = []
     for f in sorted(os.listdir(d)):
         # the image has these two
@@ -48,7 +48,7 @@ def collect(d, out):
         for n, v in sorted(read(os.path.join(d, f)).items()):
             if n in en and v != en[n]:
                 for q, t in v.items(): o.append(n + ('' if q is None else ':' + q) + '\t' + t.replace('\\', '\\\\').replace('\n', '\\n').replace('\t', '\\t'))
-    o.insert(0, "# Android's own words in other languages, from its source code (Apache-2.0), see NOTICE. Made by tools/words.py")
+    o.insert(0, f"# Android's own words in other languages, from its source code at the tag {tag} (platform/frameworks/base, Apache-2.0), see NOTICE. Made by tools/words.py")
     open(out, 'w', encoding='utf8').write('\n'.join(o) + '\n'); print(f'{len(o)} lines, {os.path.getsize(out) >> 10} KiB')
 
 def build(image, src):
@@ -114,5 +114,5 @@ def build(image, src):
     if not os.path.exists(f) or open(f, 'rb').read() != r: open(f + '.new', 'wb').write(r); os.replace(f + '.new', f)
     print(f'words.arsc: {len(r) >> 10} KiB, {len(langs)} languages')
 if __name__ == '__main__':
-    if sys.argv[1] == '--collect': collect(sys.argv[2], sys.argv[3])
+    if sys.argv[1] == '--collect': collect(*sys.argv[2:5])
     else: build(sys.argv[1], os.path.join(os.path.dirname(os.path.abspath(__file__)), '../java/words/words.txt'))

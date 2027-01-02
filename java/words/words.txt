@@ -1,4 +1,4 @@
-# Android's own words in other languages, from its source code (Apache-2.0), see NOTICE. Made by tools/words.py
+# Android's own words in other languages, from its source code at the tag android-11.0.0_r48 (platform/frameworks/base, Apache-2.0), see NOTICE. Made by tools/words.py
 =af
 SetupCallDefault	Aanvaar oproep?
 VideoView_error_text_invalid_progressive_playback	Hierdie video is nie geldig vir stroming na hierdie toestel nie.
