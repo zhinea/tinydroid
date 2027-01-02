@@ -21,7 +21,7 @@ pub fn tick(vm: &mut Vm) {
     // the same number as in the title of the window, and beside it what the computer keeps of files as long as it has room
     let (own, files) = match vm.host.shown() { (0, _) => { let (r, p) = vm.host.rss_kb(); (if p != 0 { p } else { r }, 0) } s => s };
     let mb = |kb: u64| format!("{:.0} MB", kb as f64 / 1024.);
-    let mut t = (if vm.ext.fw.ui.noon { format!("{}:{:02}", (m / 60 + 11) % 12 + 1, m % 60) } else { format!("{:02}:{:02}", m / 60, m % 60) }, if own == 0 { String::new() } else if files < 4096 { mb(own) } else { format!("{} + cache {}", mb(own), mb(files)) });
+    let mut t = (if vm.ext.fw.ui.noon { format!("{}:{:02}", (m / 60 + 11) % 12 + 1, m % 60) } else { format!("{:02}:{:02}", m / 60, m % 60) }.trim_matches('.').to_string(), if own == 0 { String::new() } else if files < 4096 { mb(own) } else { format!("{} + cache {}", mb(own), mb(files)) });
     // what others need for us is said, too, but it is not ours
     let web = super::web::memory(vm);
     if web != 0 { t.1 = format!("{} + web {:.0} MB", t.1, web as f64 / 1024.); }
