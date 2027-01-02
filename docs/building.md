@@ -49,7 +49,7 @@ For an AppKit window on Intel Macs, build the release binary above, put the Andr
     target/release/TinyDroidWindow --test
     tools/appkit.sh --size 540x960 --no-stats
 
-The launcher uses `storage/` for app data. It shares pixels with the window through a private 16 MiB mapping and uses a loopback WebSocket for input, audio and frame notifications. Close the window to stop the server. Press Escape to go back, Command-1 for Home and Command-T to rotate. "Open APK" on the home screen asks for a file, and files can be dropped on the window, with one app at most: an app is installed and opens, anything else goes to the Download folder of the device.
+The launcher uses `storage/` for app data. It shares pixels with the window through a private 16 MiB mapping and uses a loopback WebSocket for input, audio and frame notifications. Close the window to stop the server. The window keeps the shape of the picture, also when the device turns. Press Escape to go back, Command-1 for Home and Command-T to rotate. "Open APK" on the home screen asks for a file, and files can be dropped on the window, with one app at most: an app is installed and opens, anything else goes to the Download folder of the device.
 
 Only one viewer is connected at a time, and an open page of `--serve` takes the connection from the window. Close the page, then press Command-R in the window to connect it again.
 

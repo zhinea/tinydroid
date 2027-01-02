@@ -11,6 +11,8 @@ final class Screen: NSView, NSWindowDelegate {
     var sheets: [Sheet] = []
     var front = -1
     var size = NSSize.zero
+    // The picture has another shape than before, and the window follows
+    var reshaped = false
     let shared: UnsafeMutableRawPointer? = {
         guard let path = ProcessInfo.processInfo.environment["TINYDROID_FRAME"] else { return nil }
         let fd = Darwin.open(path, O_RDONLY | O_NOFOLLOW)
@@ -105,7 +107,7 @@ final class Screen: NSView, NSWindowDelegate {
                 if t == "pick" { self.pick() } else if t == "more" { self.more() } else if t == "window full" { self.window?.toggleFullScreen(nil) }
             case .success(.data(let d)):
                 if d.count >= 4 && d[0] == 0 && d[1] == 0 { self.sound(d) }
-                else if self.frameData(d) { self.send("ok") }
+                else if self.frameData(d) { if self.reshaped { self.reshaped = false; self.shape() }; self.send("ok") }
                 else { NSLog("Invalid frame"); s.cancel(); return }
             default: break
             }
@@ -188,6 +190,7 @@ final class Screen: NSView, NSWindowDelegate {
             if Int(size.width) != w || Int(size.height) != height || front < 0 {
                 sheets = []; front = -1
                 size = NSSize(width:w,height:height)
+                reshaped = true
                 window?.title = "Tinydroid · Intel   \(w) × \(height)"
                 NSLog("Frame %dx%d",w,height)
             }
@@ -289,7 +292,47 @@ final class Screen: NSView, NSWindowDelegate {
         else if !e.modifierFlags.contains(.command), let text = e.characters { send("x "+text) }
     }
     func windowWillClose(_ notification: Notification) { socket?.cancel(); NSApp.terminate(nil) }
+    // On the way into full screen the window gets its size before it says that it is there.
+    var full = false
+    func windowWillEnterFullScreen(_ notification: Notification) { full = true }
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) { full = false }
+    func windowDidExitFullScreen(_ notification: Notification) { full = false; shape() }
+    // As big as it fits in there, with the shape of the picture
+    static func fit(_ p: NSSize, _ room: NSSize) -> NSSize {
+        let k = min(room.width/p.width, room.height/p.height)
+        return NSSize(width:(p.width*k).rounded(),height:(p.height*k).rounded())
+    }
+    // How much higher than the picture the window is, and how big the picture can be on this screen
+    func room(_ w: NSWindow) -> (CGFloat, NSSize) {
+        let more = w.frameRect(forContentRect:.zero).height+bar
+        let all = (w.screen ?? NSScreen.main)?.visibleFrame.size ?? NSSize(width:820,height:660)
+        return (more, NSSize(width:all.width,height:all.height-more))
+    }
+    // The window takes the shape of the picture, so that nothing black is beside it. When the device is turned the long side stays as long as it was, if there is room.
+    func shape() {
+        guard let w = window, front >= 0, !full, !w.inLiveResize else { return }
+        let (more, most) = room(w), long = max(bounds.width,bounds.height)
+        let n = Screen.fit(size,NSSize(width:min(long,most.width),height:min(long,most.height)))
+        var f = NSRect(x:w.frame.midX-n.width/2,y:w.frame.midY-(n.height+more)/2,width:n.width,height:n.height+more)
+        if let v = (w.screen ?? NSScreen.main)?.visibleFrame {
+            f.origin.x = max(v.minX,min(f.minX,v.maxX-f.width)).rounded()
+            f.origin.y = max(v.minY,min(f.minY,v.maxY-f.height)).rounded()
+        }
+        w.setFrame(f,display:true)
+    }
+    func windowWillResize(_ w: NSWindow, to: NSSize) -> NSSize {
+        guard front >= 0, !full else { return to }
+        let (more, most) = room(w)
+        // The side that somebody pulls decides
+        let wide = to.width != w.frame.width
+        var n = Screen.fit(size,NSSize(width:wide ? min(to.width,most.width) : most.width,height:wide ? most.height : min(to.height-more,most.height)))
+        // (the buttons need some room)
+        if min(n.width,n.height) < 240 { let k = 240/min(size.width,size.height); n = NSSize(width:(size.width*k).rounded(),height:(size.height*k).rounded()) }
+        return NSSize(width:n.width,height:n.height+more)
+    }
 }
+// How high the bar below the picture is
+let bar: CGFloat = 44
 // A button below the picture, drawn as in the other windows (host/src/bar.rs)
 final class Key: NSButton {
     static let lit = CGColor(red:24/255,green:36/255,blue:67/255,alpha:1)
@@ -336,7 +379,7 @@ final class Key: NSButton {
 }
 // The picture with the bar below it: Back and Home on the left, three dots with the quick settings on the right
 func desk(_ screen: Screen, _ r: NSRect) -> NSView {
-    let all = NSView(frame:NSRect(origin:.zero,size:r.size)), bar: CGFloat = 44
+    let all = NSView(frame:NSRect(origin:.zero,size:r.size))
     all.wantsLayer = true
     all.layer?.backgroundColor = CGColor(red:10/255,green:15/255,blue:28/255,alpha:1)
     screen.frame = NSRect(x:0,y:bar,width:r.width,height:max(1,r.height-bar))
@@ -397,13 +440,16 @@ if CommandLine.arguments.contains("--test") {
     all.setFrameSize(NSSize(width:800,height:500))
     precondition(screen.frame == NSRect(x:0,y:44,width:800,height:456))
     precondition(all.subviews.dropFirst().map { $0.frame } == ([4,68,740] as [CGFloat]).map { NSRect(x:$0,y:4,width:56,height:36) })
+    // The window has the shape of the picture, whichever side is the short one.
+    precondition(Screen.fit(NSSize(width:720,height:1600),NSSize(width:1000,height:1000)) == NSSize(width:450,height:1000))
+    precondition(Screen.fit(NSSize(width:1600,height:720),NSSize(width:1000,height:1000)) == NSSize(width:1000,height:450))
     print("Frame tests OK"); exit(0)
 }
 app.setActivationPolicy(.regular)
 // A phone stands up: the window opens as tall as the screen allows, with the shape of a phone
 let vis = NSScreen.main?.visibleFrame ?? NSRect(x:0,y:0,width:820,height:660)
 let wh = min(1050, (vis.height * 0.85).rounded())
-let shape = NSRect(x:0,y:0,width:((wh - 44) * 0.45).rounded(),height:wh)
+let shape = NSRect(x:0,y:0,width:((wh - bar) * 0.45).rounded(),height:wh)
 let window = NSWindow(contentRect:shape,styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
 window.title = "Tinydroid · Connecting…"
 window.contentView = desk(screen,shape)
