@@ -631,6 +631,24 @@ SMS
 Call logs
 通话记录
 
+Microphone
+麦克风
+
+Allow {0} to record audio?
+要允许“{0}”录音吗？
+
+Unmute microphone
+麦克风已静音，点击开启
+
+Requesting microphone. Cancel
+正在申请麦克风，点击取消
+
+Stop sharing microphone
+停止共享麦克风
+
+Microphone unavailable. Try again
+麦克风不可用，点击重试
+
 Allow {0} to access your contacts?
 要允许“{0}”访问你的通讯录吗？
 

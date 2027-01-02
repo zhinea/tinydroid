@@ -137,7 +137,7 @@ final class Probe extends IInstrumentationWatcher.Stub {
         }
         public void grantRuntimePermission(String pkg, String perm, int user) { change(pkg, perm, true); }
         public void revokeRuntimePermission(String pkg, String perm, int user) { change(pkg, perm, false); }
-        private static void change(String pkg, String perm, boolean on) { if (pkg.equals(Pm.get().app.packageName)) if (on) Pm.granted.add(perm); else Pm.granted.remove(perm); }
+        private static void change(String pkg, String perm, boolean on) { if (pkg.equals(Pm.get().app.packageName)) if (on) Pm.granted.add(perm); else Pm.forget(perm); }
         public void adoptShellPermissionIdentity(int uid, String[] perms) { Am.get().startDelegateShellPermissionIdentity(uid, perms); }
         public void dropShellPermissionIdentity() { Am.get().stopDelegateShellPermissionIdentity(); }
         /** The command belongs to the shell and not to the app. */

@@ -33,6 +33,7 @@ pub struct Track {
 #[derive(Default)]
 pub struct Audio { pub effects: super::effects::Effects, tracks: Vec<Rc<RefCell<Track>>>, at: u64, session: u32, out: Vec<i16>, /* how loud each kind of sound is: 0 to 1 */ levels: Option<[f32; 12]> }
 impl Audio {
+    pub(super) fn session(&mut self) -> u32 { self.session += 8; self.session }
     /// The file with the volumes is another one.
     pub fn again(&mut self) { self.levels = None; }
 }
@@ -54,7 +55,7 @@ fn kind(vm: &Vm, attrs: Ref) -> usize {
 
 fn tr(h: u64) -> &'static Rc<RefCell<Track>> { unsafe { &*(h as usize as *const Rc<RefCell<Track>>) } }
 fn of(vm: &Vm, a: A) -> Option<Rc<RefCell<Track>>> { let h = vm.get_field(a.r(0), "mNativeTrackInJavaObj"); if h == 0 { None } else { Some(tr(h).clone()) } }
-fn size(fmt: u32) -> usize { match fmt { 3 => 1, 4 => 4, _ => 2 } }
+pub(super) fn size(fmt: u32) -> usize { match fmt { 3 => 1, 4 => 4, _ => 2 } }
 impl Track {
     fn frame(&self) -> usize { self.ch as usize * size(self.fmt) }
     /// Turn raw samples into 16-bit stereo.
@@ -200,7 +201,7 @@ pub fn register(n: &mut Nats) {
     n.n("getOutputLatency", |_, _| Ok(20));
     // is something of this kind to be heard?
     n.n("isStreamActive", |vm, a| { let k = a.i(0) as usize; Ok(vm.ext.fw.audio.tracks.iter().any(|t| { let t = t.borrow(); t.kind == k && !t.dry && matches!(t.st, St::Playing | St::Draining) }) as u64) });
-    n.n("newAudioSessionId", |vm, _| { vm.ext.fw.audio.session += 8; Ok(vm.ext.fw.audio.session as u64) });
+    n.n("newAudioSessionId", |vm, _| Ok(vm.ext.fw.audio.session() as u64));
 
     n.class("Landroid/media/AudioTrack;");
     n.n("native_get_output_sample_rate", |_, _| Ok(RATE as u64));
@@ -218,7 +219,7 @@ pub fn register(n: &mut Nats) {
         let ch = if a.u(5) != 0 { a.u(5).count_ones() } else { a.u(4).count_ones() }.max(1);
         let fmt = match a.u(6) { 0 | 1 => 2, f => f };
         if !matches!(fmt, 2 | 3 | 4) { return Ok(-17i64 as u64); }
-        if vm.heap.r32(a.r(9), 8) == 0 { vm.ext.fw.audio.session += 8; let s = vm.ext.fw.audio.session; vm.heap.w32(a.r(9), 8, s); }
+        if vm.heap.r32(a.r(9), 8) == 0 { let s = vm.ext.fw.audio.session(); vm.heap.w32(a.r(9), 8, s); }
         let peer = vm.global(a.r(1));
         let mut t = Track { rate: r, own_rate: r, ch, fmt, cap: 0, st: St::Stopped, q: VecDeque::new(), fixed: if a.i(8) == 0 { Some(Rc::new(Pcm { ch: 2, v: vec![] })) } else { None }, at: 0, loops: (0, 0, 0), part: 0., last: [0; 2], before: [0; 2], pos: 0, written: 0, vol: [1.; 2], under: 0, dry: false, marker: 0, period: 0, peer, params: 0, kind: kind(vm, a.r(2)), loud: None, session: vm.heap.r32(a.r(9), 8), chain: None };
         t.cap = (a.u(7) as usize / t.frame()).max(r as usize / 50);

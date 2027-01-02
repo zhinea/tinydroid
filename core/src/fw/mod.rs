@@ -3,6 +3,7 @@
 pub mod anim;
 pub mod assets;
 pub mod audio;
+pub mod microphone;
 pub mod bits;
 pub mod codec;
 pub mod decoder;
@@ -40,14 +41,14 @@ use std::rc::{Rc, Weak};
 pub struct Fw {
     pub tv_offs: Option<[u32; 7]>, pub lanes: Vec<Rc<proxy::Lane>>, pub copies: Vec<proxy::Copy>, pub apks: Vec<(String, i64, Weak<res::Apk>)>, /* the framework with its words in all languages */ pub words: Option<Rc<res::Apk>>, /* resources that apps have made at run time */ pub made: Vec<&'static [u8]>, /* folders in APKs from which libraries are loaded */ pub inside: Vec<String>, pub loopers: Vec<os::Looper>, pub receivers: Vec<(u32, u32)>, pub frames: u32, /* handed to a SurfaceTexture: video */ pub pictures: u32,
     pub auto_seen: Set<MethodId>, /* threads that call in the name of another user */ pub callers: Vec<(u32, i32)>, pub synth: Map<ClassId, ClassId>, /* our own DEX file, and in it the class with all services */ pub own: (u32, ClassId), pub trim: bool, pub log_min: i32, /* for which version of Android the app was made */ pub target: i32, pub ram_mb: u32, /* mode for games: no limit for memory */ pub game: bool, /* the picture whose parts were wanted last */ pub look: Option<pict::Look>, pub ledger: ledger::Ledger, pub held: ledger::Held, /* pictures of OpenGL that filled the screen */ pub big: u32,
-    pub audio: audio::Audio, pub java: Map<MethodId, MethodId>, pub main_looper: u32, pub rt_at: u64, pub anims: anim::Anims, pub bmp565: bool, /* big pictures that are not on the screen are packed or let go */ pub photos: Vec<graphics::Seen>, /* colour spaces of pictures that have no name */ pub spaces: Vec<crate::gfx::space::Space>, /* 1 + the thread that has just asked a picture for its format that is smaller than what the app wanted */ pub lean: u32,
+    pub audio: audio::Audio, pub mic: microphone::Input, pub java: Map<MethodId, MethodId>, pub main_looper: u32, pub rt_at: u64, pub anims: anim::Anims, pub bmp565: bool, /* big pictures that are not on the screen are packed or let go */ pub photos: Vec<graphics::Seen>, /* colour spaces of pictures that have no name */ pub spaces: Vec<crate::gfx::space::Space>, /* 1 + the thread that has just asked a picture for its format that is smaller than what the app wanted */ pub lean: u32,
     pub face: Option<Rc<Face>>, /* pictures whose pixels native code works with, by the handle that Java has of them */ pub locked: Vec<(u64, Rc<crate::gfx::paint::Bmp>)>, pub fonts: Vec<((usize, usize), Rc<Font>)>, pub font_id: u32, pub axes: std::collections::HashMap<u64, Vec<(u32, f32)>>, pub shaper: Shaper, pub cuts: [Option<Option<crate::gfx::breaks::Rules>>; 7], pub clusters: Option<crate::gfx::breaks::Clusters>,
     pub screen: view::Screen, pub crew: view::Crew, pub surfs: Vec<Weak<RefCell<view::Surf>>>, /* released handles of Surfaces, and the thread that did it */ pub gone: Vec<(u32, i64)>, pub surf_id: u64, pub boards: Vec<view::Board>, pub stack: Vec<view::Shown>, pub draw_ops: u64,
     pub chans: Vec<u32>, /* key events that a window has and has not answered yet */ pub keys: Vec<(u32, u32)>, pub seq: u32, pub cache_dir: String, pub ui: sysui::Ui, pub pulse: pulse::Pulse, pub web: web::Web, pub cmds: Vec<String>, /* what has ended the app */ pub fall: crate::fall::Fall, pub pkg: String, /* a program may use the app in front (robot.rs) */ pub robot: bool, pub keymap: crate::keymap::Map, pub app_loader: u32, /* names that have no answer yet, see io::resolve */ pub asked: Vec<(String, u64)>, /* the network that the process chose */ pub bound: u32, pub zone: crate::zone::Zone, /* tzdata */ pub rules: Option<&'static [u8]>, inflated: Map<(usize, u32), &'static [u8]>,
 }
 impl Default for Fw {
     fn default() -> Fw {
-        Fw { crew: Default::default(), keymap: Default::default(), tv_offs: None, lanes: vec![], copies: vec![], apks: vec![], words: None, made: vec![], inside: vec![], photos: vec![], loopers: vec![], receivers: vec![], frames: 0, pictures: 0, auto_seen: Default::default(), callers: vec![], synth: Default::default(), own: (0, 0), trim: false, log_min: 0, target: 0, ram_mb: 512, game: false, look: None, ledger: Default::default(), held: Default::default(), big: 0, audio: Default::default(), java: Default::default(), main_looper: 0, rt_at: 0, anims: Default::default(), bmp565: true, spaces: vec![], lean: 0,
+        Fw { crew: Default::default(), keymap: Default::default(), tv_offs: None, lanes: vec![], copies: vec![], apks: vec![], words: None, made: vec![], inside: vec![], photos: vec![], loopers: vec![], receivers: vec![], frames: 0, pictures: 0, auto_seen: Default::default(), callers: vec![], synth: Default::default(), own: (0, 0), trim: false, log_min: 0, target: 0, ram_mb: 512, game: false, look: None, ledger: Default::default(), held: Default::default(), big: 0, audio: Default::default(), mic: Default::default(), java: Default::default(), main_looper: 0, rt_at: 0, anims: Default::default(), bmp565: true, spaces: vec![], lean: 0,
             face: None, locked: vec![], fonts: vec![], font_id: 0, axes: Default::default(), shaper: Shaper::default(), cuts: [None; 7], clusters: None, screen: Default::default(), surfs: vec![], gone: vec![], surf_id: 0, boards: vec![], stack: vec![], draw_ops: 0, chans: vec![], keys: vec![], seq: 0, cache_dir: String::new(), ui: Default::default(), pulse: Default::default(), web: Default::default(), cmds: vec![], fall: Default::default(), pkg: String::new(), robot: false, app_loader: 0, asked: vec![], bound: 0, zone: Default::default(), rules: None, inflated: Default::default() }
     }
 }
@@ -110,6 +111,7 @@ pub fn register(n: &mut Nats) {
     anim::register(n);
     input::register(n);
     audio::register(n);
+    microphone::register(n);
     tunes::register(n);
     codec::register(n);
     script::register(n);

@@ -182,6 +182,7 @@ public abstract class Pm extends IPackageManager.Stub {
     private static final String PLATFORM = "MIIBWzCCAQCgAwIBAgIBATAKBggqhkjOPQQDAjAdMRswGQYDVQQDDBJUaW55ZHJvaWQgcGxhdGZvcm0wIBcNMjYxMjI4MDI1MTU1WhgPMjA2NjEyMTgwMjUxNTVaMB0xGzAZBgNVBAMMElRpbnlkcm9pZCBwbGF0Zm9ybTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABHWcTuqAhlFfK48vHnQ/un8+AuN3o+vXFI9VKSxFTNFX5kTi+o8ZSaqfn2ciRp662JZlq/pILQlTM6gIPL0n2rijLzAtMAwGA1UdEwQFMAMBAf8wHQYDVR0OBBYEFJg346cMRjH6OWhFXLMyof/eoVegMAoGCCqGSM49BAMCA0kAMEYCIQC22kVS+trPgn1BnypJH82Lu5Ne3wwlxRa9mUvJEfrmRAIhAPGNV+avyVPfi3pKnWieLeyaln3Jdu1Rh36vihbSnQsh";
     static final int DANGER = PermissionInfo.PROTECTION_DANGEROUS;
     static final ArraySet<String> granted = new ArraySet<>();
+    static void forget(String name) { if (granted.remove(name) && android.Manifest.permission.RECORD_AUDIO.equals(name)) Recording.revoke(); }
     /** What somebody has allowed an app with `pm grant`: a file for each app that has any. */
     static final File GRANTS = new File("/data/system/grants");
     static java.util.Set<String> grants(String pkg) { ArraySet<String> s = new ArraySet<>(); File f = new File(GRANTS, pkg); if (f.exists()) try { for (String x : Apps.read(f).split("\n")) if (!x.isEmpty()) s.add(x); } catch (java.io.IOException e) { } return s; }
@@ -272,7 +273,7 @@ public abstract class Pm extends IPackageManager.Stub {
     /** With a SIM card this is a phone, without one a tablet: apps that want a number ask for it. */
     private static final String[] PHONE = { "android.hardware.telephony", "android.hardware.telephony.gsm" };
     private static boolean phone() { return "READY".equals(android.os.SystemProperties.get("gsm.sim.state")); }
-    private static ArrayList<String> features() { ArrayList<String> l = new ArrayList<>(Arrays.asList(FEATURES)); if (Boot.tv()) { l.removeAll(NO_TV); Collections.addAll(l, TV); } return l; }
+    private static ArrayList<String> features() { ArrayList<String> l = new ArrayList<>(Arrays.asList(FEATURES)); if (Recording.available()) l.add(PackageManager.FEATURE_MICROPHONE); if (Boot.tv()) { l.removeAll(NO_TV); Collections.addAll(l, TV); } return l; }
     public boolean hasSystemFeature(String f, int v) { return features().contains(f) || (PHONE[0].equals(f) || PHONE[1].equals(f)) && phone() || f.equals(PackageManager.FEATURE_WEBVIEW) && WebEngine.able(); }
     public ParceledListSlice getSystemAvailableFeatures() {
         ArrayList<FeatureInfo> l = new ArrayList<>();

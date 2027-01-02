@@ -54,6 +54,10 @@ On macOS the same window opens when `TinyDroidWindow` sits beside the program (s
 
 Files that you drop on the page go to the Download folder of the device, APKs are installed. What you copy into `storage/data/app` is installed as well. `storage` is made next to the program, or at the top of the source tree if the program was started from `target`.
 
+Open the page on `localhost` in a browser with AudioWorklet. When an app with Android recording permission starts `AudioRecord`, the page asks the browser for the microphone. The browser may ask you for permission. If you reload during a recording, the new page asks again as soon as it receives the request. Opening the page while no app is recording leaves the microphone off.
+
+**Stop sharing microphone** mutes the tab until you choose **Unmute microphone**. The tab remembers a mute across reloads when session storage is available. If the browser blocks an attempt, check its permissions and use **Try again**. Recordings contain silence until sound arrives. The page releases its tracks when the last recording stops, the page is hidden or another page takes the screen. When visible again it can resume an active recording.
+
 With `--serve`, apps have no network unless you say `--net`.
 
 ## Browser
@@ -261,7 +265,7 @@ To measure yourself, build Tinydroid and run `python3 tests/perf/memory.py`, or 
 - Keyboards and wallpapers that apps bring along are not used.
 - Programs in a terminal app: Ctrl-Z does nothing, and what is left running in the background ends with the app.
 - Native code only for arm64-v8a.
-- No camera, microphone, location, sensors, Bluetooth, NFC, USB or telephone, and no app can record the screen.
+- No camera, location, sensors, Bluetooth, NFC, USB or telephone, and no app can record the screen. Only the page of `--serve` has a microphone.
 - Video: H.264 and H.265 with 8 bits. VP9, AV1 and others only if the app brings a decoder. Of a WebM or MKV file with such a video, the built-in player plays only the sound.
 - Sound: AAC, MP3, Ogg Vorbis, Opus, FLAC and WAV. HE-AAC plays without its high frequencies. xHE-AAC needs Windows 11 22H2 or later; elsewhere it is silent, and a video with it plays.
 - Without a graphics card OpenGL ES 1.1 to 3.0 is drawn by the processor. That is fine for 2D games and too slow for heavy 3D games.

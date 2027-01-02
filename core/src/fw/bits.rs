@@ -100,10 +100,4 @@ pub fn register(n: &mut Nats) {
     n.class("Landroid/hardware/SystemSensorManager;");
     for s in ["nativeClassInit", "nativeGetSensorAtIndex", "nativeGetDynamicSensors", "nativeIsDataInjectionEnabled", "nativeDestroyDirectChannel"] { n.n(s, |_, _| Ok(0)); }
     n.n("nativeCreate", |_, _| Ok(1));
-
-    // no microphone: how much room a recording would need can be told, making one fails as when the microphone is taken
-    n.class("Landroid/media/AudioRecord;");
-    n.n("native_get_min_buff_size", |_, a| { let b = match a.i(2) { 3 => 1, 2 => 2, 4 => 4, _ => return Ok(-2i32 as u32 as u64) }; if !(4000..=192_000).contains(&a.i(0)) { return Ok(-2i32 as u32 as u64); } Ok(((a.i(0) / 25).max(256) * a.i(1).max(1) * b) as u64) });
-    n.n("native_setup", |_, _| Ok(-20i32 as u32 as u64));
-    for s in ["native_finalize", "native_release", "native_stop"] { n.n(s, |_, _| Ok(0)); }
 }

@@ -7,15 +7,21 @@ canvas:focus-visible{outline:3px solid #7fb0ff;outline-offset:3px}button:focus-v
 canvas.lie{height:auto;width:min(calc(100vw - 48px),calc((100dvh - 150px) * var(--a)),1280px)}#w:fullscreen #c{width:100vw;height:100vh;max-width:none;border-radius:0;background:#000}#o{position:fixed;height:auto;max-width:none;margin:0;border-radius:0;background:none;pointer-events:none}#o[hidden]{display:none}
 #k{display:flex;padding-top:6px}#k button{width:64px;height:40px;padding:0;border:0;border-radius:20px;background:none;cursor:pointer}#g{margin-left:auto}#k svg{display:block;width:24px;height:24px;margin:auto;fill:none;stroke:#dbe7ff;stroke-width:1.9;stroke-linejoin:round}#k .dots{stroke-width:4;stroke-linecap:round}#k button:hover,#k button:active{background:#182443}#s{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px 12px;max-width:96vw;text-align:center}@media (max-width:560px){body{gap:8px}#p{padding:8px 8px 4px;border-radius:28px}canvas{height:min(calc(100dvh - 138px),calc((100vw - 32px) / var(--a,.5625)),960px);max-width:calc(100vw - 32px);border-radius:20px}canvas.lie{width:min(calc(100vw - 32px),calc((100dvh - 138px) * var(--a)))}#s{font-size:14px}}@media (max-height:500px){body{gap:6px}#p{padding:6px}canvas{height:calc(100dvh - 118px)}}
 /* whoever has a keyboard does not need the button that brings one */
-#kb{display:none;padding:8px 14px;border:1px solid #3a5aa8;border-radius:8px;background:#12337d;color:#fff;font:inherit}@media (pointer:coarse){#kb{display:block}}#t{position:fixed;width:240px;padding:0;border:0;font-size:16px;opacity:0;pointer-events:none}#s{color:#cfe0fb}</style></head><body>
+#kb{display:none;padding:8px 14px;border:1px solid #3a5aa8;border-radius:8px;background:#12337d;color:#fff;font:inherit}@media (pointer:coarse){#kb{display:block}}#t{position:fixed;width:240px;padding:0;border:0;font-size:16px;opacity:0;pointer-events:none}#s{color:#cfe0fb}#mic{font:inherit;background:#12337d;color:#fff;border:1px solid #7794da;border-radius:8px;padding:4px 10px;cursor:pointer}#mic[aria-pressed=true]{background:#97273e;border-color:#ffadc0}</style></head><body>
 <div id="p"><div id="w"><canvas id="c" tabindex="0"></canvas><canvas id="o" aria-hidden="true" hidden></canvas></div><input id="t" tabindex="-1" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="[[Keyboard]]"><div id="k"><button type="button" data-k="4" aria-label="[[Back]]" title="[[Back]]"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 4 6 12l11 8z"/></svg></button><button type="button" data-k="3" aria-label="[[Home]]" title="[[Home]]"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/></svg></button><button type="button" id="g" aria-label="[[Quick settings]]" title="[[Quick settings]]"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="dots" d="M12 5.5v.01M12 12v.01M12 18.5v.01"/></svg></button></div></div>
-<div id="s"><span id="m">[[Connecting]]</span><button type="button" id="kb">[[Keyboard]]</button></div>
+<div id="s"><span id="m">[[Connecting]]</span><button type="button" id="mic" hidden></button><button type="button" id="kb">[[Keyboard]]</button></div>
 <script>
 const $ = i => document.getElementById(i), c = $('c'), g = c.getContext('2d', { alpha: false });
 let ws, img, px, down = false, last = '', typing = false, half = false;
 const say = m => ws.readyState === 1 && ws.send(m);
 let ac, heard = 0;
-const listen = () => { if (!ac) { ac = new AudioContext({ sampleRate: 48000 }); say('sound'); } if (ac.state === 'suspended') ac.resume(); };
+const listen = () => {
+  if (!ac || ac.state === 'closed') {
+    ac = new AudioContext({ sampleRate: 48000 });
+    heard = 0; worklet = null; say('sound');
+  }
+  if (ac.state === 'suspended' || ac.state === 'interrupted') ac.resume().catch(() => {});
+};
 const hear = d => {   // 48 kHz, left and right in turn; pieces follow each other without a gap
   if (!ac || ac.state !== 'running') return;
   const n = d.length / 2, b = ac.createBuffer(2, n, 48000), l = b.getChannelData(0), r = b.getChannelData(1), t = ac.currentTime;
@@ -23,15 +29,117 @@ const hear = d => {   // 48 kHz, left and right in turn; pieces follow each othe
   if (heard < t + .01) heard = t + .06; else if (heard > t + .4) return;
   const s = ac.createBufferSource(); s.buffer = b; s.connect(ac.destination); s.start(heard); heard += n / 48000;
 };
+// Only an active, Android-authorized recording needs an input track.
+// The browser decides whether to ask permission. Remember only a deliberate mute.
+const canRecord = window.isSecureContext && navigator.mediaDevices?.getUserMedia && window.AudioContext && window.AudioWorkletNode;
+const button = $('mic'), muteKey = 'tinydroid.mic.muted';
+let request = 0, run = 0, muted = false, failed = false, away = false, capture, worklet;
+try { muted = sessionStorage.getItem(muteKey) === '1'; } catch {}
+function showMic() {
+  button.hidden = !canRecord || (!request && !muted && !failed);
+  button.setAttribute('aria-pressed', String(!!capture));
+  button.textContent = capture?.live ? '[[Stop sharing microphone]]' : capture ? '[[Requesting microphone. Cancel]]' : failed ? '[[Microphone unavailable. Try again]]' : '[[Unmute microphone]]';
+}
+function releaseMic() {
+  const old = capture; capture = null;
+  if (!old) return;
+  clearTimeout(old.timeout);
+  old.stream?.getTracks().forEach(t => t.stop());
+  old.source?.disconnect();
+  if (old.node) { old.node.port.onmessage = null; old.node.port.postMessage(0); old.node.disconnect(); }
+}
+function syncMic() {
+  if (!request || !canRecord || muted || failed || away || document.hidden || taken || ws?.readyState !== 1) {
+    const hadTrack = !!capture;
+    releaseMic();
+    if (request && hadTrack && ws?.readyState === 1) say('mute');
+  } else if (!capture) share();
+  showMic();
+}
+function microphone(id, group) {
+  if (!id || run !== group) releaseMic();
+  run = group;
+  if (request !== id) capture?.node?.port.postMessage(id);
+  request = id;
+  syncMic();
+}
+async function loadMicrophone() {
+  const code = `registerProcessor('microphone', class extends AudioWorkletProcessor {
+    constructor(options) {
+      super(); this.id = options.processorOptions.id; this.at = 0;
+      this.port.onmessage = e => { this.id = e.data; this.at = 0; };
+    }
+    process([input]) {
+      if (!this.id) return false;
+      if (input[0]) for (const sample of input[0]) {
+        if (!this.at) {
+          this.data = new DataView(new ArrayBuffer(5 + 2 * 480));
+          this.data.setUint8(0, 1); this.data.setUint32(1, this.id, true);
+        }
+        this.data.setInt16(5 + 2 * this.at, Math.max(-32768, Math.min(32767, Math.round(sample * 32768))), true);
+        if (++this.at === 480) {
+          const b = this.data.buffer;
+          this.port.postMessage(b, [b]); this.at = 0;
+        }
+      }
+      return true;
+    }
+  });`;
+  const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+  try { await ac.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
+}
+button.onclick = () => {
+  muted = !!capture;
+  failed = false;
+  try { if (muted) sessionStorage.setItem(muteKey, '1'); else sessionStorage.removeItem(muteKey); } catch {}
+  // A browser may require a gesture to resume Web Audio after a reload.
+  if (!muted && request) { try { listen(); } catch { failed = true; } }
+  syncMic();
+};
+async function share() {
+  const current = capture = {};
+  const fail = () => {
+    if (capture !== current) return;
+    failed = true;
+    syncMic();
+  };
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    if (current !== capture) { stream.getTracks().forEach(t => t.stop()); return; }
+    current.stream = stream;
+    if (!stream.getAudioTracks().some(t => t.readyState === 'live')) return fail();
+    stream.getAudioTracks().forEach(t => t.onended = fail);
+    listen();
+    if (ac.sampleRate !== 48000) return fail();
+    if (!worklet) worklet = loadMicrophone().catch(e => { worklet = null; throw e; });
+    await worklet;
+    if (capture !== current) return;
+    const node = current.node = new AudioWorkletNode(ac, 'microphone', { channelCount: 1, channelCountMode: 'explicit', processorOptions: { id: request } });
+    node.onprocessorerror = fail;
+    node.port.onmessage = e => {
+      if (capture !== current || ws.readyState !== 1 || ws.bufferedAmount >= 32768) return;
+      if (!current.live) { current.live = true; clearTimeout(current.timeout); showMic(); }
+      say(e.data);
+    };
+    current.source = ac.createMediaStreamSource(stream);
+    current.source.connect(node); node.connect(ac.destination); // its output is silent
+    // Some browsers grant the track but keep the audio context suspended.
+    // Silence still produces packets. A missing first packet needs a retry.
+    current.timeout = setTimeout(fail, 3000);
+  } catch { fail(); }
+}
+document.addEventListener('visibilitychange', syncMic);
+window.addEventListener('pagehide', () => { away = true; syncMic(); });
+window.addEventListener('pageshow', () => { away = false; syncMic(); });
 // another page has the screen: this one waits until somebody wants it here
 let taken = false;
 addEventListener('pointerdown', () => { if (taken) { taken = false; open(); } }, true);
 function open() {
-  ws = new WebSocket('ws://' + location.host + '/ws'); ws.binaryType = 'arraybuffer'; ws.onopen = () => { if (ac) say('sound'); resetPad(); resumePad(); };
-  ws.onclose = () => { resetPad(); if (taken) { $('m').textContent = `[[Another page shows the screen now. Click here to have it back.]]`; return; } $('m').textContent = `[[Disconnected, trying again]]`; setTimeout(open, 400); };
+  ws = new WebSocket('ws://' + location.host + '/ws'); ws.binaryType = 'arraybuffer'; ws.onopen = () => { if (canRecord) say('microphone'); if (ac) say('sound'); resetPad(); resumePad(); };
+  ws.onclose = () => { microphone(0, 0); resetPad(); if (taken) { $('m').textContent = `[[Another page shows the screen now. Click here to have it back.]]`; return; } $('m').textContent = `[[Disconnected, trying again]]`; setTimeout(open, 400); };
   ws.addEventListener('message', e => { if (typeof e.data === 'string' && e.data.startsWith('url http') && confirm(`[[An app wants to open this page in the browser:]]\n\n` + e.data.slice(4, 304))) window.open(e.data.slice(4), '_blank', 'noopener'); });
   ws.onmessage = e => {
-    if (typeof e.data === 'string') { const [k, ...r] = e.data.split(' '), v = r.join(' '); if (k === 'mem') $('m').textContent = v; else if (k === 'taken') taken = true; else if (k === 'window' && v === 'full') full(); else if (k === 'language') location.reload(); else if (k === 'more') more && more(); else if (k === 'typing') { typing = v === '1'; half = false; $('t').value = last = ''; $('t').blur(); (typing ? $('t') : c).focus(); } else if (k === 'caret') place(v.split(' ').map(Number)); else if (k === 'keyboard' && v === '1') { $('t').value = last = ''; $('t').focus(); } else if (k === 'keyboard' && !typing) c.focus(); return; }
+    if (typeof e.data === 'string') { const [k, ...r] = e.data.split(' '), v = r.join(' '); if (k === 'mic') microphone(+r[0], +r[1]); else if (k === 'mem') $('m').textContent = v; else if (k === 'taken') { taken = true; microphone(0, 0); } else if (k === 'window' && v === 'full') full(); else if (k === 'language') location.reload(); else if (k === 'more') more && more(); else if (k === 'typing') { typing = v === '1'; half = false; $('t').value = last = ''; $('t').blur(); (typing ? $('t') : c).focus(); } else if (k === 'caret') place(v.split(' ').map(Number)); else if (k === 'keyboard' && v === '1') { $('t').value = last = ''; $('t').focus(); } else if (k === 'keyboard' && !typing) c.focus(); return; }
     // u16 screen w, h, then x, y, w, h of the changed part; rows of runs (count, colour)
     if (!new Uint16Array(e.data, 0, 1)[0]) return new Uint16Array(e.data, 2, 1)[0] ? over(e.data) : hear(new Int16Array(e.data, 4));
     const h = new Uint16Array(e.data, 0, 6), d = new Uint32Array(e.data, 12), [W, H, x, y, w, n] = h;
@@ -70,7 +178,7 @@ let more;
 const put = async f => {
   $('m').textContent = `[[Copying {0}]]`.replace('{0}', () => f.name);
   say(`file ${f.size} ${f.name}`);
-  for (let o = 0; o < f.size; o += 32768) { const b = await f.slice(o, o + 32768).arrayBuffer(); await new Promise(r => { more = r; say(b); }); }
+  for (let o = 0; o < f.size; o += 32768) { const b = await f.slice(o, o + 32768).arrayBuffer(); await new Promise(r => { more = r; say(canRecord ? new Blob([new Uint8Array(1), b]) : b); }); }
   say('done');
 };
 document.ondragover = e => e.preventDefault();

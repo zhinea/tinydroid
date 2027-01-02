@@ -56,7 +56,8 @@ pub struct Serve { l: TcpListener, c: Option<Client>, guests: Vec<Client>, pub d
 struct Gift { f: std::fs::File, part: String, dir: String, name: String, left: u64 }
 /// `busy`: so many parts of the picture are on their way to the window; `new`: it has not got any yet; `held`: the keys that are down there;
 /// `long`: what has come of a message that is in pieces
-struct Client { literal: bool, long: (u8, Vec<u8>), gift: Option<Gift>, s: TcpStream, up: bool, sound: bool, inp: Vec<u8>, out: Vec<u8>, busy: u32, new: bool, held: Vec<i32> }
+/// In `mic` a page that offered audio remembers the last request and run it was sent.
+struct Client { literal: bool, long: (u8, Vec<u8>), gift: Option<Gift>, mic: Option<(u32, u32)>, s: TcpStream, up: bool, sound: bool, inp: Vec<u8>, out: Vec<u8>, busy: u32, new: bool, held: Vec<i32> }
 /// So long can a message from the page be. Files come in pieces of 32 KiB, so this is for texts.
 const MOST: usize = 16 << 20;
 /// A line as runs of equal pixels and of others
@@ -75,7 +76,18 @@ fn runs(row: &[u32], o: &mut Vec<u8>) {
 fn sha1(d: &[u8]) -> Vec<u8> { let mut h = tinydroid_core::crypto::Hash::new(tinydroid_core::crypto::SHA1); h.update(d); h.finish() }
 fn b64(d: &[u8]) -> String { let a = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; d.chunks(3).map(|c| { let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32; (0..4).map(|i| if i <= c.len() { a[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' }).collect::<String>() }).collect() }
 impl Client {
-    fn new(s: TcpStream, up: bool) -> Client { let _ = s.set_nonblocking(true); let _ = s.set_nodelay(true); Client { literal: std::env::var_os("TINYDROID_LITERAL_ROWS").is_some(), long: (0, vec![]), gift: None, s, up, sound: false, inp: vec![], out: vec![], busy: 0, new: true, held: vec![] } }
+    fn new(s: TcpStream, up: bool) -> Client { let _ = s.set_nonblocking(true); let _ = s.set_nodelay(true); Client { literal: std::env::var_os("TINYDROID_LITERAL_ROWS").is_some(), long: (0, vec![]), gift: None, mic: None, s, up, sound: false, inp: vec![], out: vec![], busy: 0, new: true, held: vec![] } }
+    /// Older pages only send files. Once the page offers a microphone, every
+    /// binary message has a kind, including pieces of a file sent during a recording.
+    fn binary(&mut self, d: &[u8], mic: &mut tinydroid_core::fw::microphone::Input) {
+        let data = match (self.mic, d) {
+            (None, bytes) | (Some(_), [0, bytes @ ..]) => bytes,
+            (Some((id, _)), [1, a, b, c, d, pcm @ ..]) if id == u32::from_le_bytes([*a, *b, *c, *d]) => { mic.sound(id, pcm); return; }
+            _ => return,
+        };
+        if let Some(g) = &mut self.gift { if data.len() as u64 <= g.left && g.f.write_all(data).is_ok() { g.left -= data.len() as u64; } }
+        self.send(1, b"more");
+    }
     fn send(&mut self, op: u8, d: &[u8]) { self.piece(op, d, true) }
     /// A message can come in pieces: the first one says what it is, the others are 0.
     fn piece(&mut self, op: u8, d: &[u8], last: bool) {
@@ -168,7 +180,7 @@ pub fn take(data: &str, path: &str) -> Option<(String, bool)> {
 }
 impl Serve {
     pub fn new(port: u16) -> Result<Serve, String> { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("port {port}: {e}"))?; let _ = l.set_nonblocking(true); crate::net::listens(&l); Ok(Serve { l, c: None, guests: vec![], data: String::new(), open: None, size: (0, 0), pane: vec![] }) }
-    pub fn resume(s: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::net::listens(&l); crate::os::sock::alone(raw(&l)); Some(Serve { guests: vec![], data: String::new(), open: None, size: (0, 0), pane: vec![], l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); c.sound = v.get(2) == Some(&"1"); c }) }) } }
+    pub fn resume(s: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::net::listens(&l); crate::os::sock::alone(raw(&l)); Some(Serve { guests: vec![], data: String::new(), open: None, size: (0, 0), pane: vec![], l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); c.sound = v.get(2) == Some(&"1"); if v.contains(&"mic") { c.mic = Some((0, 0)); } c }) }) } }
     /// Answers whoever comes, and waits for nobody: browsers open connections ahead and say nothing on them. Back comes a page that wants the screen.
     fn meet(&mut self) -> Option<Client> {
         while crate::os::sock::knock(raw(&self.l)) { match self.l.accept() { Ok(x) => self.guests.push(Client::new(x.0, false)), Err(_) => break } }
@@ -182,6 +194,7 @@ impl Serve {
     /// The page is gone, or another one takes its place: nobody says any more that a key comes up there.
     fn part(&mut self, m: &mut Machine) {
         if let Some(c) = self.c.take() {
+            m.vm.ext.fw.mic.page(false);
             for k in c.held { m.key(1, k, 0); }
             m.key(1, tinydroid_core::keymap::PAD.end, 0); // a swipe can outlast the button
         }
@@ -189,7 +202,8 @@ impl Serve {
 }
 impl Front for Serve {
     /// Descriptors for `resume`, which keep the window connected over the change to another app.
-    fn keep(&mut self) -> Option<String> { let f = |s: Sock| { crate::os::inherit(s); s.to_string() }; let mut s = f(raw(&self.l)); if let Some(c) = &self.c { if c.up && c.out.is_empty() { s += &format!(",{},{}", f(raw(&c.s)), c.sound as i32); } } Some(s) }
+    /// An open microphone belongs to the old app. In that case let the page reconnect.
+    fn keep(&mut self) -> Option<String> { let f = |s: Sock| { crate::os::inherit(s); s.to_string() }; let mut s = f(raw(&self.l)); if let Some(c) = &self.c { if c.up && c.out.is_empty() && c.mic.map_or(true, |m| m.0 == 0) { s += &format!(",{},{}", f(raw(&c.s)), c.sound as i32); if c.mic.is_some() { s += ",mic"; } } } Some(s) }
     fn opened(&mut self) -> Option<String> { self.open.take() }
     fn turned(&mut self, w: i32, h: i32) { self.size = (w, h); }
     /// Sleep until something happens on a socket, at most `ns`.
@@ -211,26 +225,34 @@ impl Front for Serve {
         if let Some(n) = self.meet() { self.taken(); self.part(m); self.c = Some(n); }
         let c = match &mut self.c { Some(c) => c, None => return };
         // (it may know from an app that was there before that somebody writes)
-        if std::mem::take(&mut c.new) { c.send(1, format!("fps {}", m.vm.ext.fw.pulse.rate).as_bytes()); c.send(1, format!("typing {}", m.vm.ext.fw.keymap.typing as i32).as_bytes()); c.send(2, if self.pane.is_empty() { &[0, 0, 1, 0] } else { &self.pane }); m.expose(IRect::new(0, 0, i32::MAX >> 1, i32::MAX >> 1)); }
+        if std::mem::take(&mut c.new) {
+            if c.mic.is_some() { m.vm.ext.fw.mic.page(true); c.send(1, b"mic 0 0"); }
+            c.send(1, format!("fps {}", m.vm.ext.fw.pulse.rate).as_bytes());
+            c.send(1, format!("typing {}", m.vm.ext.fw.keymap.typing as i32).as_bytes());
+            c.send(2, if self.pane.is_empty() { &[0, 0, 1, 0] } else { &self.pane });
+            m.expose(IRect::new(0, 0, i32::MAX >> 1, i32::MAX >> 1));
+        }
         let mut ok = c.flow();
         while let Some((op, d)) = c.next() {
             if op == 8 { ok = false; break; }
             if op == 9 { c.send(10, &d); continue; }
-            if op == 2 {
-                // a piece of a file; the page sends the next one when this one is written
-                if let Some(g) = &mut c.gift { if d.len() as u64 <= g.left && g.f.write_all(&d).is_ok() { g.left -= d.len() as u64; } }
-                c.send(1, b"more");
-                continue;
-            }
+            if op == 2 { c.binary(&d, &mut m.vm.ext.fw.mic); continue; }
+            if op != 1 { continue; }
             let s = String::from_utf8_lossy(&d).into_owned();
             let w: Vec<&str> = s.splitn(2, ' ').collect();
             let v: Vec<f32> = w.get(1).map_or(vec![], |x| x.split(' ').filter_map(|n| n.parse().ok()).collect());
             match (w[0], v.len()) {
+                ("microphone", _) if s == "microphone" && c.gift.is_none() && c.mic.is_none() => { c.mic = Some((0, 0)); m.vm.ext.fw.mic.page(true); }
+                ("mute", _) if c.mic.is_some() => m.vm.ext.fw.mic.silence(),
                 ("file", _) => { let (n, name) = w.get(1).and_then(|x| x.split_once(' ')).unwrap_or(("", "")); c.gift = n.parse().ok().and_then(|n| Gift::new(&self.data, n, name)); }
                 ("done", _) => { let r = c.gift.take().and_then(|g| g.done()); match r { Some((n, true)) => self.open = Some(format!("/data/app/{n}")), r => { tinydroid_core::fw::sysui::toast(&mut m.vm, &r.map_or(tr!("The file can't be copied").into(), |x| tr!("Copied to Downloads: {0}", x.0)), 5000); } } }
                 ("ok", _) => c.busy = c.busy.saturating_sub(1), ("sound", _) => c.sound = true, ("turn", _) => m.turn(""), ("quick", 2) => m.quick(v[0] as i32, v[1]), ("spread", 2) => m.spread(v[0] as i32, v[1]), ("meter", _) => m.tell("Ltinydroid/Prefs;", "meter(Ljava/lang/String;)V", ""), ("fps", 1) => m.fps(v[0] as u32), ("t", 3) => m.touch(v[0] as i32, v[1], v[2]), ("w", 5) => m.wheel(v[0], v[1], v[2], v[3], v[4] != 0.), ("k", 3) => { let k = v[1] as i32; if !tinydroid_core::keymap::PAD.contains(&k) { c.held.retain(|h| *h != k); if v[0] == 0. { c.held.push(k); } } m.key(v[0] as i32, k, v[2] as i32); } ("x", _) => m.text(w.get(1).unwrap_or(&"")), ("c", _) => m.compose(w.get(1).unwrap_or(&"")), _ => {} }
         }
-        if !ok { self.part(m); }
+        if !ok { self.part(m); return; }
+        if let Some(old) = c.mic {
+            let (id, run) = m.vm.ext.fw.mic.request();
+            if (id, run) != old { c.mic = Some((id, run)); c.send(1, format!("mic {id} {run}").as_bytes()); }
+        }
     }
     /// One picture on its way at a time: a slow window skips, it does not lag. Nobody there: nothing is drawn.
     fn ready(&self) -> bool { self.c.as_ref().map_or(false, |c| c.up && c.busy == 0 && !c.new && c.out.is_empty()) }
@@ -295,6 +317,26 @@ mod tests {
         assert_eq!(&b, b"\x81\x05taken");
     }
     fn client() -> Client { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap(); Client::new(TcpStream::connect(l.local_addr().unwrap()).unwrap(), true) }
+    #[test]
+    fn sound_does_not_advance_a_file() {
+        let mut c = client();
+        let mut mic = tinydroid_core::fw::microphone::Input::default();
+        let mut packet = vec![1, 7, 0, 0, 0];
+        packet.extend([123; 960]);
+        // A file on an old page can start with exactly the same bytes as a packet.
+        c.binary(&packet, &mut mic);
+        assert_eq!(c.out, b"\x81\x04more");
+        c.out.clear();
+        c.mic = Some((7, 7));
+        c.binary(&packet, &mut mic);
+        c.binary(&packet[..4], &mut mic);
+        c.binary(&[1, 6, 0, 0, 0], &mut mic);
+        c.binary(&[9, 7, 0, 0, 0], &mut mic);
+        assert!(c.out.is_empty());
+        packet.insert(0, 0);
+        c.binary(&packet, &mut mic);
+        assert_eq!(c.out, b"\x81\x04more");
+    }
     /// A piece of a message as a browser sends it
     fn piece(op: u8, last: bool, d: &[u8]) -> Vec<u8> {
         let mut o = vec![if last { 0x80 } else { 0 } | op];

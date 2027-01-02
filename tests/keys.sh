@@ -134,6 +134,11 @@ c, t = sys.argv[1:]; got, end = {}, threading.Event()
 # in the place of the device: it keeps what it is told
 DEV = """<script>
 window.all = [];
+window.microphoneTest = { opened: 0, stopped: 0 };
+Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia() {
+  microphoneTest.opened++;
+  return Promise.resolve({ getTracks: () => [{ stop() { microphoneTest.stopped++; } }] });
+} } });
 window.pad = { mapping: 'standard', connected: true, index: 0, buttons: [{ pressed: false }], axes: [0, 0] };
 Object.defineProperty(navigator, 'getGamepads', { value: () => [pad] });
 window.WebSocket = class { readyState = 1; constructor() { window.dev = this; } addEventListener() { } send(m) { all.push(m); } };
@@ -149,6 +154,18 @@ HAND = """<script>onload = async () => {
   const hold = (to, code, key, o) => { for (const repeat of [false, true, true]) press(to, code, key, { ...o, repeat }); };
   const part = (n, g) => { all.length = 0; g(); r.push(n + ': ' + all.join(', ')); };
   if (!web) {
+    // The page can appear in the middle of a recording. Stop before permission
+    // arrives and check that the late track is released without a click.
+    const mic = at('mic'), counts = microphoneTest;
+    if (counts.opened) r.push('microphone on page load');
+    hears('mic 7 7'); hears('mic 8 7'); hears('mic 0 7');
+    await Promise.resolve();
+    if (counts.opened !== 1 || counts.stopped !== 1) r.push('microphone request');
+    // Muting changes the packet id. Its echo must not reopen the microphone.
+    hears('mic 9 9'); mic.click(); hears('mic 10 9');
+    await Promise.resolve();
+    if (counts.opened !== 2 || counts.stopped !== 2) r.push('microphone mute');
+    hears('mic 0 9'); mic.click();
     // Start sound in the same gesture, even on a browser where opening the device takes time.
     window.AudioContext = class { constructor() { all.push('audio'); } };
     c.setPointerCapture = () => {};
