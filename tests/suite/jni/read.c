@@ -38,5 +38,16 @@ int Java_id_tinydroid_suite_Read_calls(void **env, void *cls, void *dir) {
     }
     // a child may do such things before it has a program
     int w = 0, pid = fork(); if (pid == 0) _exit(mkdir(a, 0700) == 0 && rmdir(a) == 0 && chmod(b, 0600) == 0 ? 7 : 8); OK(waitpid(pid, &w, 0) == pid && w == 7 << 8);
+    // a timer says how it is set, and setting it says how it was
+    int td = syscall(85, 1, 0); OK(td >= 0);
+    long spec[4] = { 9, 9, 9, 9 }, old[4] = { 9, 9, 9, 9 }, set[4] = { 0, 50000000, 0, 50000000 }, off[4] = { 0, 0, 0, 0 };
+    OK(syscall(87, td, spec) == 0 && !spec[0] && !spec[1] && !spec[2] && !spec[3]);
+    OK(syscall(86, td, 0, set, old) == 0 && !old[0] && !old[1] && !old[2] && !old[3]);
+    OK(syscall(87, td, spec) == 0 && !spec[0] && spec[1] == 50000000 && !spec[2] && spec[3] > 0 && spec[3] <= 50000000);
+    OK(syscall(86, td, 0, off, old) == 0 && !old[0] && old[1] == 50000000 && !old[2] && old[3] > 0 && old[3] <= 50000000);
+    OK(syscall(87, td, spec) == 0 && !spec[0] && !spec[1] && !spec[2] && !spec[3]);
+    OK(syscall(87, td, 0) == -1 && *__errno() == 14);
+    f = open(b, 0); OK(f >= 0); OK(syscall(87, f, spec) == -1 && *__errno() == 22); OK(syscall(86, f, 0, set, old) == -1 && *__errno() == 22); close(f);
+    close(td); OK(syscall(87, td, spec) == -1 && *__errno() == 9);
     unlink(b); return 0;
 }

@@ -1294,6 +1294,11 @@ pub fn epoll_ready(vm: &mut Vm, fd: i32, max: usize) -> Result<Vec<(u32, u64)>, 
 fn deadline(vm: &Vm, c: &Ctx, ms: i64) -> u64 { if let Pend::Until(t) = c.pend { return t; } if ms < 0 { u64::MAX } else { vm.host.now().saturating_add((ms as u64).saturating_mul(1_000_000)) } }
 /// A struct timespec in ns; one that is too long is for ever
 pub fn span(p: u64) -> u64 { r64(p).saturating_mul(1_000_000_000).saturating_add(r64(p + 8)) }
+/// A struct itimerspec for a timer that rings at `at` and then every `iv` ns, as timerfd_gettime says it: how often, and how long until it rings next. One that has rung and not been read says when it rings after that, and reading it still counts every ring
+fn put_timer(p: u64, at: u64, iv: u64, now: u64) {
+    let left = if at == 0 { 0 } else if at > now { at - now } else if iv == 0 { 0 } else { iv - (now - at) % iv };
+    for (q, v) in [(p, iv), (p + 16, left)] { w64(q, v / 1_000_000_000); w64(q + 8, v % 1_000_000_000); }
+}
 
 fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
     let uid = vm.ext.uid();
@@ -1460,7 +1465,20 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
             n
         }
         85 => vm.ext.files.add(OpenFile { kind: FKind::Timer(0, 0), pos: 0, flags: a[1] as i32, path: String::new() }) as i64,
-        86 => { let f = match vm.ext.files.get(fd) { Ok(f) => f, Err(x) => ok!(-x) }; let now = vm.host.now(); let (iv, v) = (span(a[2]), span(a[2] + 16)); if let FKind::Timer(at, i) = &mut f.borrow_mut().kind { *at = if v == 0 { 0 } else if a[1] & 1 != 0 { v } else { now.saturating_add(v) }; *i = iv; } crate::natives::io::wake_io(vm); 0 }
+        86 => {
+            let f = match vm.ext.files.get(fd) { Ok(f) => f, Err(x) => ok!(-x) };
+            if !matches!(f.borrow().kind, FKind::Timer(..)) { ok!(-22) }
+            if a[2] == 0 { ok!(-14) }
+            let now = vm.host.now(); let (iv, v) = (span(a[2]), span(a[2] + 16));
+            if let FKind::Timer(at, i) = &mut f.borrow_mut().kind { if a[3] != 0 { put_timer(a[3], *at, *i, now); } *at = if v == 0 { 0 } else if a[1] & 1 != 0 { v } else { now.saturating_add(v) }; *i = iv; }
+            crate::natives::io::wake_io(vm); 0
+        }
+        87 => {
+            let f = match vm.ext.files.get(fd) { Ok(f) => f, Err(x) => ok!(-x) };
+            let (at, iv) = match &f.borrow().kind { FKind::Timer(at, iv) => (*at, *iv), _ => ok!(-22) };
+            if a[1] == 0 { ok!(-14) }
+            put_timer(a[1], at, iv, vm.host.now()); 0
+        }
         222 => {
             // bionic hides each thread's shadow call stack at a random place in 16 MiB of nothing; with the random number taken out only its first
             // pages are needed. Whoever else reserves that much means it: apps do, and the linker, whose own libc cannot be patched
