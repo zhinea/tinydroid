@@ -50,7 +50,7 @@ pub struct Proc {
     pub ctx: HashMap<u32, Box<Ctx>>, // by VM thread
     pub ready: bool,
     pub scs: bool, /* where a thread's shadow stack got less room than it asked for */ short: std::collections::HashSet<u64>, pub tls: (u8, u32), /* the JNIEnv of the main thread, the table of functions that all begin with, and those of threads that are over */ pub env: u64, pub table: u64, pub envs: Vec<u64>, pub jvm: u64, pub ret: u64, pub park: u64,
-    pub sigs: HashMap<u32, [u64; 4]>, pub sigret: u64, pub linker: (u64, u64),
+    pub sigs: HashMap<u32, [u64; 4]>, pub sigret: u64, pub linker: (u64, u64), /* its function that chooses a place for a library (hle.rs) */ pub places: (u64, u64),
     pub brk: u64,
     pub libs: Vec<(String, u64, u16)>, // opened libraries, where they are, and whose (realm.rs)
     pub near: Vec<(u64, u16)>, // those that came with them
@@ -260,9 +260,10 @@ fn image(vm: &mut Vm, path: &str, args: &[String], envs: &[String], at: Option<u
     let (_, entry, ph, phn, interp) = load_elf(vm, path)?;
     // a static program needs no linker
     let alone = interp.is_empty();
-    let (ib, ie, ..) = if alone { (0, entry, 0, 0, interp) } else { load_elf(vm, &interp)? };
+    let (ib, ie) = if alone { (0, entry) } else { let l = load_elf(vm, &interp)?; (l.0, l.1) };
     let end = vm.proc().maps.iter().filter(|m| m.2.ends_with("/linker64")).map(|m| m.1).max().unwrap_or(ib);
     vm.proc().linker = (ib, end);
+    if !alone { hle::linker(vm, &interp, ib); }
     let size = STACK;
     let st = mmap(vm, 0, size, 3, 0x22, -1, 0).map_err(|e| format!("stack: {e}"))?;
     vm.proc().stack = (st, st + size);

@@ -56,7 +56,9 @@ pub fn hlt(n: u16) -> u32 { 0xd440_0000 | (n as u32) << 5 }
 const RET: u32 = 0xd65f_03c0;
 
 /// Exported names of an ELF file on disk: (name, value, type).
-pub fn exports(d: &[u8]) -> Vec<(String, u64, u8, u64)> {
+pub fn exports(d: &[u8]) -> Vec<(String, u64, u8, u64)> { symbols(d, 11) }
+/// Those of one of its tables: 11 is for other files, 2 has all that the file says about itself
+fn symbols(d: &[u8], table: usize) -> Vec<(String, u64, u8, u64)> {
     crate::mem::all(d);
     // what is not there reads as zeros: this is also asked about files of apps
     fn at<const N: usize>(d: &[u8], o: usize) -> [u8; N] { o.checked_add(N).and_then(|e| d.get(o..e)).map_or([0; N], |b| b.try_into().unwrap()) }
@@ -68,7 +70,7 @@ pub fn exports(d: &[u8]) -> Vec<(String, u64, u8, u64)> {
     if sho > d.len() { return v; }
     for i in 0..shn {
         let s = sho + i * 64;
-        if g32(s + 4) != 11 { continue; } // SHT_DYNSYM
+        if g32(s + 4) != table { continue; }
         let (o, n) = (g64(s + 24) as usize, g64(s + 32) as usize / 24);
         let str_o = g64(sho + g32(s + 40) * 64 + 24) as usize;
         if o > d.len() || str_o > d.len() { continue; }
@@ -177,6 +179,27 @@ pub fn install(vm: &mut Vm) {
         pr.want = fns;
     }
     vm.proc().libc_path = path.into();
+}
+/// The linker lays each library to a place at random, in steps of 4 KiB. Where the computer has pages of 16 KiB, only one of four places lets it take the library from the file; at any
+/// other all of it is a copy in memory, hundreds of megabytes for a browser and again for each of its pages. So there the steps are as on a phone with such pages.
+const COARSE: bool = cfg!(all(target_vendor = "apple", target_arch = "aarch64"));
+/// Where the linker asks for a number at random, and the function that chooses such a place: its beginning and its size
+fn chooses(d: &[u8]) -> Option<(u64, (u64, u64))> {
+    let l = symbols(d, 2);
+    let find = |n: &str| l.iter().find(|s| s.2 == 2 && s.0.starts_with(n)).map(|s| (s.1, s.3));
+    Some((l.iter().find(|s| s.0 == "__dl_arc4random_uniform")?.1, find("__dl__ZN9ElfReader19ReserveAddressSpace")?))
+}
+/// One of `n` places at random, counted in pages of 4 KiB from one that suits every page: only those that suit 16 KiB
+fn step(n: u32, r: u32) -> u32 { r % n.div_ceil(4).max(1) * 4 }
+/// The linker has been mapped at `base`.
+pub fn linker(vm: &mut Vm, path: &str, base: u64) {
+    if !COARSE { return; }
+    let Some(d) = vm.ext.files.map_file(path) else { return };
+    let c = chooses(d);
+    vm.host.forget(d);
+    let Some((at, (f, n))) = c else { return vm.log(5, "native", "the linker does not say where it chooses places: libraries take more memory") };
+    vm.proc().places = (base + f, base + f + n);
+    patch(vm, base + at, &[hlt(id("linker_uniform").unwrap()), RET]);
 }
 /// Called when a segment of libc has been mapped at `va` from offset `off`.
 pub fn mapped(vm: &mut Vm, va: u64, off: u64, len: u64, exec: bool) {
@@ -439,6 +462,8 @@ fn libc(r: &mut dyn Table) {
     // 2048 is the shadow call stack looking for a hiding place, see mmap
     r.f("arc4random_uniform", |vm, c| { let n = x!(c, 0) as u32; // the place of a shadow call stack that was just mapped: see GUARD
         if std::mem::take(&mut vm.proc().scs) || n < 2 { return Ok(0); } let mut b = [0; 4]; vm.host.random(&mut b); Ok((u32::from_le_bytes(b) % n) as u64) });
+    // that of the linker, see `linker`. It asks for other things, too
+    r.f("linker_uniform", |vm, c| { let (n, (a, e)) = (x!(c, 0) as u32, vm.proc().places); let mut b = [0; 4]; vm.host.random(&mut b); let r = u32::from_le_bytes(b); Ok(if (a..e).contains(&x!(c, 30)) { step(n, r) } else { r % n.max(1) } as u64) });
     r.f("arc4random_buf", |vm, c| { vm.host.random(unsafe { std::slice::from_raw_parts_mut(x!(c, 0) as usize as *mut u8, x!(c, 1) as usize) }); Ok(0) });
     // properties: the pointer of a prop_info is its index plus one, times 128
     fn put(p: u64, s: &str, max: usize) -> u64 { let n = s.len().min(max - 1); unsafe { std::ptr::copy_nonoverlapping(s.as_ptr(), p as usize as *mut u8, n); *((p + n as u64) as usize as *mut u8) = 0; } n as u64 }
@@ -576,6 +601,19 @@ pub fn patch_libc(_vm: &mut Vm) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Places for a library: those that there are, and each of them suits pages of 16 KiB.
+    #[test]
+    fn places_in_big_steps() {
+        for n in 1..40 { let mut l: Vec<u32> = (0..400).map(|r| step(n, r)).collect(); l.sort(); l.dedup(); assert_eq!(l, (0..n).step_by(4).collect::<Vec<_>>()); }
+    }
+    /// The linker of the image has the functions under the names that we look for. Needs a system image: TINYDROID_SYS=<image>
+    #[test]
+    fn the_linker_says_where_it_chooses() {
+        let Ok(p) = std::env::var("TINYDROID_SYS") else { return };
+        let d = std::fs::read(format!("{p}/system/bin/linker64")).unwrap();
+        let (at, (f, n)) = chooses(&d).unwrap();
+        assert!(at != 0 && at % 4 == 0 && f % 4 == 0 && n > 100 && !(f..f + n).contains(&at));
+    }
     /// What native code of an app takes it gives back as it is: `strict` looks at every size. Blocks with an alignment of 128 and more had
     /// been given back smaller than they are, and the allocator on Windows stopped the program for that.
     #[test]
