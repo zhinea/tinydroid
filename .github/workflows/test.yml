@@ -131,6 +131,8 @@ jobs:
       - run: cargo build --locked --profile quick -p tinydroid
       - run: cargo test --locked --profile quick -p tinydroid-core -p tinydroid
       - run: xcrun swiftc -O tools/TinyDroidWindow.swift -o target/TinyDroidWindow && target/TinyDroidWindow --test
+      # and with a look at the memory: what is used after it is gone fails every time here, and now and then otherwise
+      - run: xcrun swiftc -O -g -sanitize=address tools/TinyDroidWindow.swift -o target/looked-at && target/looked-at --test
       - run: TINYDROID_WINDOW=$PWD/target/TinyDroidWindow cargo test --locked --profile quick -p tinydroid a_window_opens -- --ignored
       # Apple's OpenGL, without a graphics card on GitHub: shaders and strips go through the same translation
       - run: cargo test --locked --profile quick -p tinydroid apple_gl41 -- --ignored --nocapture

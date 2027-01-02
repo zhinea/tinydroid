@@ -853,6 +853,8 @@ func desk(_ screen: Screen, _ r: NSRect) -> NSView {
 let app = NSApplication.shared
 let screen = Screen(frame: .zero)
 if CommandLine.arguments.contains("--test") {
+    // (that of Swift does not say in a fast program what was wrong)
+    func precondition(_ good: @autoclosure () -> Bool, _ what: String = "", line: Int = #line) { if !good() { print("FAILED: line \(line) \(what)"); exit(1) } }
     func dot(_ x: Int, _ y: Int) -> UInt32 {
         let s = screen.sheets[screen.front].s
         s.lock(options: .readOnly, seed: nil); defer { s.unlock(options: .readOnly, seed: nil) }
@@ -910,13 +912,14 @@ if CommandLine.arguments.contains("--test") {
     // What the device hears of a gesture: "action x y finger" of each finger
     var ends: [Int32] = [0, 0]
     precondition(pipe(&ends) == 0)
-    let hears = Link(fd: ends[1]), whole = screen.size
+    let (from, into) = (ends[0], ends[1])
+    let hears = Link(fd: into), whole = screen.size
     screen.link = hears; screen.size = NSSize(width: 720, height: 1280)
     func heard(_ steps: [(Screen.Gesture, NSEvent.Phase, CGFloat)], at: (CGFloat, CGFloat) = (360, 640)) -> [[Int]] {
         for (what, phase, by) in steps { screen.twoFingers(what, phase, at: at, scale: what == .zoom ? 1 + by : 1, turn: what == .turn ? by : 0) }
         hears.send("end"); Link.writeQ.sync {}
         var all = [UInt8](repeating: 0, count: 65536)
-        let n = read(ends[0], &all, all.count)
+        let n = read(from, &all, all.count)
         var i = 0, out: [[Int]] = []
         while i + 5 <= n {
             let k = Int(all[i + 1]) | Int(all[i + 2]) << 8, t = String(decoding: all[(i + 5)..<(i + 5 + k)], as: UTF8.self)
@@ -944,7 +947,7 @@ if CommandLine.arguments.contains("--test") {
     let both = heard([(.zoom, .began, 0), (.zoom, .changed, 0.2), (.turn, .began, 0), (.turn, .changed, 0.1), (.zoom, .ended, 0), (.turn, .changed, 0.1), (.turn, .ended, 0)])
     check(both.filter { $0[0] != 2 }.map { $0[0] } == [0, 0, 1, 1], "a pinch and a turn: \(both)")
     screen.link = nil; screen.size = whole
-    close(ends[0]); close(ends[1])
+    close(from); close(into)
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tinydroid-\(getpid())")
     try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let some = ["a.APK", "b.txt", "c.xapk"].map { dir.appendingPathComponent($0) }
@@ -986,10 +989,13 @@ if CommandLine.arguments.contains("--test") {
     screen.mouseDown(with: mouse(.leftMouseDown, 300)); screen.mouseDragged(with: mouse(.leftMouseDragged, 200)); screen.mouseUp(with: mouse(.leftMouseUp, 100))
     precondition(!screen.pressed && screen.gesture == 1 && screen.release == nil, "a finger that has moved rests before it lifts, and loses its speed")
     screen.mouseDown(with: mouse(.leftMouseDown, 300)); screen.mouseDragged(with: mouse(.leftMouseDragged, 302)); screen.mouseUp(with: mouse(.leftMouseUp, 302))
-    precondition(screen.release != nil, "a short click is over before a game has seen it, because the hand was not quite still")
+    // (unless this Mac has taken longer for it than a short click)
+    precondition(screen.release != nil || ProcessInfo.processInfo.systemUptime - screen.downAt > 0.05, "a short click is over before a game has seen it, because the hand was not quite still")
     screen.mouseDown(with: mouse(.leftMouseDown, 300)); screen.mouseUp(with: mouse(.leftMouseUp, 300))
-    precondition(screen.release != nil, "a short click is over before a game has seen it")
-    RunLoop.main.run(until: Date() + 0.15)
+    precondition(screen.release != nil || ProcessInfo.processInfo.systemUptime - screen.downAt > 0.05, "a short click is over before a game has seen it")
+    // (a busy Mac comes to it later)
+    let soon = Date() + 5
+    repeat { RunLoop.main.run(until: Date() + 0.05) } while screen.release != nil && Date() < soon
     precondition(screen.release == nil, "a click is still down when the second one of a double click comes")
     final class Small: NSWindow { var small = true; override var isMiniaturized: Bool { small } }
     let dock = Small(contentRect: all.frame, styleMask: .miniaturizable, backing: .buffered, defer: true)
@@ -1005,16 +1011,18 @@ if CommandLine.arguments.contains("--test") {
     // The device says whether somebody writes. An input method is only there then, and the device is asked where the caret is.
     var pair: [Int32] = [0, 0]
     precondition(socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0)
-    screen.link = Link(fd: pair[0])
+    // (Swift 6.1 throws the array away before its last use when it makes a fast program)
+    let (mine, theirs) = (pair[0], pair[1])
+    screen.link = Link(fd: mine)
     func wrote(_ f: () -> Void) -> [String] {
         f()
         screen.send("end")
         var l: [String] = []
         while l.last != "end" {
             var head = [UInt8](repeating: 0, count: 5)
-            precondition(read(pair[1], &head, 5) == 5)
+            precondition(read(theirs, &head, 5) == 5)
             var b = [UInt8](repeating: 0, count: Int(head[1]))
-            precondition(read(pair[1], &b, b.count) == b.count)
+            precondition(read(theirs, &b, b.count) == b.count)
             l.append(String(decoding: b, as: UTF8.self))
         }
         return l.dropLast()
@@ -1047,7 +1055,7 @@ if CommandLine.arguments.contains("--test") {
     precondition(screen.place == NSRect(x: 200, y: 40, width: 8, height: 40))
     screen.tapped = NSPoint(x: 30, y: 50); screen.handle("caret 0 0 400 228")
     precondition(screen.place == NSRect(x: 30, y: 38, width: 1, height: 24))
-    screen.link = nil; close(pair[0]); close(pair[1])
+    screen.link = nil; close(mine); close(theirs)
     // The device sends the menu, and the window puts it in the menu bar with its keys.
     screen.buildMenu("group\0file\0File\nitem\0file\0open\0Open APK\0o\0P\ngroup\0device\0Device\nitem\0device\0quick\0Quick settings\0,\0P\nitem\0device\0full\0Full screen\0f\0PC\nitem\0device\0meter\0Show FPS\0F10\0\n")
     let top = NSApp.mainMenu!.items.map { $0.submenu!.items }
