@@ -151,6 +151,12 @@ public final class Prefs {
     public static String web() { return get("web", "auto"); }
     public static void web(String v) { put("web", v.equals("auto") ? null : v); }
 
+    /** Density in dots per inch that was chosen, 0 for the device's own. The host reads it when the next app starts. */
+    public static int dpi() { return Integer.parseInt(get("dpi", "0")); }
+    public static void dpi(int n) { put("dpi", n == 0 ? null : "" + n); Sys.host("dpi " + n); }
+    /** Only a host that reads the choice says so */
+    public static boolean canDpi() { return !android.os.SystemProperties.get("tinydroid.dpi", "").isEmpty(); }
+
     /** Is it on? Only then there is no limit for memory. (A higher rate is no reason: feeds that move at 120 pictures a second need no more than at 60.) */
     public static boolean playing;
     private static boolean looks;

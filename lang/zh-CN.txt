@@ -1136,3 +1136,6 @@ Press the key that is to be another one.
 
 Space
 空格
+
+Screen density
+屏幕密度

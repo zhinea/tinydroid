@@ -954,6 +954,11 @@ fn window_first(o: &mut Opt) -> Result<(), String> {
     }
     if !std::env::args().any(|a| a == "--size" || a == "--tv") { let (x, y, z) = w::fit(); o.cfg.w = x; o.cfg.h = y; if !std::env::args().any(|a| a == "--dpi") { o.cfg.dpi = z; } }
     if let Some((x, y, z)) = sharp(o, &d) { o.cfg.w = x; o.cfg.h = y; o.cfg.dpi = z; }
+    // the density chosen in Settings; Automatic keeps no file. (Settings shows the choice only where this is said)
+    if !std::env::args().any(|a| a == "--dpi") {
+        o.cfg.props.push(("tinydroid.dpi".into(), "1".into()));
+        if let Some(n) = disk::text(format!("{d}/dpi")).ok().and_then(|s| s.trim().parse::<i32>().ok()).filter(|&n| n > 0) { o.cfg.dpi = n; }
+    }
     w::open(o.cfg.w, o.cfg.h);
     w::dots(o.cfg.dpi);
     Ok(())
@@ -1034,6 +1039,7 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
                 Event::Other(s) if s == "window full" => w::toggle(),
                 Event::Other(s) if s.starts_with("fps ") => w::fps(s[4..].parse().unwrap_or(0)),
                 Event::Other(s) if s.starts_with("full ") => w::full(s.ends_with('1')),
+                Event::Other(s) if s.starts_with("dpi ") => { if let Ok(n) = s[4..].parse::<i32>() { if n > 0 { let _ = std::fs::write(format!("{}/dpi", o.data), n.to_string()); } else { let _ = std::fs::remove_file(format!("{}/dpi", o.data)); } } }
                 Event::Other(s) if s.starts_with("typing ") => w::typing(s.ends_with('1')),
                 Event::Other(s) if s.starts_with("caret ") => { let v: Vec<i32> = s.split(' ').filter_map(|n| n.parse().ok()).collect(); if let [l, t, r, b] = v[..] { w::caret(l, t, r, b); } }
                 Event::Other(s) if s.starts_with("reveal ") => if let Some(p) = outside(&o.data, &o.share, &s[7..]) { w::explore(&p) },

@@ -1077,6 +1077,9 @@ Aplikasi ini macet saat dibuka.
 Go back to the home screen?
 Kembali ke beranda?
 
+Screen density
+Kepadatan layar
+
 Keys for games
 Tombol untuk game
 

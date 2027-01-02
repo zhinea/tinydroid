@@ -91,6 +91,12 @@ public final class Setup extends Activity {
         l.addView(t);
         section(l, tr("Device"));
         row(l, tr("Language and time"), tr("Language, region, time zone and clock. Until you choose something, they are the same as on this computer."), false, null, () -> startActivity(new Intent().setClassName("android", Place.PAGE)));
+        // only the window on Windows reads the choice
+        if (Prefs.canDpi()) {
+            section(l, tr("Screen density"));
+            String[] dn = { tr("Automatic"), "160 dpi", "240 dpi", "320 dpi", "480 dpi", "640 dpi" }; int[] dv = { 0, 160, 240, 320, 480, 640 };
+            for (int i = 0; i < dv.length; i++) { int v = dv[i]; row(l, dn[i], tr("Applies from the next app you open."), true, () -> Prefs.dpi() == v, () -> Prefs.dpi(v)); }
+        }
         section(l, tr("Status bar"));
         row(l, tr("Show FPS"), tr("How many frames were really shown in the last second."), false, Prefs::meter, () -> Prefs.meter(!Prefs.meter()));
         if (Stats.can()) {
