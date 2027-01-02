@@ -278,7 +278,7 @@ To measure yourself, build Tinydroid and run `python3 tests/perf/memory.py`, or 
 - Native code only for arm64-v8a.
 - No camera, microphone, location, sensors, Bluetooth, NFC, USB or telephone, and no app can record the screen.
 - Video: H.264 and H.265 with 8 bits. VP9, AV1 and others only if the app brings a decoder. Of a WebM or MKV file with such a video, the built-in player plays only the sound.
-- Sound: AAC, MP3, Ogg Vorbis, Opus, FLAC and WAV. HE-AAC plays without its high frequencies. xHE-AAC needs Windows 11 22H2 or later; elsewhere it is silent, and a video with it plays.
+- Sound: AAC, MP3, Ogg Vorbis, Opus, FLAC and WAV. HE-AAC plays without its high frequencies. xHE-AAC needs Windows 11 22H2 or later, or macOS 10.15 or later; elsewhere it is silent, and a video with it plays.
 - Without a graphics card OpenGL ES 1.1 to 3.0 is drawn by the processor. That is fine for 2D games and too slow for heavy 3D games.
 - Chinese, Japanese, Arabic, Hindi and other scripts are drawn with the fonts of the computer. Where it has none for a script, boxes stand in for the letters.
 - No debugger.

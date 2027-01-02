@@ -90,7 +90,7 @@ impl Host for H {
     fn gl(&mut self) -> Result<Box<dyn tinydroid_core::gl::host::Driver>, String> { card::begin(tinydroid_core::gl::host::insists())?; let d = os::gl::open(tinydroid_core::gl::host::desktop())?; cold::thaw(); Ok(d) }
     fn listening(&self) -> bool { self.sound.borrow().on }
     fn font(&mut self, script: &str) -> Option<(&'static [u8], usize)> { self.fonts.find(script) }
-    #[cfg(windows)]
+    #[cfg(any(windows, target_vendor = "apple"))]
     fn usac(&mut self, config: &[u8], rate: u32, ch: u32) -> Result<Box<dyn tinydroid_core::fw::media::Foreign>, String> { os::usac::Usac::new(config, rate, ch).map(|d| Box::new(d) as _) }
     fn audio(&mut self, pcm: &[i16]) { self.sound.borrow_mut().pcm.extend_from_slice(pcm) }
     /// While a computer sleeps, the clock of Windows goes on and that of Linux stands still. Apps know the latter:

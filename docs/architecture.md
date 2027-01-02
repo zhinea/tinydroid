@@ -301,7 +301,7 @@ A frame is a promise. The decoder first reads only the headers, to know which fr
 
 Video players often put the planes of a picture into textures and compute the colours in a shader, which costs more than one core without a graphics card. A texture that is filled from the planes of a decoded picture points to that picture instead of copying it. If the finished frame turns out to be one upright rectangle that covers everything, it is replaced by that picture (`only`, `planes` in `gl/show.rs`). What the shader means is found out by trying it on sixteen colours.
 
-Sound files are decoded in `core/src/sound` (MP3, Vorbis, Opus, FLAC, WAV; AAC by Symphonia), a piece at a time. xHE-AAC goes to the decoder of Windows (`host/src/win/usac.rs`). Android has had it since version 9, so apps send it without asking; where there is no decoder they get silence of the same length, because a player whose sound fails stops its pictures too. `fw/audio.rs` mixes what all tracks have. OpenSL ES and AAudio are on top of the same mixer (`a64/sound.rs`).
+Sound files are decoded in `core/src/sound` (MP3, Vorbis, Opus, FLAC, WAV; AAC by Symphonia), a piece at a time. xHE-AAC goes to the decoder of the system: Media Foundation on Windows (`host/src/win/usac.rs`) and AudioToolbox on macOS (`host/src/mac/usac.rs`). Android has had it since version 9, so apps send it without asking; where there is no decoder they get silence of the same length, because a player whose sound fails stops its pictures too. `fw/audio.rs` mixes what all tracks have. OpenSL ES and AAudio are on top of the same mixer (`a64/sound.rs`).
 
 ## Game mode
 

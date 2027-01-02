@@ -18,6 +18,7 @@ pub mod sock;
 pub mod screen;
 pub mod sys;
 mod ui;
+pub mod usac;
 pub use both::*;
 use std::os::fd::AsRawFd;
 
