@@ -109,6 +109,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a993555f31e5a609f617c12db6250dedcac1b0a85076912c436e6fc9b2c8e6a3"
 
 [[package]]
+name = "rusty_vp9"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "52f64f82e090a420b06896bfaa6f7539c3477668d05eb13c7d2e86f1e49cff6d"
+
+[[package]]
 name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -155,6 +161,7 @@ dependencies = [
  "image-webp",
  "libc",
  "miniz_oxide",
+ "rusty_vp9",
  "symphonia-codec-aac",
  "symphonia-core",
  "zune-jpeg",

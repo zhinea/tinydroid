@@ -91,11 +91,12 @@ final class Meta {
         List<Bitmap> l = new ArrayList<>();
         Extract.Track t = video();
         // only of what somebody here can decode
-        if (t == null || !MediaFormat.MIMETYPE_VIDEO_AVC.equals(t.format.get(MediaFormat.KEY_MIME)) && !MediaFormat.MIMETYPE_VIDEO_HEVC.equals(t.format.get(MediaFormat.KEY_MIME))) return l;
+        if (t == null || !MediaFormat.MIMETYPE_VIDEO_AVC.equals(t.format.get(MediaFormat.KEY_MIME)) && !MediaFormat.MIMETYPE_VIDEO_HEVC.equals(t.format.get(MediaFormat.KEY_MIME)) && !MediaFormat.MIMETYPE_VIDEO_VP9.equals(t.format.get(MediaFormat.KEY_MIME))) return l;
         if (us < 0) { us = telling(t); option = MediaMetadataRetriever.OPTION_PREVIOUS_SYNC; }
         boolean near = option == MediaMetadataRetriever.OPTION_CLOSEST;
         t.seek(us, near ? MediaExtractor.SEEK_TO_PREVIOUS_SYNC : option);
-        long d = Codec.open(MediaFormat.MIMETYPE_VIDEO_HEVC.equals(t.format.get(MediaFormat.KEY_MIME)) ? 1 : 0), before = 0;
+        String mime = (String) t.format.get(MediaFormat.KEY_MIME);
+        long d = Codec.open(MediaFormat.MIMETYPE_VIDEO_HEVC.equals(mime) ? 1 : MediaFormat.MIMETYPE_VIDEO_VP9.equals(mime) ? 2 : 0), before = 0;
         ByteBuffer b = ByteBuffer.allocateDirect((Integer) t.format.get(MediaFormat.KEY_MAX_INPUT_SIZE));
         long at = ((sun.nio.ch.DirectBuffer) b).address();
         try {

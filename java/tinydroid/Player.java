@@ -54,7 +54,7 @@ public final class Player implements Runnable {
     private static native long sound(long m, int track);
     /** What the file says about how to decode a track: avcC, hvcC, or the AudioSpecificConfig */
     static native byte[] config(long m, int track);
-    /** Which decoder a video needs, 0: H.264, 1: H.265; its parameter sets with start codes */
+    /** Which decoder a video needs, 0: H.264, 1: H.265, 2: VP9; for the first two its parameter sets with start codes */
     static native int sort(long m, int track);
     static native byte[] sets(long m, int track);
     private static native int rate(long s);
@@ -344,7 +344,7 @@ public final class Player implements Runnable {
         if (v != null && v[5] == 0) android.util.Log.w("MediaPlayer", "no decoder for " + codec(m, v[0]));
         look = MediaFormat.MIMETYPE_VIDEO_AVC; voice = MediaFormat.MIMETYPE_AUDIO_AAC;
         if (a != null && a[5] != 0) aac = sound(m, a[0]);
-        if (v != null && v[5] != 0) { int k = sort(m, v[0]); look = k == 1 ? MediaFormat.MIMETYPE_VIDEO_HEVC : MediaFormat.MIMETYPE_VIDEO_AVC; dec = Codec.open(k); configure(dec, m, v[0]); }
+        if (v != null && v[5] != 0) { int k = sort(m, v[0]); look = k == 1 ? MediaFormat.MIMETYPE_VIDEO_HEVC : k == 2 ? MediaFormat.MIMETYPE_VIDEO_VP9 : MediaFormat.MIMETYPE_VIDEO_AVC; dec = Codec.open(k); configure(dec, m, v[0]); }
         if (dec == 0 && aac == 0) throw new Unsupported("no decoder for these tracks");
         if (aac != 0) { rate = rate(aac); ch = channels(aac); pcm = new short[4096 * 2]; }
         dur = duration(m);
@@ -364,9 +364,9 @@ public final class Player implements Runnable {
             dur = (Long) t.format.get(MediaFormat.KEY_DURATION);
             if (mime.startsWith("video/")) {
                 look = mime; v = new int[] { 0, 0, width = (Integer) t.format.get(MediaFormat.KEY_WIDTH), height = (Integer) t.format.get(MediaFormat.KEY_HEIGHT), 0 };
-                boolean hevc = mime.equals(MediaFormat.MIMETYPE_VIDEO_HEVC);
-                if (hevc ? t.can : mime.equals(MediaFormat.MIMETYPE_VIDEO_AVC)) {
-                    seen = t; dec = Codec.open(hevc ? 1 : 0);
+                int kind = mime.equals(MediaFormat.MIMETYPE_VIDEO_HEVC) ? 1 : mime.equals(MediaFormat.MIMETYPE_VIDEO_VP9) ? 2 : mime.equals(MediaFormat.MIMETYPE_VIDEO_AVC) ? 0 : -1;
+                if (kind >= 0 && (kind != 1 || t.can)) {
+                    seen = t; dec = Codec.open(kind);
                     for (int i = 0; i < 2; i++) { byte[] c = csd(t, i); if (c != null) { room(c.length); bowl.clear(); bowl.put(c); Codec.push(dec, bowl(), c.length, 0); } }
                     Codec.work(dec, 1);
                 }
