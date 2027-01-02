@@ -93,12 +93,3 @@ jobs:
       - run: gh release edit '${{ needs.packages.outputs.tag }}' --draft=false --latest
 
   # only tried: the draft goes, whatever Windows and the Mac said about it
-  tried:
-    needs: [packages, windows, sums]
-    if: ${{ always() && github.event_name != 'push' && !inputs.publish && needs.packages.outputs.tag != '' }}
-    runs-on: ubuntu-24.04
-    env: { TAG: '${{ needs.packages.outputs.tag }}' }
-    steps:
-      - run: |
-          [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ] || { echo "$TAG is no draft, it stays."; exit 1; }
-          gh release delete "$TAG" --yes
