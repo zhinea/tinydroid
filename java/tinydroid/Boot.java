@@ -20,6 +20,10 @@ public final class Boot {
 
     /** @param arg path of the APK to run and maybe an intent for it, or "" for the home screen */
     public static void main(String arg) throws Throwable {
+        // Set http.agent system property if not already set (fixes TikTok crash on startup)
+        if (System.getProperty("http.agent") == null) {
+            System.setProperty("http.agent", "Tinydroid (Android " + android.os.Build.VERSION.RELEASE + ")");
+        }
         android.os.Environment.initForCurrentUser();
         dalvik.system.RuntimeHooks.setTimeZoneIdSupplier(() -> android.os.SystemProperties.get("persist.sys.timezone"));
         ActivityThread.initializeMainlineModules();
