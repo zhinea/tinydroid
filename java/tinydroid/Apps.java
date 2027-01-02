@@ -64,6 +64,8 @@ public final class Apps {
     static boolean lent(File f) { return Arrays.asList(android.os.SystemProperties.get("tinydroid.lent").split("/")).contains(f.getName()); }
     /** The languages of the device, in which an app was asked for its name */
     public static String tongues() { return android.os.SystemProperties.get("tinydroid.locales"); }
+    /** Can the program replace itself with a newer one? It says so (host/src/update.rs), and listens only while the home screen runs. */
+    public static boolean updates() { return !android.os.SystemProperties.get("tinydroid.update").isEmpty() && Pm.get().app.packageName.equals("id.tinydroid.home"); }
     /** Above so many MB memory is packed (--budget). Never 0, because the home screen divides by it. */
     public static int budget() { return Math.max(1, android.os.SystemProperties.getInt("tinydroid.budget", 50)); }
     static App load(File f) {

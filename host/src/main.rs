@@ -8,6 +8,7 @@
 macro_rules! eprintln { ($($a:tt)*) => {{ use std::io::Write as _; let _ = writeln!(std::io::stderr(), $($a)*); }} }
 macro_rules! println { ($($a:tt)*) => {{ use std::io::Write as _; let _ = writeln!(std::io::stdout(), $($a)*); }} }
 mod own;
+mod update;
 mod old;
 mod ahead;
 mod parts;
@@ -195,6 +196,21 @@ fn leave(m: &mut Machine) {
     if let (Some((t, at)), false, false) = (&m.vm.ext.fw.ui.toast, m.vm.ext.fw.pkg == "id.tinydroid.home", std::env::var_os(SAY).is_some()) { std::env::set_var(SAY, format!("{} {}", at.saturating_sub(m.vm.host.now()) / 1_000_000, t.replace('\0', "").chars().take(500).collect::<String>())); }
     tinydroid_core::adb::exec::end(&mut m.vm); card::end(); web::end(); m.vm.ext.files.fs.sync(); tally::keep(m); std::env::set_var("TINYDROID_WROTE", disk::keep());
 }
+/// Only our own screens may ask for this: an app could otherwise close the device.
+fn fetch_update(m: &mut Machine) {
+    if m.vm.ext.fw.pkg != "id.tinydroid.home" { return; }
+    let t = if update::begin() { tr!("Looking for a new version") } else { tr!("The update failed.") };
+    tinydroid_core::fw::sysui::toast(&mut m.vm, t, 5000);
+}
+/// Tells what became of it, on our own screens only, so that no app is closed in the middle of its work. True: the new version is there, and the device ends for it.
+fn updated(m: &mut Machine) -> bool {
+    if m.vm.ext.fw.pkg != "id.tinydroid.home" { return false; }
+    let Some(s) = update::said() else { return false };
+    if s.starts_with("new ") && update::apply() { return true; }
+    let t = if s == "same" { tr!("Tinydroid is up to date.") } else { tr!("The update failed.") };
+    tinydroid_core::fw::sysui::toast(&mut m.vm, t, 5000);
+    false
+}
 /// How much went to the disk
 fn wrote() -> String { format!("written to the disk: {:.1} MB; only in RAM: {:.1} MB", os::written() as f64 / 1048576., disk::ram() as f64 / 1048576.) }
 #[cfg(windows)]
@@ -242,6 +258,8 @@ fn main() {
     if std::env::var_os("TINYDROID_USED").is_some() { tinydroid_core::dex::used::ON.store(true, std::sync::atomic::Ordering::Relaxed); }
     let mut o = Opt { screen: false, link: None, speaks: None, console: false, #[cfg(windows)] window: true, #[cfg(windows)] from: 0, #[cfg(windows)] died: None, #[cfg(windows)] rose: None, nopack: false, program: false, adb: None, afds: None, serve: None, fds: None, proxy: None, apk: String::new(), apps: vec![], open: None, age: 0., share: String::new(), script: "wait 3000; shot /tmp/shot.png; mem".into(), cfg: Config::default(), trace: 0, sys: String::new(), data: String::new(), dex: String::new(), quiet: 4, stats: false };
     let a: Vec<String> = std::env::args().skip(1).collect();
+    // a new version is fetched, or put in place of this one (update.rs): no device
+    if a.first().is_some_and(|x| x == "--update") { std::process::exit(update::step(&a[1..])); }
     let mut i = 0;
     let mut raw: Vec<String> = vec![];
     let (mut noadb, mut tv, mut off) = (false, false, false);
@@ -357,6 +375,13 @@ fn main() {
     }
     if o.sys.is_empty() { o.sys = at("image"); }
     one::claim(&mut o, !raw.is_empty() || a.iter().any(|x| x == "--script"));
+    if !o.program { update::tidy(); }
+    // the settings offer it where there is a window that can be closed and opened again
+    #[cfg(windows)]
+    let shown = o.window;
+    #[cfg(not(windows))]
+    let shown = o.screen;
+    if shown && !off && update::possible(&o.sys) { o.cfg.props.push(("tinydroid.update".into(), "1".into())); }
     let mended = if o.dex.is_empty() && !o.program { own::mend(&o.sys) } else { None };
     if let Some((_, Err(e))) = &mended {
         // in English where it goes to a terminal or a log
@@ -582,7 +607,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
             one::look(&mut m);
             for e in m.events() {
                 if close.is_some() && matches!(e, Event::Home) { return done(&mut m); }
-                let to = match e { Event::Home => String::new(), Event::Open(x) => x, Event::Keyboard(b) => { w.borrow_mut().tell(&format!("keyboard {}", b as i32)); continue; } Event::Crash(s) => { eprintln!("crash: {s}"); fell(&mut m, Some((&guest, &s))); continue; } Event::Drawn(_) => { fell(&mut m, None); continue; } Event::Other(s) if ["fps ", "typing ", "full ", "caret ", "window "].iter().any(|k| s.starts_with(k)) || s.starts_with("url http") || s.starts_with("language ") => { w.borrow_mut().tell(&s); continue; } Event::Other(s) if s.starts_with("reveal ") => { if let Some(p) = outside(&o.data, &o.share, &s[7..]) { println!("{p}"); if o.screen { w.borrow_mut().tell(&format!("reveal {p}")); } } continue; } Event::Other(s) if s == "pick" => { if w.borrow_mut().pick() { continue; } let t = tr!("Put the .apk file into {0}/data/app", o.data); tinydroid_core::fw::sysui::toast(&mut m.vm, &t, 5000); continue; } _ => continue };
+                let to = match e { Event::Home => String::new(), Event::Open(x) => x, Event::Keyboard(b) => { w.borrow_mut().tell(&format!("keyboard {}", b as i32)); continue; } Event::Crash(s) => { eprintln!("crash: {s}"); fell(&mut m, Some((&guest, &s))); continue; } Event::Drawn(_) => { fell(&mut m, None); continue; } Event::Other(s) if ["fps ", "typing ", "full ", "caret ", "window "].iter().any(|k| s.starts_with(k)) || s.starts_with("url http") || s.starts_with("language ") => { w.borrow_mut().tell(&s); continue; } Event::Other(s) if s.starts_with("reveal ") => { if let Some(p) = outside(&o.data, &o.share, &s[7..]) { println!("{p}"); if o.screen { w.borrow_mut().tell(&format!("reveal {p}")); } } continue; } Event::Other(s) if s == "update" => { fetch_update(&mut m); continue; } Event::Other(s) if s == "pick" => { if w.borrow_mut().pick() { continue; } let t = tr!("Put the .apk file into {0}/data/app", o.data); tinydroid_core::fw::sysui::toast(&mut m.vm, &t, 5000); continue; } _ => continue };
                 become_(&to, "", t0.elapsed().as_secs_f64(), w.borrow_mut().keep(), &mut m, &mut adb, &mut talk);
             }
             if m.vm.exit_code.is_some() && close.is_some() { return done(&mut m); }
@@ -596,6 +621,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
             if let Some(a) = to { become_(&a, "", t0.elapsed().as_secs_f64(), w.borrow_mut().keep(), &mut m, &mut adb, &mut talk); }
             { let mut s = sound.borrow_mut(); s.on = w.borrow().listening(); if s.pcm.len() >= 960 || !s.on { if s.on { w.borrow_mut().hear(&s.pcm); } s.pcm.clear(); } }
             let now = std::time::Instant::now();
+            if now >= next && o.screen && updated(&mut m) { return done(&mut m); }
             if now >= next { next = now + std::time::Duration::from_secs(1); let s = os::usage(); let web = tinydroid_core::fw::web::memory(&mut m.vm); if o.screen { w.borrow_mut().title(&format!("Tinydroid{}, {} MB RAM{}", if m.vm.ext.fw.game { format!(", {}", tr!("game mode")) } else { String::new() }, (s.2 + 512) >> 10, if web == 0 { String::new() } else { format!(" + web {} MB", (web + 512) >> 10) })); } w.borrow_mut().tell(&format!("mem {}{}", tr!("{0} MB RAM, {1} MB of it can't be released", (s.0 + 512) >> 10, (s.2 + 512) >> 10), if web == 0 { String::new() } else { format!("; {}", tr!("browser for web pages: {0} MB", (web + 512) >> 10)) })); }
             let d = adb.as_mut().map_or(d, |a| d.min(a.pump(&mut m)));
             let d = talk.as_mut().map_or(d, |t| d.min(t.pump(&mut m)));
@@ -1034,6 +1060,7 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
                 Event::Crash(s) => { eprintln!("crash: {s}"); fell(&mut m, Some((&guest, &s))); }
                 Event::Other(s) if s.starts_with("mute ") => os::MUTE.store(s.ends_with('1') as u32, std::sync::atomic::Ordering::Relaxed),
                 Event::Other(s) if s == "pick" => w::pick(None),
+                Event::Other(s) if s == "update" => fetch_update(&mut m),
                 Event::Other(s) if s == "window full" => w::toggle(),
                 Event::Other(s) if s.starts_with("fps ") => w::fps(s[4..].parse().unwrap_or(0)),
                 Event::Other(s) if s.starts_with("full ") => w::full(s.ends_with('1')),
@@ -1081,6 +1108,7 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
             behind = if late * 2 > seen && seen < 56 { behind + 1 } else { behind.saturating_sub((seen > 0) as u32) };
             if behind == 30 && !heavy && x.min(y) > w::fit().0 { heavy = true; m.tell("Ltinydroid/Prefs;", "heavy(Ljava/lang/String;)V", &format!("{}{}", x.min(y), if os::battery().is_some() { " battery" } else { "" })); }
         }
+        if now >= next && updated(&mut m) { end(&mut m); }
         if now >= next { next = now + std::time::Duration::from_secs(1); let s = os::usage(); let web = tinydroid_core::fw::web::memory(&mut m.vm); w::title(&format!("Tinydroid{}, {} MB RAM{}", if w::playing() { format!(", {}", tr!("game mode")) } else { String::new() }, (s.2 + 512) >> 10, if web == 0 { String::new() } else { format!(" + web {} MB", (web + 512) >> 10) })); }
         // messages wake this loop up, sockets do not: look often while somebody is connected
         let d = adb.as_mut().map_or(d, |a| { let t = a.pump(&mut m); if a.busy() { d.min(t).min(15_000_000) } else { d } });

@@ -91,6 +91,10 @@ public final class Setup extends Activity {
         l.addView(t);
         section(l, tr("Device"));
         row(l, tr("Language and time"), tr("Language, region, time zone and clock. Until you choose something, they are the same as on this computer."), false, null, () -> startActivity(new Intent().setClassName("android", Place.PAGE)));
+        // only where the program can replace its folder (host/src/update.rs)
+        if (Apps.updates()) row(l, tr("Update Tinydroid"), tr("Gets the newest release from GitHub. Apps, accounts and settings stay."), false, null, () -> new android.app.AlertDialog.Builder(this)
+            .setTitle(tr("Update Tinydroid")).setMessage(tr("If there is a newer version, it is downloaded, and then Tinydroid closes and starts again."))
+            .setNegativeButton(tr("Cancel"), null).setPositiveButton(tr("Update"), (d, w) -> Sys.host("update")).show());
         section(l, tr("Status bar"));
         row(l, tr("Show FPS"), tr("How many frames were really shown in the last second."), false, Prefs::meter, () -> Prefs.meter(!Prefs.meter()));
         if (Stats.can()) {

@@ -77,4 +77,6 @@ The code for this is in [Stats.java](../java/tinydroid/Stats.java), [tally.rs](.
 
 ## Apps
 
+When you choose Update Tinydroid in the settings, and only then, GitHub is asked for the newest release, which is downloaded from there. GitHub sees the IP address of your computer.
+
 Apps that you install use the network as they would on a phone. What they send is up to them.

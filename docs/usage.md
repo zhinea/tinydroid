@@ -34,7 +34,7 @@ A heuristic like this can be wrong, so it is worth checking rather than trusting
 
 Drag an `.apk`, `.xapk`, `.apks`, `.apkm`, `.apk+` or a `.zip` with APKs into the window to install it. Other files go to the Download folder of the device. The buttons below the picture are Back, Home and, on the right, three dots with the quick settings. There you can also keep all apps off the network.
 
-Everything lies in the folder of the program. `image` is Android, `storage` has the apps, their data and the log `tinydroid.log`. If that folder cannot be written to, the data goes to `%LOCALAPPDATA%\Tinydroid`. To update, put the new program into the old folder and start it. To uninstall, delete the folder.
+Everything lies in the folder of the program. `image` is Android, `storage` has the apps, their data and the log `tinydroid.log`. If that folder cannot be written to, the data goes to `%LOCALAPPDATA%\Tinydroid`. To update, choose Update Tinydroid in the settings of the device: it gets the newest release from GitHub, and program and `image` are replaced while `storage` stays. The program keeps its file name, so shortcuts still work. It is offered where the program was unpacked from a package and its folder can be written to. By hand, put the new program into the old folder and start it. To uninstall, delete the folder.
 
 ## Linux
 

@@ -1139,3 +1139,23 @@ Tekan tombol yang akan menjadi tombol lain.
 
 Space
 Spasi
+
+# ---- Updating ----
+
+Update Tinydroid
+Perbarui Tinydroid
+
+Gets the newest release from GitHub. Apps, accounts and settings stay.
+Mengambil rilis terbaru dari GitHub. Aplikasi, akun, dan pengaturan tetap ada.
+
+If there is a newer version, it is downloaded, and then Tinydroid closes and starts again.
+Jika ada versi yang lebih baru, versi itu diunduh, lalu Tinydroid ditutup dan dibuka lagi.
+
+Looking for a new version
+Mencari versi baru
+
+Tinydroid is up to date.
+Tinydroid sudah versi terbaru.
+
+The update failed.
+Pembaruan gagal.

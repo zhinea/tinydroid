@@ -1139,3 +1139,23 @@ Press the key that is to be another one.
 
 Space
 空格
+
+# ---- Updating ----
+
+Update Tinydroid
+更新 Tinydroid
+
+Gets the newest release from GitHub. Apps, accounts and settings stay.
+从 GitHub 获取最新版本。应用、账号和设置都会保留。
+
+If there is a newer version, it is downloaded, and then Tinydroid closes and starts again.
+如果有更新的版本，会先下载，然后 Tinydroid 关闭并重新启动。
+
+Looking for a new version
+正在检查新版本
+
+Tinydroid is up to date.
+Tinydroid 已是最新版本。
+
+The update failed.
+更新失败。
