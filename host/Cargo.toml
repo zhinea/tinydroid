@@ -10,6 +10,8 @@ trace = ["tinydroid-core/trace", "github"]
 # for the computers on which the tests run. No package is built with it
 github = []
 lazy = ["tinydroid-core/lazy"]
+# Let users opt into lossy video while keeping VideoToolbox out of ordinary builds.
+browser-video = ["dep:cc"]
 
 [dependencies]
 tinydroid-core = { path = "../core", default-features = false }
@@ -20,3 +22,6 @@ libc = "0.2"
 # win/heap.rs looks into its blocks, so this has to be the very version that was checked
 [target.'cfg(windows)'.dependencies]
 dlmalloc = "=0.2.13"
+
+[build-dependencies]
+cc = { version = "1", optional = true }

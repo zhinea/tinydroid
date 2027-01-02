@@ -52,6 +52,8 @@ On macOS the same window opens when `TinyDroidWindow` sits beside the program (s
     ./tinydroid --serve 8080 --app app.apk            # install an APK for this run only
     ./tinydroid --serve 8080 --share ~/Documents      # apps see that folder as /sdcard/Computer
 
+On macOS, a build with `--features browser-video` offers optional hardware video compression. Append `#video` to the page address and reload, for example `http://localhost:8080/#video`. This can use much less bandwidth when a large part of the screen changes. Video is lossy and needs more memory. The Mac uses VideoToolbox and the page uses WebCodecs, with HEVC or H.264 on the same WebSocket. The page falls back to ordinary pixels if video is unavailable. Leave out the fragment for lossless updates. The native window is unchanged.
+
 Files that you drop on the page go to the Download folder of the device, APKs are installed. What you copy into `storage/data/app` is installed as well. `storage` is made next to the program, or at the top of the source tree if the program was started from `target`.
 
 With `--serve`, apps have no network unless you say `--net`.

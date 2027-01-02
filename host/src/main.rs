@@ -76,6 +76,12 @@ impl Host for H {
     fn crowd(&mut self, on: bool) { if on { os::crowd() } }
     fn ready(&mut self) -> bool { match &self.view { View::Nowhere => true, View::Front(f) => f.borrow().ready(), #[cfg(windows)] View::Window => os::window::ready() } }
     fn show(&mut self, all: &IRect, part: &IRect, px: &[u8], stride: usize, _more: bool) { match &self.view { View::Nowhere => {} View::Front(f) => f.borrow_mut().show(all, part, px, stride, _more), #[cfg(windows)] View::Window => os::window::show(all, part, px, stride, _more) } }
+    #[cfg(browser_video)]
+    fn kept(&mut self, w: i32, h: i32, _moving: bool) -> Option<Sheets> {
+        if let View::Front(f) = &self.view { f.borrow_mut().kept(w, h) } else { None }
+    }
+    #[cfg(browser_video)]
+    fn there(&mut self, _changed: &[IRect]) { if let View::Front(f) = &self.view { f.borrow_mut().there(); } }
     #[cfg(windows)]
     fn kept(&mut self, w: i32, h: i32, moving: bool) -> Option<Sheets> { if let View::Window = self.view { os::window::kept(w, h, moving) } else { None } }
     fn over(&mut self, p: Option<&Pane>) -> bool { match &self.view { View::Nowhere => false, View::Front(f) => f.borrow_mut().over(p), #[cfg(windows)] View::Window => os::window::over(p) } }

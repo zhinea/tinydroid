@@ -13,7 +13,7 @@ canvas.lie{height:auto;width:min(calc(100vw - 48px),calc((100dvh - 150px) * var(
 <script>
 const $ = i => document.getElementById(i), c = $('c'), g = c.getContext('2d', { alpha: false });
 let ws, img, px, down = false, last = '', typing = false, half = false;
-const say = m => ws.readyState === 1 && ws.send(m);
+const say = m => ws?.readyState === 1 && ws.send(m);
 let ac, heard = 0;
 const listen = () => { if (!ac) { ac = new AudioContext({ sampleRate: 48000 }); say('sound'); } if (ac.state === 'suspended') ac.resume(); };
 const hear = d => {   // 48 kHz, left and right in turn; pieces follow each other without a gap
@@ -23,17 +23,36 @@ const hear = d => {   // 48 kHz, left and right in turn; pieces follow each othe
   if (heard < t + .01) heard = t + .06; else if (heard > t + .4) return;
   const s = ac.createBufferSource(); s.buffer = b; s.connect(ac.destination); s.start(heard); heard += n / 48000;
 };
+let choose, start;
+/* video */
 // another page has the screen: this one waits until somebody wants it here
 let taken = false;
-addEventListener('pointerdown', () => { if (taken) { taken = false; open(); } }, true);
-function open() {
-  ws = new WebSocket('ws://' + location.host + '/ws'); ws.binaryType = 'arraybuffer'; ws.onopen = () => { if (ac) say('sound'); resetPad(); resumePad(); };
-  ws.onclose = () => { resetPad(); if (taken) { $('m').textContent = `[[Another page shows the screen now. Click here to have it back.]]`; return; } $('m').textContent = `[[Disconnected, trying again]]`; setTimeout(open, 400); };
+addEventListener('pointerdown', () => { if (taken) { taken = false; connect(); } }, true);
+function open(protocol = '') {
+  let video, connected = false;
+  const url = 'ws://' + location.host + '/ws';
+  ws = protocol ? new WebSocket(url, protocol) : new WebSocket(url);
+  ws.binaryType = 'arraybuffer';
+  ws.onopen = () => {
+    connected = true;
+    if (protocol) video = start(ws, protocol);
+    if (ac) say('sound');
+    resetPad(); resumePad();
+  };
+  ws.onclose = () => {
+    if (video) video.stop();
+    resetPad();
+    if (taken) { $('m').textContent = `[[Another page shows the screen now. Click here to have it back.]]`; return; }
+    $('m').textContent = `[[Disconnected, trying again]]`; setTimeout(() => open(connected ? protocol : ''), 400);
+  };
   ws.addEventListener('message', e => { if (typeof e.data === 'string' && e.data.startsWith('url http') && confirm(`[[An app wants to open this page in the browser:]]\n\n` + e.data.slice(4, 304))) window.open(e.data.slice(4), '_blank', 'noopener'); });
   ws.onmessage = e => {
+    if (video && e.data === 'pixels') { video.stop(); video = null; protocol = ''; img = px = null; return; }
     if (typeof e.data === 'string') { const [k, ...r] = e.data.split(' '), v = r.join(' '); if (k === 'mem') $('m').textContent = v; else if (k === 'taken') taken = true; else if (k === 'window' && v === 'full') full(); else if (k === 'language') location.reload(); else if (k === 'more') more && more(); else if (k === 'typing') { typing = v === '1'; half = false; $('t').value = last = ''; $('t').blur(); (typing ? $('t') : c).focus(); } else if (k === 'caret') place(v.split(' ').map(Number)); else if (k === 'keyboard' && v === '1') { $('t').value = last = ''; $('t').focus(); } else if (k === 'keyboard' && !typing) c.focus(); return; }
     // u16 screen w, h, then x, y, w, h of the changed part; rows of runs (count, colour)
-    if (!new Uint16Array(e.data, 0, 1)[0]) return new Uint16Array(e.data, 2, 1)[0] ? over(e.data) : hear(new Int16Array(e.data, 4));
+    const kind = new Uint16Array(e.data, 0, 1)[0];
+    if (!kind) return new Uint16Array(e.data, 2, 1)[0] ? over(e.data) : hear(new Int16Array(e.data, 4));
+    if (kind === 65535) return video?.packet(e.data);
     const h = new Uint16Array(e.data, 0, 6), d = new Uint32Array(e.data, 12), [W, H, x, y, w, n] = h;
     if (c.width !== W || c.height !== H || !img) { c.width = W; c.height = H; c.style.aspectRatio = W + '/' + H; c.style.setProperty('--a', W / H); c.classList.toggle('lie', W > H); img = g.createImageData(W, H); px = new Uint32Array(img.data.buffer); }
     let i = 0;
@@ -121,5 +140,9 @@ $('t').addEventListener('compositionupdate', e => { if (half) say('c ' + e.data)
 $('t').addEventListener('compositionend', e => { if (!half) return; half = false; say((e.data ? 'x ' : 'c ') + e.data); $('t').value = last = ''; });
 $('t').addEventListener('input', e => { if (half || e.isComposing) return; const v = $('t').value; let i = 0; while (i < v.length && v[i] === last[i]) i++; for (let k = last.length; k > i; k--) key(67); if (v.length > i) say('x ' + v.slice(i)); last = v; });
 $('kb').onclick = () => { $('t').value = last = ''; $('t').focus({ preventScroll: true }); };
-open();
+function connect() {
+  if (choose && location.hash === '#video') choose().then(open, () => open());
+  else open();
+}
+connect();
 </script></body></html>

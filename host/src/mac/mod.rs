@@ -5,6 +5,8 @@ mod both;
 #[path = "../unix/browser.rs"]
 pub mod browser;
 pub mod code;
+#[cfg(browser_video)]
+pub mod encode;
 #[path = "../unix/fs.rs"]
 pub mod fs;
 #[path = "../unix/gl.rs"]
