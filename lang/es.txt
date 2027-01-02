@@ -1,0 +1,1148 @@
+# Spanish
+#
+# Every text stands here in English first, and below it in this language.
+#
+# For another language, copy this file and name the copy after the language: de.txt, or pt-BR.txt for one country. Then write your words into the second line
+# of every pair. The first line stays as it is, because the program finds a text by it. What is missing here is shown in English.
+# "python3 tests/lang.py" tells what is missing, and what is not needed any more.
+#
+# {0} and {1} are places for a name or a number. They may stand in any order. {0|file|files} is the word that goes with the number {0}: the first one with 1,
+# the last one with all others. A language that has only one word for it just writes that. One that has more than two adds a pair with a rule, such as
+#   plurals
+#   *1 -*11 | *2 *3 *4 -*12 -*13 -*14
+# for Russian, and three words: {0|файл|файла|файлов}. *1 is every number that ends with 1, and 1 is only that one; - takes numbers out again.
+#
+# Lines that begin with # are notes like this one. Texts that Android has, too, are the ones that it has there (Android Open Source Project, see NOTICE).
+
+# ---- Used in many places ----
+
+Cancel
+Cancelar
+
+OK
+Aceptar
+
+Done
+Listo
+
+Close
+Cerrar
+
+Open
+Abrir
+
+Allow
+Permitir
+
+Don't allow
+No permitir
+
+Install
+Instalar
+
+Installing
+Instalando
+
+Uninstall
+Desinstalar
+
+Delete
+Eliminar
+
+This can't be undone.
+Esta acción no se puede deshacer.
+
+Share
+Compartir
+
+Open with
+Abrir con
+
+Open APK
+Abrir APK
+
+Settings
+Ajustes
+
+# (the app that shows files)
+Files
+Archivos
+
+{0} {0|file|files}
+{0} {0|archivo|archivos}
+
+The file can't be read.
+No se puede leer el archivo.
+
+# (how full the storage is, and the name of the topmost folder)
+Storage
+Almacenamiento
+
+The storage may be full.
+Puede que el almacenamiento esté lleno.
+
+# ---- Home screen ----
+
+Apps
+Aplicaciones
+
+RAM of the whole system, limit {0} MB
+RAM de todo el sistema, límite {0} MB
+
+Clear data
+Borrar datos
+
+Cleared the data of {0}
+Se borraron los datos de {0}
+
+This APK can't be read
+No se puede leer este APK
+
+# ---- Settings ----
+
+Automatic
+Automático
+
+On
+Activado
+
+Off
+Desactivado
+
+Applies from the next app you open.
+Se aplica a partir de la próxima aplicación que abras.
+
+Frames per second (FPS)
+Fotogramas por segundo (FPS)
+
+Dynamic
+Dinámico
+
+Only draws when something has changed, in step with the monitor (about 60). Uses the least power.
+Solo dibuja cuando algo cambia, al ritmo del monitor (unos 60). Consume menos energía.
+
+Less smooth, easiest on the CPU.
+Menos fluido, menor carga para la CPU.
+
+Right for most monitors.
+Adecuado para la mayoría de los monitores.
+
+For monitors with 90 Hz or more.
+Para monitores de 90 Hz o más.
+
+For monitors with 120 Hz or more. Uses the most power.
+Para monitores de 120 Hz o más. Consume más energía.
+
+This is how movement looks with the choice above. If an app can't keep up with it, the number is divided evenly, such as 120 to 60, so that nothing stutters. Games are not divided: every frame is shown as soon as it is ready, and Unity games that usually stop at 60 go up to 90 or 120, too. If a game runs too fast, choose 60.
+Así se ve el movimiento con la opción de arriba. Si una aplicación no alcanza esa tasa, el número se divide de forma uniforme (por ejemplo, de 120 a 60) para evitar tirones. Los juegos no se dividen: cada fotograma se muestra en cuanto está listo, y los juegos de Unity que suelen limitarse a 60 también suben a 90 o 120. Si un juego va demasiado rápido, elige 60.
+
+Game mode
+Modo juego
+
+Turns on by itself when a game is opened.
+Se activa solo al abrir un juego.
+
+For all apps, not only games.
+Para todas las aplicaciones, no solo juegos.
+
+Games use as little RAM as other apps.
+Los juegos usan tan poca RAM como las demás aplicaciones.
+
+In game mode RAM has no limit, and there are 60 frames per second unless something else is chosen above. All of this ends when the game is closed.
+En el modo juego la RAM no tiene límite y se mantiene a 60 fotogramas por segundo, salvo que elijas otro valor arriba. Todo vuelve a la normalidad al cerrar el juego.
+
+# (of the computer)
+Processor
+Procesador
+
+Several cores at once
+Varios núcleos a la vez
+
+Apps that have a lot to compute use up to four cores and are done sooner. Turn this off if an app has problems with it. Applies from the next app you open.
+Las aplicaciones con mucho cálculo usan hasta cuatro núcleos y terminan antes. Desactívalo si alguna aplicación da problemas. Se aplica a partir de la próxima aplicación que abras.
+
+Game graphics (OpenGL)
+Gráficos de juegos (OpenGL)
+
+Graphics card
+Tarjeta gráfica
+
+The graphics card for games, the processor for other apps.
+La tarjeta gráfica para juegos y el procesador para las demás aplicaciones.
+
+For all apps. The driver alone can use hundreds of MB of RAM.
+Para todas las aplicaciones. Solo el controlador puede usar cientos de MB de RAM.
+
+Uses the least RAM. Choose this if a game looks wrong.
+Usa la menor cantidad de RAM. Elígelo si un juego se ve mal.
+
+Straight to the window
+Directo a la ventana
+
+What the graphics card draws is shown without being copied first, which is faster. Turn this off if a game stays blank or flickers.
+Lo que dibuja la tarjeta gráfica se muestra sin copiarse primero, lo que es más rápido. Desactívalo si un juego se queda en blanco o parpadea.
+
+Web pages
+Páginas web
+
+Chrome or Chromium of this computer runs without a window, and only while a web page can be seen in an app.
+Chrome o Chromium de este equipo se ejecuta sin ventana y solo mientras haya una página web visible en una aplicación.
+
+Hidden ones, too
+También las ocultas
+
+Also for apps that load pages in the background. Uses more RAM.
+También para aplicaciones que cargan páginas en segundo plano. Usa más RAM.
+
+Apps only get a button that opens the page in the computer's browser.
+Las aplicaciones solo reciben un botón para abrir la página en el navegador del equipo.
+
+The number in the status bar does not include the RAM of this browser. It is shown separately, such as 38 MB + web 140 MB.
+La cifra de la barra de estado no incluye la RAM de este navegador. Se muestra aparte, por ejemplo: 38 MB + web 140 MB.
+
+Device
+Dispositivo
+
+Language and time
+Idioma y hora
+
+Language, region, time zone and clock. Until you choose something, they are the same as on this computer.
+Idioma, región, zona horaria y reloj. Hasta que elijas algo, son los mismos que en este equipo.
+
+Status bar
+Barra de estado
+
+Show FPS
+Mostrar FPS
+
+How many frames were really shown in the last second.
+Cuántos fotogramas se mostraron realmente en el último segundo.
+
+Statistics
+Estadísticas
+
+Send statistics
+Enviar estadísticas
+
+Once a day: how well Tinydroid ran, which apps crashed, and what kind of computer it runs on.
+Una vez al día: qué tal funcionó Tinydroid, qué aplicaciones fallaron y en qué tipo de equipo se ejecuta.
+
+Tinydroid sends statistics
+Tinydroid envía estadísticas
+
+Once a day Tinydroid reports how well it ran, which apps crashed, and what kind of computer it runs on. This helps us fix problems.
+Una vez al día Tinydroid informa de cómo funcionó, qué aplicaciones fallaron y en qué tipo de equipo se ejecuta. Esto nos ayuda a corregir problemas.
+
+What is sent, and how to turn it off
+Qué se envía y cómo desactivarlo
+
+Cache in RAM
+Caché en RAM
+
+Temporary videos and pictures of apps are not written to the SSD. Applies from the next app you open.
+Los vídeos e imágenes temporales de las aplicaciones no se escriben en el SSD. Se aplica a partir de la próxima aplicación que abras.
+
+Since Tinydroid was opened: {0} written to the SSD, {1} kept in RAM.
+Desde que se abrió Tinydroid: {0} escritos en el SSD, {1} mantenidos en RAM.
+
+# ---- Settings: language and time ----
+
+Language and region
+Idioma y región
+
+Same as the computer
+Igual que el equipo
+
+Same as the computer: {0}
+Igual que el equipo: {0}
+
+Choose a language
+Elegir un idioma
+
+Search languages
+Buscar idiomas
+
+Time zone
+Zona horaria
+
+Search cities
+Buscar ciudades
+
+24-hour format
+Formato de 24 horas
+
+# ---- Files, and choosing one for an app ----
+
+Menu
+Menú
+
+Downloads
+Descargas
+
+Pictures
+Imágenes
+
+Camera
+Cámara
+
+Videos
+Vídeos
+
+Music
+Música
+
+Documents
+Documentos
+
+# (the folder that the device has in common with the computer it runs on)
+Computer
+Equipo
+
+No files here yet
+Aún no hay archivos aquí
+
+This folder can't be read
+No se puede leer esta carpeta
+
+# (a time)
+today {0}
+hoy {0}
+
+{0} selected
+{0} {0|seleccionado|seleccionados}
+
+Select
+Seleccionar
+
+Select all
+Seleccionar todo
+
+Sort by name
+Ordenar por nombre
+
+Newest first
+Más recientes primero
+
+Largest first
+Más grandes primero
+
+New folder
+Nueva carpeta
+
+Folder name
+Nombre de la carpeta
+
+Create
+Crear
+
+The folder can't be created
+No se puede crear la carpeta
+
+Rename
+Cambiar nombre
+
+That name can't be used
+No se puede usar ese nombre
+
+Copy
+Copiar
+
+Copy here
+Copiar aquí
+
+Copied
+Copiado
+
+Move
+Mover
+
+Move here
+Mover aquí
+
+Moved
+Movido
+
+A folder can't be put inside itself
+No se puede meter una carpeta dentro de sí misma
+
+Delete {0}?
+¿Eliminar {0}?
+
+Delete {0} {0|file|files}?
+¿Eliminar {0} {0|archivo|archivos}?
+
+Deleted
+Eliminado
+
+Still busy with the last task
+Todavía ocupado con la tarea anterior
+
+Failed: {0}
+Error: {0}
+
+Folders can't be shared
+No se pueden compartir carpetas
+
+Open folder on the computer
+Abrir carpeta en el equipo
+
+Details
+Detalles
+
+Location: {0}
+Ubicación: {0}
+
+Modified: {0}
+Modificado: {0}
+
+# (how many things are in a folder)
+Items: {0}
+Elementos: {0}
+
+Size: {0}
+Tamaño: {0}
+
+Type: {0}
+Tipo: {0}
+
+Free space: {0}
+Espacio libre: {0}
+
+This picture is too large or can't be read
+Esta imagen es demasiado grande o no se puede leer
+
+(Only the beginning is shown. The whole file has {0}.)
+(Solo se muestra el principio. El archivo completo tiene {0}.)
+
+Choose a file
+Elegir un archivo
+
+Choose a folder
+Elegir una carpeta
+
+Choose a picture
+Elegir una imagen
+
+Choose a video
+Elegir un vídeo
+
+Choose audio
+Elegir audio
+
+# (how many have been marked)
+Choose {0}
+Elegir {0}
+
+No more than {0}
+Como máximo {0}
+
+Use this folder
+Usar esta carpeta
+
+Save to
+Guardar en
+
+Save
+Guardar
+
+File name
+Nombre del archivo
+
+Enter a name first
+Escribe un nombre primero
+
+Replace the file?
+¿Reemplazar el archivo?
+
+{0} is already in this folder.
+{0} ya está en esta carpeta.
+
+Replace
+Reemplazar
+
+Keep both
+Conservar ambos
+
+Can't write to this folder
+No se puede escribir en esta carpeta
+
+Internal shared storage
+Almacenamiento interno compartido
+
+# ---- Installing apps ----
+
+Version {0}, {1}
+Versión {0}, {1}
+
+Install {0}?
+¿Instalar {0}?
+
+The app is copied to Tinydroid and appears on the home screen.
+La aplicación se copia a Tinydroid y aparece en la pantalla de inicio.
+
+Installed, see the home screen
+Instalada, mira la pantalla de inicio
+
+Install this app?
+¿Instalar esta aplicación?
+
+Update this app? Its data stays.
+¿Actualizar esta aplicación? Sus datos se conservan.
+
+Update
+Actualizar
+
+Uninstall this app and delete its data?
+¿Desinstalar esta aplicación y eliminar sus datos?
+
+Reading the file
+Leyendo el archivo
+
+Installing {0}: {1}%
+Instalando {0}: {1}%
+
+Installing game data: {0}%
+Instalando datos del juego: {0}%
+
+Installed
+Instalada
+
+This app can't be installed
+No se puede instalar esta aplicación
+
+# (a reason follows, one of those below)
+Not installed. {0}
+No instalada. {0}
+
+The file is damaged, or it is not an APK.
+El archivo está dañado o no es un APK.
+
+This app only has code for other processors, not for arm64-v8a.
+Esta aplicación solo tiene código para otros procesadores, no para arm64-v8a.
+
+Its signature doesn't match the {0} that is already installed.
+Su firma no coincide con la de {0} que ya está instalada.
+
+Uninstall the old one first if you still want to install this one.
+Desinstala primero la anterior si aún quieres instalar esta.
+
+The file is incomplete, or it is not an app package.
+El archivo está incompleto o no es un paquete de aplicación.
+
+The list of its contents is damaged.
+La lista de su contenido está dañada.
+
+The package ends too early.
+El paquete termina antes de tiempo.
+
+The package is incomplete or damaged.
+El paquete está incompleto o dañado.
+
+{0} can't be read from the package.
+No se puede leer {0} del paquete.
+
+{0} is damaged.
+{0} está dañado.
+
+There is no app in it.
+No contiene ninguna aplicación.
+
+This is only a part of the app. Use the whole package (.xapk, .apks, .apkm).
+Esto es solo una parte de la aplicación. Usa el paquete completo (.xapk, .apks, .apkm).
+
+There isn't enough storage space: {0} needed, {1} free.
+No hay suficiente espacio de almacenamiento: se necesitan {0}, hay {1} libres.
+
+{0} is no longer in the storage folder. Install the app again.
+{0} ya no está en la carpeta de almacenamiento. Vuelve a instalar la aplicación.
+
+{0} can't be opened because the file is damaged. Install the app again.
+No se puede abrir {0} porque el archivo está dañado. Vuelve a instalar la aplicación.
+
+There is no Play Store here
+No hay Play Store aquí
+
+This app is on Google Play, and Tinydroid has no Google Play. If it is open source, F-Droid may have it, too.
+Esta aplicación está en Google Play y Tinydroid no tiene Google Play. Si es de código abierto, puede que también esté en F-Droid.
+
+This page is on Google Play, and Tinydroid has no Google Play.
+Esta página está en Google Play y Tinydroid no tiene Google Play.
+
+# (another app)
+Search in {0}
+Buscar en {0}
+
+Search on the F-Droid site
+Buscar en el sitio de F-Droid
+
+Open in the computer's browser
+Abrir en el navegador del equipo
+
+# ---- What an app may do ----
+
+Contacts
+Contactos
+
+Calendar
+Calendario
+
+SMS
+SMS
+
+Call logs
+Registro de llamadas
+
+Allow {0} to access your contacts?
+¿Permitir que {0} acceda a tus contactos?
+
+Allow {0} to access your calendar?
+¿Permitir que {0} acceda a tu calendario?
+
+Allow {0} to send and view SMS messages?
+¿Permitir que {0} envíe y vea mensajes SMS?
+
+Allow {0} to access your phone call logs?
+¿Permitir que {0} acceda a tu registro de llamadas?
+
+Allow {0} to see which apps are used and when?
+¿Permitir que {0} vea qué aplicaciones se usan y cuándo?
+
+Allow {0} to display over other apps?
+¿Permitir que {0} se muestre sobre otras aplicaciones?
+
+Allow {0} to change the settings of this device?
+¿Permitir que {0} cambie los ajustes de este dispositivo?
+
+Allow {0} to install other apps?
+¿Permitir que {0} instale otras aplicaciones?
+
+Let {0} always run in the background?
+¿Permitir que {0} se ejecute siempre en segundo plano?
+
+Always run in the background
+Ejecutar siempre en segundo plano
+
+Set {0} as your default SMS app?
+¿Establecer {0} como tu aplicación de SMS predeterminada?
+
+Set {0} as your default phone app?
+¿Establecer {0} como tu aplicación de teléfono predeterminada?
+
+This app will be able to use SMS, contacts and call logs on this device.
+Esta aplicación podrá usar SMS, contactos y registro de llamadas en este dispositivo.
+
+Current default: {0}
+Predeterminada actual: {0}
+
+Set as default
+Establecer como predeterminada
+
+Allow {0} to modify this item?
+¿Permitir que {0} modifique este elemento?
+
+Allow {0} to modify {1} {1|item|items}?
+¿Permitir que {0} modifique {1} {1|elemento|elementos}?
+
+Allow {0} to move this item to trash?
+¿Permitir que {0} mueva este elemento a la papelera?
+
+Allow {0} to move {1} {1|item|items} to trash?
+¿Permitir que {0} mueva {1} {1|elemento|elementos} a la papelera?
+
+Items in the trash are deleted after 30 days.
+Los elementos en la papelera se eliminan tras 30 días.
+
+Allow {0} to move this item out of trash?
+¿Permitir que {0} saque este elemento de la papelera?
+
+Allow {0} to move {1} {1|item|items} out of trash?
+¿Permitir que {0} saque {1} {1|elemento|elementos} de la papelera?
+
+Allow {0} to delete this item?
+¿Permitir que {0} elimine este elemento?
+
+Allow {0} to delete {1} {1|item|items}?
+¿Permitir que {0} elimine {1} {1|elemento|elementos}?
+
+Connection request
+Solicitud de conexión
+
+{0} wants to set up a VPN connection that allows it to monitor network traffic. Only accept if you trust the source.
+{0} quiere configurar una conexión VPN que le permite supervisar el tráfico de red. Acepta solo si confías en el origen.
+
+Can't record the screen
+No se puede grabar la pantalla
+
+{0} wants to record or share the screen. This device can't do that yet.
+{0} quiere grabar o compartir la pantalla. Este dispositivo aún no puede hacerlo.
+
+# ---- What an app asks for ----
+
+Add account
+Añadir cuenta
+
+# (what kind of account)
+Add account: {0}
+Añadir cuenta: {0}
+
+Choose an account for {0}
+Elige una cuenta para {0}
+
+No accounts
+Sin cuentas
+
+{0} wants to use an account of this device, but there is none that fits.
+{0} quiere usar una cuenta de este dispositivo, pero no hay ninguna adecuada.
+
+No certificates
+Sin certificados
+
+{0} asks for a certificate to sign in, but there is none on this device.
+{0} pide un certificado para iniciar sesión, pero no hay ninguno en este dispositivo.
+
+Certificates can't be installed on this device.
+No se pueden instalar certificados en este dispositivo.
+
+Choose a contact
+Elegir un contacto
+
+There are no contacts on this device yet.
+Aún no hay contactos en este dispositivo.
+
+# (a list of sounds to choose from)
+Sounds
+Sonidos
+
+Default sound
+Sonido predeterminado
+
+# (no sound at all)
+Silent
+Silencio
+
+Ringtone
+Tono de llamada
+
+Notification sound
+Sonido de notificación
+
+Alarm sound
+Sonido de alarma
+
+This picture can't be opened
+No se puede abrir esta imagen
+
+The picture can't be saved
+No se puede guardar la imagen
+
+# ---- Sharing, printing, downloads ----
+
+Install the app
+Instalar la aplicación
+
+It opens right after that
+Se abre justo después
+
+Save to Files
+Guardar en Archivos
+
+In the Downloads folder
+En la carpeta Descargas
+
+Copy text
+Copiar texto
+
+Text copied
+Texto copiado
+
+Saved to Downloads: {0}
+Guardado en Descargas: {0}
+
+{0} {0|file|files} saved to Downloads
+{0} {0|archivo guardado|archivos guardados} en Descargas
+
+Print {0}
+Imprimir {0}
+
+# (how the paper lies)
+Landscape
+Horizontal
+
+Save as PDF
+Guardar como PDF
+
+This can't be printed
+No se puede imprimir esto
+
+Downloaded: {0}
+Descargado: {0}
+
+Couldn't download {0}
+No se pudo descargar {0}
+
+# ---- Short messages ----
+
+# (a button that takes all notifications away)
+Clear all
+Borrar todo
+
+# (a button beside an answer to a notification)
+Send
+Enviar
+
+Volume {0}%
+Volumen {0}%
+
+# (a name in the list of apps that can open a page)
+Browser on the computer
+Navegador del equipo
+
+No apps can perform this action.
+Ninguna aplicación puede realizar esta acción.
+
+{0} has no screen to open
+{0} no tiene pantalla propia que abrir
+
+Tinydroid has no settings page for this
+Tinydroid no tiene página de ajustes para esto
+
+This device can't make phone calls
+Este dispositivo no puede hacer llamadas
+
+This device has no camera
+Este dispositivo no tiene cámara
+
+There is no SMS app yet
+Aún no hay aplicación de SMS
+
+There is no email app yet
+Aún no hay aplicación de correo
+
+There is no clock app yet
+Aún no hay aplicación de reloj
+
+There is no calendar app yet
+Aún no hay aplicación de calendario
+
+This app only works in portrait
+Esta aplicación solo funciona en vertical
+
+This app only works in landscape
+Esta aplicación solo funciona en horizontal
+
+Web pages are turned off in the settings
+Las páginas web están desactivadas en Ajustes
+
+Web pages can't be shown here
+No se pueden mostrar páginas web aquí
+
+This computer has no Chrome or Chromium
+Este equipo no tiene Chrome ni Chromium
+
+Full screen. F11 brings the window back, Esc is still the back button. The other buttons appear when the mouse touches the bottom edge.
+Pantalla completa. F11 devuelve la ventana y Esc sigue siendo el botón Atrás. Los demás botones aparecen al tocar el borde inferior con el ratón.
+
+The next time you open this game, its picture will be sharper.
+La próxima vez que abras este juego, la imagen será más nítida.
+
+The next time you open this game, its picture will be as sharp as the monitor. F11 brings the window back.
+La próxima vez que abras este juego, la imagen será tan nítida como el monitor. F11 devuelve la ventana.
+
+The graphics card can't keep up. The next time you open this game, its picture will be a little less sharp, so that it runs smoothly.
+La tarjeta gráfica no da abasto. La próxima vez que abras este juego, la imagen será un poco menos nítida para que funcione con fluidez.
+
+The graphics card isn't used this time, because Tinydroid stopped unexpectedly last time.
+Esta vez no se usa la tarjeta gráfica porque Tinydroid se cerró inesperadamente la última vez.
+
+# ---- When an app has stopped ----
+
+# (an app, and why)
+{0} has stopped: {1}.
+{0} se ha detenido: {1}.
+
+{0} can't run here: it is protected by Google Play, and that protection does not work in Tinydroid.
+{0} no puede ejecutarse aquí: está protegida por Google Play y esa protección no funciona en Tinydroid.
+
+# (such a why)
+it closed itself (code {0})
+se cerró sola (código {0})
+
+# (an app that has stopped)
+The home screen
+Pantalla de inicio
+
+{0} didn't respond and was opened again.
+{0} no respondió y se volvió a abrir.
+
+The app stopped while opening (code {0}).
+La aplicación se detuvo al abrirse (código {0}).
+
+The app stopped because of an error.
+La aplicación se detuvo por un error.
+
+The app stopped because of an error and was opened again.
+La aplicación se detuvo por un error y se volvió a abrir.
+
+The app got stuck.
+La aplicación se quedó bloqueada.
+
+The app got stuck and was opened again.
+La aplicación se quedó bloqueada y se volvió a abrir.
+
+The details are in the storage folder, in the file tinydroid.log.
+Los detalles están en la carpeta storage, en el archivo tinydroid.log.
+
+# ---- The window on Windows, and the page of --serve ----
+
+Back
+Atrás
+
+Home
+Inicio
+
+Network on
+Red activada
+
+Network off
+Red desactivada
+
+Dynamic FPS
+FPS dinámico
+
+# (a button that leaves the full screen)
+Window
+Ventana
+
+Full screen
+Pantalla completa
+
+Exit full screen
+Salir de pantalla completa
+
+Dynamic (follows the monitor, as needed)
+Dinámico (sigue al monitor según necesidad)
+
+Game mode: automatic
+Modo juego: automático
+
+Game mode: on
+Modo juego: activado
+
+Game mode: off
+Modo juego: desactivado
+
+Rotate screen
+Rotar pantalla
+
+# (in the title of the window)
+game mode
+modo juego
+
+Tinydroid, opening...
+Tinydroid, abriendo...
+
+An app wants to open this page in the browser:
+Una aplicación quiere abrir esta página en el navegador:
+
+Android apps
+Aplicaciones de Android
+
+All files
+Todos los archivos
+
+Too many files at once. Drag in a few at a time, or the folder they are in.
+Demasiados archivos a la vez. Arrastra unos pocos cada vez o la carpeta donde están.
+
+The file can't be opened.
+No se puede abrir el archivo.
+
+Copied to Downloads: {0}
+Copiado a Descargas: {0}
+
+{0} {0|file|files} copied to Downloads
+{0} {0|archivo copiado|archivos copiados} a Descargas
+
+{0} can't be copied: {1}
+No se puede copiar {0}: {1}
+
+The file can't be copied
+No se puede copiar el archivo
+
+# (a folder)
+The file can't be copied to {0}
+No se puede copiar el archivo a {0}
+
+# (a button that brings the keyboard)
+Keyboard
+Teclado
+
+Rotate
+Rotar
+
+Frames per second
+Fotogramas por segundo
+
+Connecting
+Conectando
+
+Disconnected, trying again
+Desconectado, reintentando
+
+Copying {0}
+Copiando {0}
+
+{0} MB RAM, {1} MB of it can't be released
+{0} MB RAM, {1} MB de ellos no se pueden liberar
+
+browser for web pages: {0} MB
+navegador para páginas web: {0} MB
+
+Put the .apk file into {0}/data/app
+Coloca el archivo .apk en {0}/data/app
+
+# ---- Starting ----
+
+Tinydroid is already running on this computer. A computer can only run one.
+Tinydroid ya se está ejecutando en este equipo. Solo puede ejecutarse uno a la vez.
+
+Tinydroid is already running on this computer, as administrator. A computer can only run one.
+Tinydroid ya se está ejecutando en este equipo como administrador. Solo puede ejecutarse uno a la vez.
+
+Tinydroid is already running on this computer: without a window, for another user or in a sandbox. A computer can only run one.
+Tinydroid ya se está ejecutando en este equipo: sin ventana, para otro usuario o en un entorno aislado. Solo puede ejecutarse uno a la vez.
+
+Tinydroid can't make sure that it is the only one on this computer: {0}
+Tinydroid no puede asegurarse de que es el único en este equipo: {0}
+
+Tinydroid doesn't run in a virtual machine, an emulator or a container. Start it on the computer itself. ({0})
+Tinydroid no se ejecuta en una máquina virtual, un emulador o un contenedor. Inícialo directamente en el equipo. ({0})
+
+Close that one first, then check again.
+Cierra ese primero y vuelve a comprobar.
+
+The Tinydroid that is open can't take files right now. Try again later.
+El Tinydroid abierto no puede recibir archivos ahora mismo. Inténtalo más tarde.
+
+The Tinydroid that was opened before is stuck.
+El Tinydroid que se abrió antes está bloqueado.
+
+End it and start again?
+¿Finalizarlo y empezar de nuevo?
+
+The other Tinydroid doesn't close. End it in the Task Manager, then try again.
+El otro Tinydroid no se cierra. Finalízalo en el Administrador de tareas y vuelve a intentarlo.
+
+# (a version)
+Tinydroid {0} is still open.
+Tinydroid {0} sigue abierto.
+
+Another version of Tinydroid is still open.
+Hay otra versión de Tinydroid abierta.
+
+Close it and open Tinydroid {0}?
+¿Cerrar esa y abrir Tinydroid {0}?
+
+The self-check needs two small test apps. Get {0} from the page where you got Tinydroid, unpack it into the folder of the program and try again.
+La autocomprobación necesita dos pequeñas aplicaciones de prueba. Obtén {0} en la página donde descargaste Tinydroid, descomprímelo en la carpeta del programa y vuelve a intentarlo.
+
+Tinydroid can't start.
+Tinydroid no puede iniciarse.
+
+There is no file {0}.
+No existe el archivo {0}.
+
+The folder "image" is missing. It belongs next to {0}.
+Falta la carpeta "image". Debe estar junto a {0}.
+
+Extract the whole ZIP file to a folder first, then start {0} from there.
+Extrae todo el archivo ZIP en una carpeta primero y ejecuta {0} desde allí.
+
+The folder "image" is from another version of Tinydroid and can't be adapted:
+La carpeta "image" es de otra versión de Tinydroid y no se puede adaptar:
+
+Extract the ZIP of this version into a new, empty folder, and move only the folder "storage" there.
+Extrae el ZIP de esta versión en una carpeta nueva y vacía, y mueve allí solo la carpeta "storage".
+
+Tinydroid can't start itself again: {0}
+Tinydroid no puede reiniciarse: {0}
+
+Tinydroid stopped because of an error.
+Tinydroid se detuvo por un error.
+
+Tinydroid got stuck while starting.
+Tinydroid se bloqueó al iniciarse.
+
+Close Tinydroid?
+¿Cerrar Tinydroid?
+
+This app isn't responding.
+Esta aplicación no responde.
+
+Open it again? If not, Tinydroid keeps waiting.
+¿Abrirla de nuevo? Si no, Tinydroid sigue esperando.
+
+This app got stuck while opening.
+Esta aplicación se bloqueó al abrirse.
+
+Go back to the home screen?
+¿Volver a la pantalla de inicio?
+
+Keys for games
+Teclas para juegos
+
+What the keys of the keyboard touch in a game, for each app.
+Qué tocan las teclas del teclado en un juego, para cada aplicación.
+
+In a game that is made for fingers, a key can touch a place, swipe, move a stick or be another key. Ctrl+Shift+F9 in the game shows what the keys do there, and lets you change it.
+En un juego hecho para dedos, una tecla puede tocar un punto, deslizar, mover un joystick o ser otra tecla. Ctrl+Shift+F9 en el juego muestra qué hacen las teclas y permite cambiarlo.
+
+Set up keys for another app
+Configurar teclas para otra aplicación
+
+{0} {0|key|keys}
+{0} {0|tecla|teclas}
+
+Edit
+Editar
+
+Copy to another app
+Copiar a otra aplicación
+
+Delete the keys of {0}?
+¿Eliminar las teclas de {0}?
+
+{0} has keys already. Replace them?
+{0} ya tiene teclas. ¿Reemplazarlas?
+
+Open a game first, then press Ctrl+Shift+F9.
+Abre primero un juego y luego pulsa Ctrl+Shift+F9.
+
+Press a key or a gamepad button.
+Pulsa una tecla o un botón de mando.
+
+Press a key or a gamepad button, or click a circle to delete it.
+Pulsa una tecla o un botón de mando, o haz clic en un círculo para eliminarlo.
+
+{0}: click the place that it touches, or drag for a swipe.
+{0}: haz clic en el lugar que toca o arrastra para deslizar.
+
+Stick
+Joystick
+
+{0}: click the center of the stick, or drag from there to its edge. For other keys, press the ones for up, left, down and right.
+{0}: haz clic en el centro del joystick o arrastra desde ahí hasta el borde. Para otras teclas, pulsa las de arriba, izquierda, abajo y derecha.
+
+Another key
+Otra tecla
+
+Press the key that is to be another one.
+Pulsa la tecla que se convertirá en otra.
+
+{0}: press the key that the app gets instead.
+{0}: pulsa la tecla que recibirá la aplicación en su lugar.
+
+{0} is used already. Replace it?
+{0} ya está en uso. ¿Reemplazarla?
+
+Space
+Espacio
