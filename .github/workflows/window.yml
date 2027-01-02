@@ -9,10 +9,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: |
-          set +e; xcrun swiftc -O -g tools/TinyDroidWindow.swift -o plain; n=0
+          set +e; xcrun swiftc -O -g tools/TinyDroidWindow.swift -o plain; ls -d plain.dSYM || dsymutil plain; n=0
           for i in $(seq 1 50); do ./plain --test > out 2>&1; r=$?; echo "plain $i: $r"; [ $r = 0 ] || n=$((n+1)); [ $n -ge 4 ] && break; done; sleep 8
           cat > r.py <<'P'
-          import glob, json, os
+          import glob, json, os, subprocess
           for f in sorted(glob.glob(os.path.expanduser('~/Library/Logs/DiagnosticReports/*.ips')))[:4]:
               h, b = open(f).read().split('\n', 1); d = json.loads(b); im = d['usedImages']
               print('REPORT', os.path.basename(f), d.get('exception'), d.get('termination'), d.get('asi'))
@@ -20,5 +20,7 @@ jobs:
                   if t.get('triggered'):
                       print('REPORT thread', k, t.get('queue'), t.get('name'))
                       for x in t['frames'][:28]: print('REPORT   ', im[x['imageIndex']].get('name'), x.get('symbol'), '+', x.get('symbolLocation'), x.get('sourceFile', ''), x.get('sourceLine', ''), x['imageOffset'])
+                      for x in t['frames'][:6]:
+                          if im[x['imageIndex']].get('name') == 'plain': print('REPORT at', subprocess.run(['atos', '-i', '-o', 'plain.dSYM/Contents/Resources/DWARF/plain', '-arch', os.uname().machine, '-l', '0x100000000', hex(0x100000000 + x['imageOffset'])], capture_output=True, text=True))
           P
           python3 r.py
