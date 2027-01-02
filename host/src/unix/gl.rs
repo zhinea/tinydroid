@@ -10,11 +10,33 @@ pub struct Egl { f: Lib, gl: *mut c_void, dpy: P, cfg: P, surf: P, es: bool, pbu
 /// `big`: the big OpenGL instead of OpenGL ES, to try out how it goes on Windows without the latter
 pub fn open(big: bool) -> Result<Box<dyn Driver>, String> {
     unsafe {
-        let e = dlopen(c"libEGL.so.1".as_ptr(), 2 | 256);
-        let gl = dlopen(if big { c"libGL.so.1".as_ptr() } else { c"libGLESv2.so.2".as_ptr() }, 2 | 256);
-        if e.is_null() || gl.is_null() { return Err("no libEGL.so.1 and libGLESv2.so.2 here".into()); }
+        #[cfg(target_os = "macos")]
+        let (e, gl) = {
+            if big { return Err("ANGLE requires OpenGL ES".into()); }
+            // what tools/angle.py has built lies beside the program, and is looked for nowhere else
+            let dir: std::path::PathBuf = match std::env::var_os("TINYDROID_ANGLE_DIR") {
+                Some(d) => d.into(),
+                None => std::env::current_exe().and_then(|p| p.canonicalize()).ok().and_then(|p| Some(p.parent()?.to_path_buf())).ok_or("the folder of the program is unknown")?,
+            };
+            let load = |name: &str| {
+                let path = std::path::Path::new(&dir).join(name);
+                let c = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).map_err(|e| e.to_string())?;
+                let lib = dlopen(c.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
+                if lib.is_null() { return Err(format!("cannot load {}", path.display())); }
+                Ok(lib)
+            };
+            (load("libEGL.dylib")?, load("libGLESv2.dylib")?)
+        };
+        #[cfg(not(target_os = "macos"))]
+        let (e, gl) = {
+            let e = dlopen(c"libEGL.so.1".as_ptr(), 2 | 256);
+            let gl = dlopen(if big { c"libGL.so.1".as_ptr() } else { c"libGLESv2.so.2".as_ptr() }, 2 | 256);
+            if e.is_null() || gl.is_null() { return Err("no libEGL.so.1 and libGLESv2.so.2 here".into()); }
+            (e, gl)
+        };
         macro_rules! f { ($n:literal) => { { let p = dlsym(e, $n.as_ptr()); if p.is_null() { return Err(format!("libEGL has no {:?}", $n)); } std::mem::transmute(p) } } }
         let lib = Lib { get: f!(c"eglGetProcAddress"), make: f!(c"eglCreateContext"), kill: f!(c"eglDestroyContext"), cur: f!(c"eglMakeCurrent") };
+        #[cfg(not(target_os = "macos"))]
         let display: unsafe extern "C" fn(P) -> P = f!(c"eglGetDisplay");
         let init: unsafe extern "C" fn(P, *mut i32, *mut i32) -> u32 = f!(c"eglInitialize");
         let bind: unsafe extern "C" fn(u32) -> u32 = f!(c"eglBindAPI");
@@ -26,10 +48,17 @@ pub fn open(big: bool) -> Result<Box<dyn Driver>, String> {
         let far = (lib.get)(c"eglGetPlatformDisplayEXT".as_ptr());
         if far != 0 {
             let far: unsafe extern "C" fn(u32, P, *const i32) -> P = std::mem::transmute(far);
+            #[cfg(target_os = "macos")]
+            // EGL_PLATFORM_ANGLE_ANGLE with EGL_PLATFORM_ANGLE_TYPE_METAL_ANGLE.
+            all.push(far(0x3202, 0, [0x3203, 0x3489, 0x3038].as_ptr()));
+            #[cfg(not(target_os = "macos"))]
             all.push(far(0x31dd, 0, std::ptr::null()));
+            #[cfg(not(target_os = "macos"))]
             let cards = (lib.get)(c"eglQueryDevicesEXT".as_ptr());
+            #[cfg(not(target_os = "macos"))]
             if cards != 0 { let cards: unsafe extern "C" fn(i32, *mut P, *mut i32) -> u32 = std::mem::transmute(cards); let (mut l, mut n) = ([0; 8], 0); cards(8, l.as_mut_ptr(), &mut n); for d in &l[..n.clamp(0, 8) as usize] { all.push(far(0x313f, *d, std::ptr::null())); } }
         }
+        #[cfg(not(target_os = "macos"))]
         all.push(display(0));
         for dpy in all {
             let (mut a, mut b) = (0, 0);
@@ -64,4 +93,43 @@ impl Driver for Egl {
         }
         unsafe { (self.win != 0 && (self.f.cur)(self.dpy, self.win, self.win, c as P) != 0).then_some((1280, 720)) }
     }
+}
+
+/// The libraries that tools/angle.py has built draw red triangles over the left half of a blue picture.
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+#[ignore = "requires Metal and TINYDROID_ANGLE_DIR"]
+fn angle_metal() {
+    use tinydroid_core::gl::{api::{self, A}, host, tex::F, Context, Surface};
+    let mut c = Context::new(3, None);
+    assert!(host::way("gpu"));
+    let message = host::join(&mut c, None, || open(false)).unwrap();
+    assert!(message.contains("ANGLE Metal Renderer"), "{message}");
+    println!("{message}");
+    let s = std::rc::Rc::new(std::cell::UnsafeCell::new(Surface::new(64, 64, F::Rgba8, true, false)));
+    (c.draw, c.read) = (Some(s.clone()), Some(s));
+    host::attach(&mut c);
+    let mut gl = |name: &str, i: &[u64], f: &[f32]| {
+        let k = (0..).map_while(|k| api::fun(k).map(|(n, _)| (k, n))).find(|(_, n)| *n == name).expect(name).0;
+        let mut a = A::default(); a.i[..i.len()].copy_from_slice(i); a.f[..f.len()].copy_from_slice(f);
+        host::call(&mut c, k, &a)
+    };
+    let p = gl("glCreateProgram", &[], &[]);
+    for (kind, text) in [(0x8b31, c"attribute vec2 at; void main() { gl_Position = vec4(at, 0.0, 1.0); }"), (0x8b30, c"precision mediump float; uniform vec4 ink; void main() { gl_FragColor = ink; }")] {
+        let (sh, at, mut ok) = (gl("glCreateShader", &[kind], &[]), text.as_ptr(), 0i32);
+        gl("glShaderSource", &[sh, 1, &at as *const _ as u64, 0], &[]); gl("glCompileShader", &[sh], &[]);
+        gl("glGetShaderiv", &[sh, 0x8b81, &mut ok as *mut _ as u64], &[]); assert_eq!(ok, 1, "{text:?}");
+        gl("glAttachShader", &[p, sh], &[]);
+    }
+    gl("glBindAttribLocation", &[p, 0, c"at".as_ptr() as u64], &[]); gl("glLinkProgram", &[p], &[]); gl("glUseProgram", &[p], &[]);
+    let ink = gl("glGetUniformLocation", &[p, c"ink".as_ptr() as u64], &[]);
+    gl("glUniform4f", &[ink], &[1., 0., 0., 1.]);
+    gl("glViewport", &[0, 0, 64, 64], &[]); gl("glClearColor", &[], &[0., 0., 1., 1.]); gl("glClear", &[0x4000], &[]);
+    // the corners lie in the memory of the app, as in many games
+    let at = [-3f32, -3., 0., -3., 0., 3., -3., -3., 0., 3., -3., 3.];
+    gl("glEnableVertexAttribArray", &[0], &[]); gl("glVertexAttribPointer", &[0, 2, 0x1406, 0, 0, at.as_ptr() as u64], &[]); gl("glDrawArrays", &[4, 0, 6], &[]);
+    let mut px = vec![[0u8; 4]; 64 * 64];
+    gl("glReadPixels", &[0, 0, 64, 64, 0x1908, 0x1401, px.as_mut_ptr() as u64], &[]);
+    assert_eq!(gl("glGetError", &[], &[]), 0);
+    for (n, q) in px.iter().enumerate() { assert_eq!(*q, if n % 64 < 32 { [255, 0, 0, 255] } else { [0, 0, 255, 255] }, "{} {}", n % 64, n / 64); }
 }

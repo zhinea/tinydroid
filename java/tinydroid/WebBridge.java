@@ -34,11 +34,11 @@ final class WebBridge {
         if (s != null) page.say("Page.addScriptToEvaluateOnNewDocument", WebEngine.o("source", s), r -> id = r.optString("identifier", null));
     }
     /** The browser takes the focus away for each prompt() and gives it back, and the page would hear of both once its own work is done: first what has the focus, then the
-     *  window, and the other way round. A page that calls the app whenever it gets the focus would do so for ever. Not one of those events is news, so nobody gets them. */
+     *  window, and the other way round. A page that calls the app whenever it gets the focus would do so for ever. Not one of those events is news, so nobody gets them. (Not where a page is told that it always has the focus: every event is one of its own there, WebEngine.focus) */
     private static final String STILL = "const D=document,T=setTimeout,C=clearTimeout;let k=0,g=0,z=0;for(const t of['blur','focus','focusin','focusout'])addEventListener(t,e=>{if(!k&&!g||!e.isTrusted)return;if(e.target===window&&!--k){g=1;T(()=>{g=0},0)}e.stopImmediatePropagation()},true);"
         + "const P=(a,b)=>{if(D.hasFocus())k+=2;const r=p(a,b);C(z);z=T(()=>{k=0},500);return r};";
     private String script() {
-        StringBuilder b = new StringBuilder("(()=>{const w=" + JSONObject.quote(word) + ",p=window.prompt.bind(window),S=JSON.stringify,J=JSON.parse,A=Array.from;" + STILL
+        StringBuilder b = new StringBuilder("(()=>{const w=" + JSONObject.quote(word) + ",p=window.prompt.bind(window),S=JSON.stringify,J=JSON.parse,A=Array.from;" + (WebEngine.focus ? "const P=p;" : STILL)
             + "const f=(o,m)=>function(){const r=P(w+o+'.'+m,S(A(arguments,x=>x===undefined?null:x)));if(!r)return;const a=J(r);if('e'in a)throw new Error(a.e);if('o'in a)return O(a.o,a.m);return a.v};"
             + "const O=(o,m)=>{const x={};for(const n of m)Object.defineProperty(x,n,{value:f(o,n),enumerable:true});return x};");
         for (Map.Entry<String, Object> e : all.entrySet()) b.append("window[").append(JSONObject.quote(e.getKey())).append("]=O(").append(JSONObject.quote(e.getKey())).append(',').append(names(e.getValue())).append(");");

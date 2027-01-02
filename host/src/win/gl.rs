@@ -13,9 +13,9 @@ type Make = unsafe extern "system" fn(H, usize, *const i32) -> usize;
 pub struct Wgl { m: H, dc: H, get: unsafe extern "system" fn(*const u8) -> usize, cur: unsafe extern "system" fn(H, usize) -> i32, kill: unsafe extern "system" fn(usize) -> i32, make: Make, es: bool, /* pixel format */ k: i32, /* since when a picture is on its way into the window, and the one before */ since: [std::time::Instant; 2], swap: unsafe extern "system" fn(H) -> i32, set: unsafe extern "system" fn(H, i32, *const Pfd) -> i32 }
 // it is as if it was not there: whoever clicks means the window below, and nobody paints it but the card
 unsafe extern "system" fn still(w: H, m: u32, a: usize, b: isize) -> isize { match m { 0x84 => -1, 0x14 => 1, _ => DefWindowProcW(w, m, a, b) } }
-/// The window inside of ours: itself, its drawing context, where it is, whether it is to be seen
-struct Front { wnd: H, dc: H, at: [i32; 4], on: bool }
-static mut FRONT: Front = Front { wnd: 0, dc: 0, at: [0; 4], on: false };
+/// The window inside of ours: itself, its drawing context, where the picture is, how many rows it has above that, whether it is to be seen
+struct Front { wnd: H, dc: H, at: [i32; 4], more: i32, on: bool }
+static mut FRONT: Front = Front { wnd: 0, dc: 0, at: [0; 4], more: 0, on: false };
 /// Somebody else draws again.
 pub fn hide() { unsafe { let f = &mut *std::ptr::addr_of_mut!(FRONT); if f.on { ShowWindow(f.wnd, 0); f.on = false; } } }
 fn like() -> Pfd { Pfd { size: std::mem::size_of::<Pfd>() as u16, ver: 1, flags: 0x25, kind: 0, colour: 32, rest: [0; 6], alpha: 8, more: [0; 6], depth: 24, stencil: 8, aux: 0, layer: 0, res: 0, masks: [0; 3] } }
@@ -73,18 +73,20 @@ impl Driver for Wgl {
         if !tinydroid_core::gl::host::direct() { return None; }
         let (up, r) = super::window::place()?;
         let at = [r.l, r.t, r.r - r.l, r.b - r.t];
+        // not as big as the monitor either (`fill` in window.rs). Rows are counted from below here, so the one that nobody sees is above
+        let more = (super::window::filled() && r.t == 0) as i32;
         unsafe {
             let f = &mut *std::ptr::addr_of_mut!(FRONT);
             let new = f.wnd == 0;
             if new {
                 // a child that cannot be clicked on, so that clicks and fingers go to the window it is in
-                f.wnd = CreateWindowExW(4, wide("Tinydroid OpenGL").as_ptr(), std::ptr::null(), 0x4c00_0000, at[0], at[1], at[2], at[3], up, 0, GetModuleHandleW(std::ptr::null()), 0);
+                f.wnd = CreateWindowExW(4, wide("Tinydroid OpenGL").as_ptr(), std::ptr::null(), 0x4c00_0000, at[0], at[1] - more, at[2], at[3] + more, up, 0, GetModuleHandleW(std::ptr::null()), 0);
                 if f.wnd == 0 { return None; }
                 f.dc = GetDC(f.wnd);
-                f.at = at;
+                (f.at, f.more) = (at, more);
                 if (self.set)(f.dc, self.k, &like()) == 0 { return None; }
             }
-            if f.at != at { SetWindowPos(f.wnd, 0, at[0], at[1], at[2], at[3], 0x14); f.at = at; }
+            if (f.at, f.more) != (at, more) { SetWindowPos(f.wnd, 0, at[0], at[1] - more, at[2], at[3] + more, 0x14); (f.at, f.more) = (at, more); }
             if (self.cur)(f.dc, c as usize) == 0 { return None; }
             // when a picture is due we know ourselves
             if new { let p = self.address(c"wglSwapIntervalEXT"); if p != 0 { let p: unsafe extern "system" fn(i32) -> i32 = std::mem::transmute(p); p(0); } }
@@ -132,7 +134,7 @@ impl Eye {
         let (Ok(get), Ok(under)) = (gdi(c"GetPixel"), match far("user32.dll", c"WindowFromPoint") { 0 => Err(()), p => Ok(p) }) else { self.done = true; return };
         let get: unsafe extern "system" fn(H, i32, i32) -> u32 = std::mem::transmute(get);
         let under: unsafe extern "system" fn(u64) -> H = std::mem::transmute(under);
-        let mut o = Point { x: 0, y: 0 };
+        let mut o = Point { x: 0, y: f.more };
         ClientToScreen(f.wnd, &mut o);
         let dc = GetDC(0);
         let (mut like, mut unlike, mut seen) = (0, 0, vec![]);

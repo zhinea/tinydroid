@@ -372,7 +372,7 @@ impl Tour {
         if !there { match Adb::new(self.port) { Some(a) => { self.a = a; r.note("adb can be connected again"); } None => { r.note("adb cannot be connected again"); return false; } } }
         true
     }
-    fn button(&self, i: i32) { let mut c = Rect::default(); unsafe { GetClientRect(self.w, &mut c); let at = ((c.b - 20) << 16 | (c.r * super::window::middle(i) / 100) & 0xffff) as isize; PostMessageW(self.w, 0x201, 1, at); PostMessageW(self.w, 0x202, 0, at); } }
+    fn button(&self, i: i32) { let mut c = Rect::default(); unsafe { GetClientRect(self.w, &mut c); let (l, r) = crate::bar::place(i, c.r, 44 * super::window::dpi() / 96); let at = ((c.b - 20) << 16 | (l + r) / 2 & 0xffff) as isize; PostMessageW(self.w, 0x201, 1, at); PostMessageW(self.w, 0x202, 0, at); } }
     /// Nothing happens on the screen: how much does the processor have to do?
     fn calm(&self, r: &mut Report, what: &str) {
         let work = || { let mut t = [Time::default(); 4]; let ok = unsafe { let p = t.as_mut_ptr(); GetProcessTimes(self.old, p, p.add(1), p.add(2), p.add(3)) } != 0; let f = |t: Time| ((t.hi as u64) << 32 | t.lo as u64) as f64 / 1e4; ok.then(|| f(t[2]) + f(t[3])) };
@@ -429,9 +429,10 @@ fn turns(r: &mut Report, a: &All) {
         // a few pictures later it is there, and the program has long asked for a processor at full speed (`quick` in mod.rs)
         rest(2000);
         let keen = unsafe { let h = OpenThread(0x800, 0, GetWindowThreadProcessId(t.w, &mut 0)); let p = GetThreadPriority(h); CloseHandle(h); p };
-        let (mut c, at, mut bad) = (Rect::default(), super::window::seen(t.w, dev), vec![]);
+        let mut c = Rect::default();
         unsafe { GetClientRect(t.w, &mut c); }
-        for (x, y) in [(50, 50), (4, 10), (96, 90)] {
+        // what is wrong with clicks at these places, in percent of the picture
+        let clicks = |t: &mut Tour, l: &[(i32, i32)]| { let (at, mut bad) = (super::window::seen(t.w, dev), vec![]); for &(x, y) in l {
             t.a.shell("logcat -c");
             let p = ((at.t + (at.b - at.t) * y / 100) << 16 | (at.l + (at.r - at.l) * x / 100) & 0xffff) as isize;
             unsafe { PostMessageW(t.w, 0x201, 1, p); PostMessageW(t.w, 0x202, 0, p); }
@@ -439,10 +440,53 @@ fn turns(r: &mut Report, a: &All) {
             let got = loop { let g = told(&mut t.a, "touch "); if g.is_some() || Instant::now() > e || !rest(100) { break g; } };
             let want = (dev.0 * x / 100, dev.1 * y / 100);
             if !got.is_some_and(|g| (g.0 - want.0).abs() < 4 && (g.1 - want.1).abs() < 4) { bad.push(format!("a click at {},{} {}", want.0, want.1, got.map_or("was not felt".into(), |g| format!("was felt at {},{}", g.0, g.1)))); }
-        }
+        } bad };
+        let bad = clicks(&mut t, &[(50, 50), (4, 10), (96, 90)]);
         r.is(c.r > c.b && bad.is_empty(), &format!("{what}: {}x{}, its window {}x{}, {}", dev.0, dev.1, c.r, c.b, if bad.is_empty() { "clicks arrive where they should".into() } else { bad.join(", ") }));
         r.is(keen == 1, &format!("while that game moves, the processor is asked to run at full speed{}", if keen == 1 { String::new() } else { format!(": no (priority {keen})") }));
         r.note(if read(&log).contains("goes straight into the window") { "its frames go straight from OpenGL into the window" } else { "on this computer its frames do not go straight into the window" });
+        // the whole monitor, and back. Neither window may be as big as the monitor: some drivers make the screen black for a moment then (`fill` in window.rs)
+        let place = |w: H| { let mut r = Rect::default(); unsafe { GetWindowRect(w, &mut r); } (r.l, r.t, r.r - r.l, r.b - r.t) };
+        let w = t.w;
+        let (before, m) = (place(w), unsafe { super::window::monitor_of(w, true) });
+        let all = (m.l, m.t, m.r - m.l, m.b - m.t);
+        let full = |on: bool| { unsafe { PostMessageW(w, 0x100, 0x7a, 1); PostMessageW(w, 0x101, 0x7a, 0xc000_0001); } let e = Instant::now() + Duration::from_secs(5); while (place(w).2 == all.2) != on && Instant::now() < e && rest(50) {} rest(1000); };
+        full(true);
+        let now = place(w);
+        let card = match far("user32.dll", c"FindWindowExW") { 0 => 0, p => unsafe { let f: unsafe extern "system" fn(H, H, *const u16, *const u16) -> H = std::mem::transmute(p); f(w, 0, wide("Tinydroid OpenGL").as_ptr(), std::ptr::null()) } };
+        let bad = clicks(&mut t, &[(50, 50), (4, 10)]);
+        r.is(now == (all.0, all.1, all.2, all.3 + 1) && (card == 0 || place(card) != all) && bad.is_empty(), &format!("full screen: the window {now:?}, the frames {}, the monitor {all:?}, {}", if card == 0 { "without one of their own".into() } else { format!("{:?}", place(card)) }, if bad.is_empty() { "clicks arrive where they should".into() } else { bad.join(", ") }));
+        full(false);
+        r.is(place(w) == before, &format!("after full screen the window is where it was: {:?} and {before:?}", place(w)));
+        // the quick settings lie above that picture in a window of their own, as big as everything else on this monitor, and go with the size of the picture
+        // (every app has a process of its own, so it is no longer the one from the beginning)
+        let pid = t.pid;
+        let pane = || unsafe {
+            let p = far("user32.dll", c"FindWindowExW");
+            if p == 0 { return 0; }
+            let f: unsafe extern "system" fn(H, H, *const u16, *const u16) -> H = std::mem::transmute(p);
+            let mut h = 0;
+            loop { h = f(0, h, wide("STATIC").as_ptr(), std::ptr::null()); let mut p = 0; if h == 0 { return 0; } GetWindowThreadProcessId(h, &mut p); if p == pid && IsWindowVisible(h) != 0 { return h; } }
+        };
+        let own = { let s = super::window::seen(w, dev); (s.r - s.l, s.b - s.t) == dev };
+        t.button(crate::bar::MORE);
+        rest(1500);
+        let small = pane();
+        full(true);
+        let (p, k) = (pane(), |v: i32| v * super::window::dpi() / 96);
+        let edge = super::window::seen(w, dev).r;
+        let (x, y, pw, ph) = if p == 0 { (0, 0, 0, 0) } else { place(p) };
+        // what one sees there: white near its upper edge, and in its corner the same as beside it
+        let see = |x: i32, y: i32| unsafe { let f = far("gdi32.dll", c"GetPixel"); if f == 0 { return u32::MAX; } let f: unsafe extern "system" fn(H, i32, i32) -> u32 = std::mem::transmute(f); let d = GetDC(0); let c = f(d, x, y); ReleaseDC(0, d); c };
+        let (white, corner, beside) = (see(x + pw / 2, y + 3), see(x, y), see(x - 2, y - 2));
+        let like = (0..3).all(|i| ((corner >> (i * 8) & 255) as i32 - (beside >> (i * 8) & 255) as i32).abs() < 48);
+        let seen = white == u32::MAX || white == 0xff_ffff && like;
+        r.is(p != 0 && (small != 0) != own && (pw - k(340)).abs() < 3 && (all.0 + edge - x - pw - k(8)).abs() < 4 && seen, &format!("full screen: the quick settings have {pw}x{ph} at {x},{y}, {}", if white == u32::MAX { "what one sees there cannot be read".into() } else { format!("colours {white:06x}, {corner:06x} in the corner, {beside:06x} beside it") }));
+        full(false);
+        let back = pane();
+        t.button(crate::bar::MORE);
+        rest(1000);
+        r.is((back != 0) != own && pane() == 0, &format!("and nothing of them stays behind: {}", if pane() != 0 { "one is still there" } else if (back != 0) == own { "not as before in the window" } else { "gone" }));
         unsafe { PostMessageW(t.w, 0x10, 0, 0); WaitForSingleObject(t.old, 10_000); }
         Some(())
     };
@@ -451,9 +495,15 @@ fn turns(r: &mut Report, a: &All) {
     let _ = c.wait();
 }
 /// Do the pictures come as evenly as somebody has chosen? The screen for settings has something that moves all the time.
-fn rates(r: &mut Report, a: &mut Adb) {
-    a.shell("am start -n id.tinydroid.home/.Settings");
+fn rates(r: &mut Report, t: &mut Tour) {
+    t.button(crate::bar::MORE);
     rest(1500);
+    let a = &mut t.a;
+    // the last line of the panel leads to the settings
+    a.shell("input keyevent 20 20 20 20 20 20 20 20 66");
+    rest(1500);
+    // what moves stands below the rates: a line further down gets the focus, and then one sees it
+    a.shell("input keyevent 20 20 20 20 20 20 20 20 20 20");
     let mut l = vec![];
     let mut fine = true;
     // more than the monitor shows are not drawn, and those that are fit its own beat
@@ -493,20 +543,20 @@ fn tour(r: &mut Report, a: &All) {
         let mut t = match c { Some(a) => Tour { log: log.clone(), port: at, a, w, pid, old: unsafe { OpenProcess(0x10_1000, 0, pid) } }, None => return false };
         t.memory(r, "on the home screen");
         t.calm(r, "the home screen at rest");
-        rates(r, &mut t.a);
+        rates(r, &mut t);
         let open = |c: &str| { let c = c.to_string(); move |t: &mut Tour| { t.a.shell(&format!("am start -n {c}")); } };
         let suite = "id.tinydroid.suite/.Suite";
-        if !(t.go(r, "from the home screen to an app", "id.tinydroid.hello", open("id.tinydroid.hello/.MainActivity")) && t.go(r, "back with the Home button", "id.tinydroid.home", |t| t.button(1)) && t.go(r, "to another app", "id.tinydroid.suite", open(suite))) { return false; }
+        if !(t.go(r, "from the home screen to an app", "id.tinydroid.hello", open("id.tinydroid.hello/.MainActivity")) && t.go(r, "back with the Home button", "id.tinydroid.home", |t| t.button(crate::bar::HOME)) && t.go(r, "to another app", "id.tinydroid.suite", open(suite))) { return false; }
         let e = Instant::now() + Duration::from_secs(300);
         // (without an answer the app has ended in the middle of it)
         let done = loop { match t.a.shell("logcat -d -v raw -s Suite:I") { Some(x) if x.lines().any(|l| l.trim() == "done") => break true, None => { r.note("adb lost its connection: the app stopped halfway"); break false } _ => {} } if Instant::now() > e || !rest(500) { break false; } };
         r.is(done, "the test app runs in the window");
         t.memory(r, "in the test app");
-        if !(t.go(r, "straight from one app to another", "id.tinydroid.hello", open("id.tinydroid.hello/.MainActivity")) && t.go(r, "to the home screen again", "id.tinydroid.home", |t| t.button(1)) && t.go(r, "to the app once more", "id.tinydroid.hello", open("id.tinydroid.hello/.MainActivity"))) { return false; }
+        if !(t.go(r, "straight from one app to another", "id.tinydroid.hello", open("id.tinydroid.hello/.MainActivity")) && t.go(r, "to the home screen again", "id.tinydroid.home", |t| t.button(crate::bar::HOME)) && t.go(r, "to the app once more", "id.tinydroid.hello", open("id.tinydroid.hello/.MainActivity"))) { return false; }
         // the same way there and back some more times: it once took a second now and then, because the window waited for a picture that nobody had to paint
         let mut ways = [vec![], vec![]];
         for k in 0..12 {
-            let w = if k % 2 == 0 { t.way("id.tinydroid.home", |t| t.button(1)) } else { t.way("id.tinydroid.hello", open("id.tinydroid.hello/.MainActivity")) };
+            let w = if k % 2 == 0 { t.way("id.tinydroid.home", |t| t.button(crate::bar::HOME)) } else { t.way("id.tinydroid.hello", open("id.tinydroid.hello/.MainActivity")) };
             match w { Some((ms, true, true)) => ways[k % 2].push(ms.to_string()), _ => break }
         }
         r.is(ways[1].len() == 6, &format!("six times there and back: to the home screen {} ms, to the app {} ms", ways[0].join(" "), ways[1].join(" ")));

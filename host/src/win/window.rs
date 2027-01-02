@@ -1,7 +1,10 @@
 //! The device in a window of its own: picture, mouse, wheel, keys, and files that are dropped on it.
 //! There is one window, so its state is static; everything runs on the thread of the device.
 use super::api::*;
+use crate::bar;
+use crate::gamepad::{self, Pad};
 use super::{carry, one};
+use tinydroid_core::fw::view::Pane;
 use tinydroid_core::gfx::geom::IRect;
 use tinydroid_core::machine::Machine;
 use tinydroid_core::tr;
@@ -10,16 +13,16 @@ use std::time::{Duration, Instant};
 
 /// What the window wants from the program
 #[derive(Debug, Clone, PartialEq)]
-pub enum Ask { Install(String), Say(String), /* an address from the browser */ Link(String), Net, Fps(u32), /* hold it another way */ Turn, /* count pictures */ Meter, /* fill the monitor */ Full(bool), Game(&'static str), Close }
+pub enum Ask { Install(String), Say(String), /* an address from the browser */ Link(String), /* the panel above the three dots */ Quick, /* hold it another way */ Turn, /* count pictures */ Meter, /* fill the monitor */ Full(bool), Close }
 enum In { Touch(i32, f32, f32), /* where the mouse is, how far to go, whether that is a notch of a wheel */ Wheel(f32, f32, f32, f32, bool), /* down or up, code, shift and the like */ Key(bool, i32, i32), Text(String), /* what an input method is working on */ Half(String) }
 struct State {
     wnd: H, tick: H, dev: (i32, i32), dots: i32, bar: i32, client: (i32, i32), at: Rect,
-    input: Vec<In>, asks: Vec<Ask>, down: bool, hover: i32, press: i32, high: u16,
+    focus: bool, pad: Pad, input: Vec<In>, asks: Vec<Ask>, down: bool, hover: i32, press: i32, high: u16,
     /// the sheet with the picture (carry.rs), if there is one: whether every part of it is right, when it was needed last
     whole: bool, need: Option<Instant>, /* when the last picture came */ came: Option<Instant>, /* when the graphics card has last drawn into the window without us */ alone: Option<Instant>, /* what has come of the picture that is on its way */ parts: carry::Parts, /* a part of the window that has to be drawn again */ again: Rect, 
     /// the moment of the fine clock before which the next picture is not to be seen
     when: i64, /* the computer has not been described yet */ about: bool,
-    net: bool, fps: u32, shown: bool, old: H, font: H, leaving: bool, modal: bool, busy: bool,
+    fps: u32, shown: bool, old: H, leaving: bool, modal: bool, busy: bool,
     turn: Option<*mut dyn FnMut() -> u64>, helper: H, first: Option<Instant>, drawn: bool, next: H,
     /// where the window of a process was that has broken, for the one that comes after it
     place: Rect,
@@ -29,28 +32,28 @@ struct State {
     later: Option<(i32, i32)>, zoom: f32, /* is it maximized, and has it got back a size since then that may not fit the way the device is held now */ wide: bool, askew: bool,
     /// keys that are down, whether somebody writes text, whether the character of the last key is not wanted
     /* which keys are down, and what each went down as */ held: Vec<(usize, i32)>, /* an input method works on something; where its list of words belongs, in points of the device */ half: bool, caret: [i32; 4], typing: bool, mute: bool,
-    game: bool, how: u8, /* when the mouse has moved last and where, and whether one sees it */ mouse: (i32, i32), moved: Option<Instant>, gone: bool,
+    game: bool, /* when the mouse has moved last and where, and whether one sees it */ mouse: (i32, i32), moved: Option<Instant>, gone: bool,
+}
+impl State {
+    fn unpad(&mut self) { self.pad.reset(|d, c| self.input.push(In::Key(d, c, 0))); }
 }
 static mut S: State = State {
-    wnd: 0, tick: 0, dev: (0, 0), dots: 320, bar: 44, client: (0, 0), at: Rect { l: 0, t: 0, r: 0, b: 0 }, input: Vec::new(), asks: Vec::new(), down: false, hover: -1, press: -1, high: 0,
+    wnd: 0, tick: 0, dev: (0, 0), dots: 320, bar: 44, client: (0, 0), at: Rect { l: 0, t: 0, r: 0, b: 0 }, focus: false, pad: Pad::NEW, input: Vec::new(), asks: Vec::new(), down: false, hover: -1, press: -1, high: 0,
     whole: false, need: None, came: None, alone: None, parts: carry::Parts::NONE, again: Rect { l: 0, t: 0, r: 0, b: 0 }, when: 0, about: true,
-    net: true, fps: 0, shown: false, old: 0, font: 0, leaving: false, modal: false, busy: false, turn: None, helper: 0, first: None, drawn: false, next: 0, place: Rect { l: 0, t: 0, r: 0, b: 0 },
-    big: false, wish: false, up: false, back: Rect { l: 0, t: 0, r: 0, b: 0 }, later: None, zoom: 1., wide: false, askew: false, held: Vec::new(), half: false, caret: [0; 4], typing: false, mute: false, game: false, how: 0, mouse: (0, 0), moved: None, gone: false,
+    fps: 0, shown: false, old: 0, leaving: false, modal: false, busy: false, turn: None, helper: 0, first: None, drawn: false, next: 0, place: Rect { l: 0, t: 0, r: 0, b: 0 },
+    big: false, wish: false, up: false, back: Rect { l: 0, t: 0, r: 0, b: 0 }, later: None, zoom: 1., wide: false, askew: false, held: Vec::new(), half: false, caret: [0; 4], typing: false, mute: false, game: false, mouse: (0, 0), moved: None, gone: false,
 };
 #[allow(static_mut_refs)]
 fn s() -> &'static mut State { unsafe { &mut S } }
 pub const CLASS: &str = "Tinydroid";
 const STYLE: u32 = 0x02cf_0000; // a normal window; what lies in it is left alone (gl.rs)
 const DARK: u32 = 0x1c0f0a; // colours are 0xBBGGRR here
-const LIGHT: u32 = 0xffe7db;
-const DIM: u32 = 0x8f7d6b;
-const LIT: u32 = 0x432418;
 /// The successor shows itself: this process is not needed any more.
 const GONE: u32 = 0x8001;
 
 /// Before anything asks for sizes: pixels are pixels.
 pub fn aware() { unsafe { let f = far("user32.dll", c"SetProcessDpiAwarenessContext"); if f != 0 { let f: unsafe extern "system" fn(isize) -> i32 = std::mem::transmute(f); f(-4); } } }
-fn dpi() -> i32 { unsafe { let d = GetDC(0); let v = GetDeviceCaps(d, 88); ReleaseDC(0, d); v.max(96) } }
+pub fn dpi() -> i32 { unsafe { let d = GetDC(0); let v = GetDeviceCaps(d, 88); ReleaseDC(0, d); v.max(96) } }
 fn frame(w: i32, h: i32) -> (i32, i32) { let mut r = Rect { l: 0, t: 0, r: w, b: h }; unsafe { AdjustWindowRectEx(&mut r, STYLE, 0, 0x10); } (r.r - r.l, r.b - r.t) }
 /// The biggest usual screen that fits on this one without scaling: width, height, dots per inch
 pub fn fit() -> (i32, i32, i32) {
@@ -93,7 +96,7 @@ pub fn coarse() -> bool { let t = s(); let (n, d) = ((t.at.r - t.at.l).min(t.at.
 pub fn elsewhere(local: &str) -> String { format!("{local}\\Tinydroid") }
 pub fn inherit(old: H) { if unsafe { IsWindow(old) } != 0 { s().old = old; } }
 /// Make the window. It shows up with the first picture.
-pub fn open(w: i32, h: i32, net: bool) {
+pub fn open(w: i32, h: i32) {
     unsafe {
         let inst = GetModuleHandleW(std::ptr::null());
         let name = wide(CLASS);
@@ -102,7 +105,6 @@ pub fn open(w: i32, h: i32, net: bool) {
         RegisterClassExW(&c);
         let t = s();
         t.dev = (w, h);
-        t.net = net;
         t.bar = 44 * dpi() / 96;
         t.tick = CreateWaitableTimerExW(0, 0, 2, 0x1f_0003);
         if t.tick == 0 { t.tick = CreateWaitableTimerExW(0, 0, 0, 0x1f_0003); }
@@ -122,7 +124,7 @@ pub fn open(w: i32, h: i32, net: bool) {
 /// Where the bar begins. When the window fills the monitor there is none, unless the mouse asks for it at the lower edge.
 fn bar_top() -> i32 { let t = s(); t.client.1 - if t.big && !t.up { 0 } else { t.bar } }
 /// The monitor that shows this window: all of it, or without the bar of tasks.
-unsafe fn monitor_of(w: H, all: bool) -> Rect { let mut i = [0i32; 10]; i[0] = 40; if GetMonitorInfoW(MonitorFromWindow(w, 2), i.as_mut_ptr()) == 0 { let mut a = Rect::default(); SystemParametersInfoW(0x30, 0, &mut a, 0); return a; } let k = if all { 1 } else { 5 }; Rect { l: i[k], t: i[k + 1], r: i[k + 2], b: i[k + 3] } }
+pub unsafe fn monitor_of(w: H, all: bool) -> Rect { let mut i = [0i32; 10]; i[0] = 40; if GetMonitorInfoW(MonitorFromWindow(w, 2), i.as_mut_ptr()) == 0 { let mut a = Rect::default(); SystemParametersInfoW(0x30, 0, &mut a, 0); return a; } let k = if all { 1 } else { 5 }; Rect { l: i[k], t: i[k + 1], r: i[k + 2], b: i[k + 3] } }
 /// Give the window the shape of the device, around the middle of `r` and as far as there is room on the monitor.
 unsafe fn shape(r: Rect) {
     let t = s();
@@ -153,6 +155,8 @@ unsafe fn follow() {
     InvalidateRect(t.wnd, std::ptr::null(), 0);
 }
 /// The whole monitor for the picture, or a window again. The device stays as it is.
+/// A window that is exactly as big as the monitor can be taken for a game that wants the monitor for itself: the screen then goes black for a moment whenever Windows shows
+/// something above it (the task view, the start menu, the brightness). So it has one row more, below the edge, where nobody sees it.
 unsafe fn fill(on: bool) {
     let t = s();
     if t.big == on { return; }
@@ -161,7 +165,7 @@ unsafe fn fill(on: bool) {
         (t.big, t.up) = (true, false);
         let m = monitor_of(t.wnd, true);
         SetWindowLongPtrW(t.wnd, -16, 0x8200_0000 | if t.shown { 0x1000_0000 } else { 0 });
-        SetWindowPos(t.wnd, 0, m.l, m.t, m.r - m.l, m.b - m.t, 0x20);
+        SetWindowPos(t.wnd, 0, m.l, m.t, m.r - m.l, m.b - m.t + 1, 0x20);
     } else {
         t.big = false;
         SetWindowLongPtrW(t.wnd, -16, STYLE as isize | 0x1000_0000);
@@ -224,8 +228,10 @@ fn layout() {
     let t = s();
     let mut r = Rect::default();
     unsafe { GetClientRect(t.wnd, &mut r); }
-    t.client = (r.r, r.b);
+    // without the row below the edge (`fill`)
+    t.client = (r.r, if t.big { (r.b - 1).max(0) } else { r.b });
     t.at = inside((t.client.0, t.client.1 - if t.big { 0 } else { t.bar }), t.dev);
+    unsafe { along(); }
 }
 /// Where a device of this size is seen in so much room
 fn inside((cw, ch): (i32, i32), (w, h): (i32, i32)) -> Rect {
@@ -236,8 +242,8 @@ fn inside((cw, ch): (i32, i32), (w, h): (i32, i32)) -> Rect {
     let (l, y) = ((cw - aw) / 2, (ch - ah) / 2);
     Rect { l, t: y, r: l + aw, b: y + ah }
 }
-/// The same for the window of another process, which does not fill the monitor (check.rs presses there)
-pub fn seen(w: H, dev: (i32, i32)) -> Rect { let mut r = Rect::default(); unsafe { GetClientRect(w, &mut r); } inside((r.r, r.b - 44 * dpi() / 96), dev) }
+/// The same for the window of another process (check.rs presses there). One without a title fills the monitor
+pub fn seen(w: H, dev: (i32, i32)) -> Rect { let mut r = Rect::default(); let full = unsafe { GetClientRect(w, &mut r); GetWindowLongPtrW(w, -16) & 0xc0_0000 == 0 }; inside((r.r, r.b - if full { 1 } else { 44 * dpi() / 96 }), dev) }
 /// Does the picture fit as it is? Otherwise it is scaled, and that needs all of it.
 fn fits() -> bool { let t = s(); (t.at.r - t.at.l, t.at.b - t.at.t) == t.dev }
 /// The way from the sheet into the window, for this part of the picture or all of it
@@ -312,55 +318,75 @@ pub fn show(all: &IRect, part: &IRect, px: &[u8], stride: usize, more: bool) {
     if parts.all().contains(&IRect::new(0, 0, w, h)) { t.whole = true; }
     if t.shown && (t.whole || fits()) { carry::go(job(Some(parts)), t.when); }
 }
-const BUTTONS: usize = 6;
-/// Where they begin, in hundredths of the width
-const PARTS: [i32; BUTTONS + 1] = [0, 13, 26, 41, 63, 81, 100];
-/// The rates to choose from (tinydroid.Prefs has the same ones)
-const RATES: [u32; 5] = [0, 30, 60, 90, 120];
-/// The middle of a button, in hundredths of the width (check.rs presses them)
-pub fn middle(i: i32) -> i32 { (PARTS[i as usize] + PARTS[i as usize + 1]) / 2 }
-fn button(x: i32, y: i32) -> i32 { let t = s(); if y < bar_top() || y >= t.client.1 || x < 0 || x >= t.client.0 { -1 } else { let p = x * 100 / t.client.0.max(1); PARTS.iter().rposition(|q| *q <= p).unwrap_or(0).min(BUTTONS - 1) as i32 } }
+/// Which button is there? None: -1
+fn button(x: i32, y: i32) -> i32 { let t = s(); if y < bar_top() || y >= t.client.1 { -1 } else { bar::at(x, t.client.0, t.bar) } }
+/// What is below the picture (crate::bar)
 unsafe fn draw_bar(dc: H) {
-    let t = s();
-    // smaller letters in a window that is not so wide
-    if t.font == 0 { t.font = CreateFontW(-(15 * t.bar / 44).min(t.client.0 / 40).max(9), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide("Segoe UI").as_ptr()); }
-    let (dark, lit) = (CreateSolidBrush(DARK), CreateSolidBrush(LIT));
-    let old = SelectObject(dc, t.font);
-    SetBkMode(dc, 1);
-    let rate = if t.fps == 0 { tr!("Dynamic FPS").to_string() } else { format!("{} FPS", t.fps) };
-    for (i, n) in [tr!("Back"), tr!("Home"), tr!("Open APK"), if t.net { tr!("Network on") } else { tr!("Network off") }, &rate, if t.big { tr!("Window") } else { tr!("Full screen") }].iter().enumerate() {
-        let mut r = Rect { l: t.client.0 * PARTS[i] / 100, t: bar_top(), r: t.client.0 * PARTS[i + 1] / 100, b: t.client.1 };
-        FillRect(dc, &r, if t.hover == i as i32 { lit } else { dark });
-        SetTextColor(dc, if i == 3 && !t.net { DIM } else { LIGHT });
-        DrawTextW(dc, wide(n).as_ptr(), -1, &mut r, 0x8025);
-    }
-    SelectObject(dc, old);
+    let (t, top) = (s(), bar_top());
+    let (w, h) = (t.client.0, t.bar);
+    let dark = CreateSolidBrush(DARK);
+    FillRect(dc, &Rect { l: bar::place(bar::HOME, w, h).1, t: top, r: bar::place(bar::MORE, w, h).0, b: t.client.1 }, dark);
     DeleteObject(dark);
-    DeleteObject(lit);
+    for i in 0..bar::BUTTONS {
+        let (l, r) = bar::place(i, w, h);
+        let px = bar::draw(i, r - l, h, t.hover == i);
+        let about = Bmi { size: 40, w: r - l, h: -h, planes: 1, bits: 32, comp: 0, image: 0, xp: 0, yp: 0, used: 0, imp: 0, mask: [0; 3] };
+        SetDIBitsToDevice(dc, l, top, (r - l) as u32, h as u32, 0, 0, 0, h as u32, px.as_ptr(), &about, 0);
+    }
 }
-/// Which rate, and what else there is to choose: a menu over the button
-unsafe fn choose() {
+/// So many pixels are an inch in other windows (160: one for each of their points), and so many are as wide as one of the device. The quick settings are as big as the first says.
+pub fn inch() -> (i32, f32) { let t = s(); (t.bar * 160 / 44, if fits() { 1. } else { (t.at.r - t.at.l).max(1) as f32 / t.dev.0.max(1) as f32 }) }
+/// What lies above the picture, in pixels of the monitor: a window of its own that belongs to this one, because the graphics card draws into another one by itself. Nobody can click on it, so
+/// clicks and fingers arrive below. 0: there is none; then where its lower right corner is on the device, and its size
+static mut PANE: (H, [i32; 4]) = (0, [0; 4]);
+pub fn over(p: Option<&Pane>) -> bool {
     let t = s();
-    let m = CreatePopupMenu();
-    if m == 0 { return; }
-    for (i, r) in RATES.iter().enumerate() { AppendMenuW(m, if *r == t.fps { 8 } else { 0 }, i + 1, wide(&if *r == 0 { tr!("Dynamic (follows the monitor, as needed)").to_string() } else { format!("{r} FPS") }).as_ptr()); }
-    let more = |f: u32, id: usize, x: &str| { AppendMenuW(m, f, id, wide(x).as_ptr()); };
-    more(0x800, 0, "");
-    for (i, x) in [tr!("Game mode: automatic"), tr!("Game mode: on"), tr!("Game mode: off")].iter().enumerate() { more(if t.how == i as u8 { 8 } else { 0 }, 20 + i, x); }
-    more(0x800, 0, "");
-    for (id, x, key) in [(10, tr!("Rotate screen"), "Ctrl+R"), (11, tr!("Show FPS"), "F10"), (12, if t.big { tr!("Exit full screen") } else { tr!("Full screen") }, "F11")] { more(0, id, &format!("{x}\t{key}")); }
-    let mut p = Point { x: t.client.0 * PARTS[5] / 100, y: bar_top() - 8 };
-    ClientToScreen(t.wnd, &mut p);
-    // it answers when something was chosen; meanwhile the device goes on with a timer
-    let i = TrackPopupMenu(m, 0x128, p.x, p.y, 0, t.wnd, 0);
-    DestroyMenu(m);
-    match i { 1..=5 => t.asks.push(Ask::Fps(RATES[i as usize - 1])), 10 => t.asks.push(Ask::Turn), 11 => t.asks.push(Ask::Meter), 12 => toggle(), 20..=22 => t.asks.push(Ask::Game(["auto", "on", "off"][i as usize - 20])), _ => {} }
+    unsafe {
+        let (w, at) = &mut *std::ptr::addr_of_mut!(PANE);
+        let f = far("user32.dll", c"UpdateLayeredWindow");
+        let Some(p) = p.filter(|p| t.shown && !t.leaving && f != 0 && p.w > 0 && p.h > 0 && p.px.len() == (p.w * p.h) as usize) else {
+            if *w != 0 { DestroyWindow(*w); *w = 0; }
+            return false;
+        };
+        // it has alpha, the mouse goes through it, it never gets the keys, and it is not in the bar of tasks
+        if *w == 0 { *w = CreateWindowExW(0x0808_00a0, wide("STATIC").as_ptr(), std::ptr::null(), 0x8000_0000, 0, 0, p.w, p.h, t.wnd, 0, GetModuleHandleW(std::ptr::null()), 0); }
+        if *w == 0 { return false; }
+        *at = [p.r, p.b, p.w, p.h];
+        let i = Bmi { size: 40, w: p.w, h: -p.h, planes: 1, bits: 32, comp: 0, image: 0, xp: 0, yp: 0, used: 0, imp: 0, mask: [0; 3] };
+        let (dc, mut px) = (CreateCompatibleDC(0), 0usize);
+        let bmp = if dc == 0 { 0 } else { CreateDIBSection(dc, &i, 0, &mut px, 0, 0) };
+        let mut ok = false;
+        if bmp != 0 && px != 0 {
+            // red and blue change places
+            for (to, v) in std::slice::from_raw_parts_mut(px as *mut u32, p.px.len()).iter_mut().zip(p.px) { *to = v.swap_bytes() >> 8 | v & 0xff00_0000; }
+            let old = SelectObject(dc, bmp);
+            let f: unsafe extern "system" fn(H, H, *const Point, *const Point, H, *const Point, u32, *const u32, u32) -> i32 = std::mem::transmute(f);
+            // AC_SRC_OVER, all of it, AC_SRC_ALPHA; ULW_ALPHA
+            ok = f(*w, 0, &corner(*at), &Point { x: p.w, y: p.h }, dc, &Point { x: 0, y: 0 }, 0, &0x01ff_0000, 2) != 0;
+            SelectObject(dc, old);
+        }
+        if bmp != 0 { DeleteObject(bmp); }
+        if dc != 0 { DeleteDC(dc); }
+        if ok { ShowWindow(*w, 8); } else { DestroyWindow(*w); *w = 0; }
+        ok
+    }
 }
-/// Which of the three was chosen for games: 0 as the app is, 1 always, 2 never
-pub fn chosen(n: u8) { s().how = n; }
-unsafe fn toggle() { let on = !s().big; fill(on); s().asks.push(Ask::Full(on)); }
+/// Where it is on the desktop
+unsafe fn corner([r, b, w, h]: [i32; 4]) -> Point {
+    let t = s();
+    let k = |v: i32, a: i32, d: i32| (v as f32 * a as f32 / d.max(1) as f32).round() as i32;
+    let mut p = Point { x: t.at.l + k(r, t.at.r - t.at.l, t.dev.0) - w, y: t.at.t + k(b, t.at.b - t.at.t, t.dev.1) - h };
+    ClientToScreen(t.wnd, &mut p);
+    p
+}
+/// The window is somewhere else, or has another size.
+unsafe fn along() { let (w, at) = *std::ptr::addr_of!(PANE); if w != 0 { let p = corner(at); SetWindowPos(w, 0, p.x, p.y, 0, 0, 0x15); } }
+/// Does it fill the monitor?
+pub fn filled() -> bool { s().big }
+/// Full screen, or a window again
+pub fn toggle() { let on = !s().big; unsafe { fill(on); } s().asks.push(Ask::Full(on)); }
 /// What the device runs with now
-pub fn fps(n: u32) { let t = s(); if t.fps != n { t.fps = n; if t.shown { bar_changed(); } } }
+pub fn fps(n: u32) { s().fps = n; }
 /// Something has happened on another thread.
 pub fn wake() { unsafe { PostMessageW(s().wnd, 0, 0, 0); } }
 /// The beat of the monitor: how long ago it began with a picture, and the time from one to the next, in ns. Windows puts
@@ -393,8 +419,8 @@ pub fn beat(now: u64, hz: u32, game: bool) -> Option<(u64, u64, u64)> {
 }
 /// The next picture has to wait so long (ns) until somebody may see it.
 pub fn hold(ns: u64) { s().when = if ns == 0 { 0 } else { carry::after(ns) }; }
-/// The buttons at the bottom say something else now.
-pub fn bar_changed() { let t = s(); let r = Rect { l: 0, t: bar_top(), r: t.client.0, b: t.client.1 }; unsafe { InvalidateRect(t.wnd, &r, 0); } }
+/// The buttons at the bottom look another way now.
+fn bar_changed() { let t = s(); let r = Rect { l: 0, t: bar_top(), r: t.client.0, b: t.client.1 }; unsafe { InvalidateRect(t.wnd, &r, 0); } }
 fn point(x: i32, y: i32) -> (f32, f32) { let t = s(); let a = t.at; ((x - a.l) as f32 * t.dev.0 as f32 / (a.r - a.l).max(1) as f32, (y - a.t) as f32 * t.dev.1 as f32 / (a.b - a.t).max(1) as f32) }
 /// Shift, Ctrl and the left Alt as Android counts them
 fn meta() -> i32 { let d = |k| unsafe { GetKeyState(k) < 0 }; (if d(0x10) { 0x41 } else { 0 }) | (if d(0x11) { 0x3000 } else { 0 }) | if unsafe { GetKeyState(0x14) } & 1 != 0 { 0x10_0000 } else { 0 } }
@@ -453,7 +479,7 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
             let black = CreateSolidBrush(if t.big { 0 } else { DARK });
             // the bar first: the picture leaves it out
             if bar_top() < c.1 { draw_bar(dc); }
-            for r in [Rect { l: 0, t: 0, r: c.0, b: v.t }, Rect { l: 0, t: v.b, r: c.0, b: bar_top() }, Rect { l: 0, t: v.t, r: v.l, b: v.b }, Rect { l: v.r, t: v.t, r: c.0, b: v.b.min(bar_top()) }] { if r.r > r.l && r.b > r.t { FillRect(dc, &r, black); } }
+            for r in [Rect { l: 0, t: 0, r: c.0, b: v.t }, Rect { l: 0, t: v.b, r: c.0, b: bar_top() }, Rect { l: 0, t: v.t, r: v.l, b: v.b }, Rect { l: v.r, t: v.t, r: c.0, b: v.b.min(bar_top()) }, /* another monitor may be below this one */ Rect { l: 0, t: c.1, r: c.0, b: c.1 + 1 }] { if r.r > r.l && r.b > r.t { FillRect(dc, &r, black); } }
             DeleteObject(black);
             // without the picture the device has to draw that part again
             let q = Rect { l: p.rc.l.max(v.l) - v.l, t: p.rc.t.max(v.t) - v.t, r: p.rc.r.min(v.r) - v.l, b: p.rc.b.min(v.b) - v.t };
@@ -462,11 +488,13 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
             return 0;
         }
         0x14 => return 1,
+        0x03 => along(),
         0x05 => {
+            if a == 1 { t.unpad(); }
             // the size it had before it was maximized may be that of a device that stood
             if a == 0 && t.wide && !t.big { t.askew = true; }
             if a != 1 { t.wide = a == 2; }
-            if a != 1 && t.wnd != 0 { if t.font != 0 { DeleteObject(t.font); t.font = 0; } layout(); InvalidateRect(w, std::ptr::null(), 0); }
+            if a != 1 && t.wnd != 0 { layout(); InvalidateRect(w, std::ptr::null(), 0); }
             return 0;
         }
         0x201 | 0x203 => {
@@ -474,7 +502,8 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
             settle(true);
             let i = button(at.0, at.1);
             SetCapture(w);
-            if i >= 0 { t.press = i; return 0; }
+            // (between the buttons there is nothing, and it is no place of the device)
+            if at.1 >= bar_top() { t.press = i; return 0; }
             t.down = true;
             let p = point(at.0, at.1);
             t.input.push(In::Touch(0, p.0, p.1));
@@ -502,14 +531,16 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
             let (d, p) = (std::mem::take(&mut t.down), std::mem::replace(&mut t.press, -1));
             ReleaseCapture();
             if d { let p = point(at.0, at.1); t.input.push(In::Touch(1, p.0, p.1)); }
-            if p >= 0 && p == i { match i { 0 => key(4), 1 => key(3), 2 => pick(None), 3 => t.asks.push(Ask::Net), 4 => choose(), _ => toggle() } }
+            if p >= 0 && p == i { match i { bar::BACK => key(4), bar::HOME => key(3), _ => t.asks.push(Ask::Quick) } }
             return 0;
         }
         0x215 => { if t.down { t.down = false; t.input.push(In::Touch(3, 0., 0.)); } return 0; }
         0x2a3 => { if t.hover >= 0 { t.hover = -1; bar_changed(); } if t.up { bar_changed(); t.up = false; } return 0; }
         // a mouse that rests is in the way of a film or a game
         0x20 => { if t.gone && b as u16 == 1 { SetCursor(0); return 1; } }
-        0x08 => { release(); return 0; }
+        0x07 => { t.focus = true; }
+        0x219 if a == 7 => t.pad.devices_changed(Instant::now()), // WM_DEVICECHANGE, DBT_DEVNODES_CHANGED
+        0x08 => { t.focus = false; t.unpad(); release(); return 0; }
         0x205 | 0x20c => { key(4); return if m == 0x20c { 1 } else { 0 }; }
         // the wheel is a finger that drags (Wm.wheel); a touchpad sends the same in small steps, and to the side as well
         0x20a | 0x20e => {
@@ -578,7 +609,7 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
         }
         // while a window is moved, Windows runs a loop of its own: the device goes on with a timer
         // (and a menu keeps it for itself when a key comes up)
-        0x231 | 0x211 => { if m == 0x211 { release(); } t.modal = true; SetTimer(w, 1, 10, 0); }
+        0x231 | 0x211 => { t.unpad(); if m == 0x211 { release(); } t.modal = true; SetTimer(w, 1, 10, 0); }
         0x232 | 0x212 => {
             t.modal = false;
             KillTimer(w, 1);
@@ -586,7 +617,7 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
             if m == 0x232 && !t.big && IsZoomed(w) == 0 { t.zoom = (t.at.r - t.at.l) as f32 / t.dev.0 as f32; }
         }
         0x113 => { if t.modal { step(); } return 0; }
-        0x2e0 => { let r = &*(b as *const Rect); t.bar = 44 * (a & 0xffff) as i32 / 96; if t.font != 0 { DeleteObject(t.font); t.font = 0; } SetWindowPos(w, 0, r.l, r.t, r.r - r.l, r.b - r.t, 0x14); return 0; }
+        0x2e0 => { let r = &*(b as *const Rect); t.bar = 44 * (a & 0xffff) as i32 / 96; SetWindowPos(w, 0, r.l, r.t, r.r - r.l, r.b - r.t, 0x14); return 0; }
         _ => {}
     }
     DefWindowProcW(w, m, a, b)
@@ -610,6 +641,7 @@ pub fn run(turn: &mut dyn FnMut() -> u64) -> ! {
             let mut d = step();
             let t = s();
             if !t.input.is_empty() || !t.asks.is_empty() { continue; }
+            d = d.min(t.pad.wait());
             if t.helper != 0 { d = d.min(100_000_000); }
             if d > 200_000 {
                 // the timer, and the bell of the sockets
@@ -636,6 +668,9 @@ pub fn pump(m: &mut Machine) {
         t.askew = false;
         unsafe { if !t.big && IsZoomed(t.wnd) == 0 && IsIconic(t.wnd) == 0 && (t.client.0 > t.client.1 - t.bar) != (t.dev.0 > t.dev.1) { let mut r = Rect::default(); GetWindowRect(t.wnd, &mut r); shape(r); } }
     }
+    if m.vm.ext.fw.keymap.wants_pad() && t.shown && t.focus && !t.modal && !t.leaving && unsafe { IsIconic(t.wnd) == 0 } {
+        t.pad.poll(Instant::now(), gamepad::read, |d, c| t.input.push(In::Key(d, c, 0)));
+    } else { t.unpad(); }
     for i in std::mem::take(&mut t.input) { match i { In::Touch(a, x, y) => m.touch(a, x, y), In::Wheel(x, y, dx, dy, n) => m.wheel(x, y, dx, dy, n), In::Key(d, c, k) => m.key(!d as i32, c, k), In::Text(x) => m.text(&x), In::Half(x) => m.compose(&x) } }
     let r = std::mem::take(&mut t.again);
     if r.r > r.l { m.expose(IRect::new(r.l, r.t, r.r, r.b)); }
@@ -856,6 +891,7 @@ pub fn next(args: &[String]) -> ! {
         AllowSetForegroundWindow(GetProcessId(t.next));
         if !t.shown { TerminateProcess(GetCurrentProcess(), 0); }
         t.leaving = true;
+        over(None);
         carry::rest();
         // the next one needs the memory more than we do
         super::mem::give_all();

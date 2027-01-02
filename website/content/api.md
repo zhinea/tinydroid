@@ -184,6 +184,7 @@ The port is open to this computer only, and it does not ask for a key. If an adb
 ### What is different from a phone
 
 - One app is alive at a time, and every app gets a new process. `adb` stays connected over that. A plain `adb logcat` goes on with the next app, and so do the ports of `forward` and `reverse`. An open shell ends, and so does `logcat | grep` inside the device: filter on the computer instead.
+- While `am instrument` runs, no other app opens, and `am start` ends with an error that says so.
 - The log begins anew with each app. `logcat -d` shows the lines of the app that is in front now.
 - `pidof` and `ps` give every app the same number, 4321.
 - The device announces one processor, `arm64-v8a`.

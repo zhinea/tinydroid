@@ -200,6 +200,18 @@ public class WebTest extends Activity {
             get(() -> { y.removeWebMessageListener("news"); as(Stop.class, s[0]).remove(); return 0; }); ui(() -> w.loadUrl(base + "/two")); until("finished"); eq(js("[typeof news,typeof start].join()"), "\"undefined,undefined\""); is(get(() -> y.getWebViewClient() == w.getWebViewClient()), "client");
         });
         test("window", () -> { js("window.open('/two')"); until("override"); until("finished"); eq(js("document.title"), "\"Two\""); ui(() -> { w.getSettings().setSupportMultipleWindows(true); w.loadUrl(base + "/"); }); until("finished"); js("window.open('/two')"); until("window"); eq(until("second"), "second " + base + "/two"); ui(() -> { WebView n = (WebView) root.getTag(); root.removeView(n); n.destroy(); w.getSettings().setSupportMultipleWindows(false); }); });
+        test("painted while a window comes and goes", () -> {
+            // each colour is painted once, and nothing after it: a picture that gets lost here is not made up for by the next one
+            stop = true;
+            Bitmap b = Bitmap.createBitmap(w.getWidth(), w.getHeight(), Bitmap.Config.ARGB_8888);
+            for (int i = 0; i < 12; i++) {
+                int blue = i % 2 == 0 ? 240 : 80, p = 0;
+                js("window.open('/two')"); js("document.body.innerHTML='';document.body.style.background='rgb(10,20," + blue + ")'");
+                for (int k = 0; k < 40 && !(Math.abs(Color.blue(p) - blue) < 30 && Color.red(p) < 40); k++) { Thread.sleep(50); get(() -> { w.draw(new android.graphics.Canvas(b)); return 0; }); p = b.getPixel(300, 700); }
+                is(Math.abs(Color.blue(p) - blue) < 30 && Color.red(p) < 40, "window " + i + ": " + Integer.toHexString(p));
+            }
+            stop = false;
+        });
         test("chooser", () -> { js("document.body.innerHTML='<input type=file id=b style=\"position:fixed;left:0;top:0;width:200px;height:60px\">';document.getElementById('b').onchange=async e=>console.log('file',e.target.files[0].name,await e.target.files[0].text())"); tap("b"); until("chooser"); eq(until("console"), "console LOG file send.txt content of a file"); });
         test("picture", () -> { js("document.body.style.background='rgb(10,200,30)';document.body.innerHTML=''"); Bitmap b = Bitmap.createBitmap(w.getWidth(), w.getHeight(), Bitmap.Config.ARGB_8888); int p = 0; for (int k = 0; k < 200 && !(Color.green(p) > 185 && Color.red(p) < 30); k++) { Thread.sleep(100); get(() -> { w.draw(new android.graphics.Canvas(b)); return 0; }); p = b.getPixel(300, 700); } is(Color.green(p) > 185 && Color.red(p) < 30, Integer.toHexString(p)); });
         test("the last of many pictures", () -> {

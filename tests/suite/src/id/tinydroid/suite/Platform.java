@@ -45,6 +45,13 @@ class Platform {
     }
     static String read(String f) throws IOException { try (InputStream i = new FileInputStream(f)) { return new String(Suite.all(i)); } }
     static void all(Suite s) {
+        s.test("default HTTP user agent", () -> {
+            String agent = System.getProperty("http.agent");
+            eq(agent, "Dalvik/" + System.getProperty("java.vm.version") + " (Linux; U; Android " + android.os.Build.VERSION.RELEASE
+                    + "; " + android.os.Build.MODEL + " Build/" + android.os.Build.ID + ")");
+            try { System.setProperty("http.agent", "example"); eq(System.getProperty("http.agent"), "example"); }
+            finally { System.setProperty("http.agent", agent); }
+        });
         s.test("package info", () -> {
             PackageInfo p = s.getPackageManager().getPackageInfo(s.getPackageName(), PackageManager.GET_ACTIVITIES | PackageManager.GET_PERMISSIONS);
             // the browser of the computer is there for whoever looks for one first, as AppAuth does
@@ -127,6 +134,7 @@ class Platform {
             String f = s.getPackageCodePath(); eq(f, "/data/app/id.tinydroid.suite-1/base.apk"); eq(s.getApplicationInfo().nativeLibraryDir, "/data/app/id.tinydroid.suite-1/lib/arm64"); File d = new File(f).getParentFile();
             eq(new HashSet<>(Arrays.asList(d.list())).containsAll(Arrays.asList("base.apk", "lib")), true); eq(d.isDirectory(), true);
             try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(f)) { eq(z.getEntry("AndroidManifest.xml") != null, true); eq(new File(f).length() > 1000, true); } eq(new File(f).getCanonicalPath(), f);
+            boolean mapped = false; for (String l : read("/proc/self/maps").split("\n")) if (l.endsWith(" " + f) && l.contains(" r--p ")) mapped = true; eq(mapped, true);
         });
         s.test("jobs", () -> {
             JobScheduler j = s.getSystemService(JobScheduler.class); j.cancelAll(); eq(j.getAllPendingJobs().size(), 0);
@@ -218,6 +226,35 @@ class Platform {
             for (String[] x : new String[][] { { "EUC_JP", "EUC-JP" }, { "SHIFT-JIS", "Shift_JIS" }, { "windows1251", "windows-1251" }, { "koi8_r", "KOI8-R" }, { "iso8859-15", "ISO-8859-15" }, { "UTF_8", "UTF-8" } }) eq(java.nio.charset.Charset.forName(x[0]).name(), x[1]);
             eq(new String(new byte[] { (byte) 0xa4, (byte) 0xa2 }, "EUC_JP"), "\u3042"); eq(java.nio.charset.Charset.isSupported("EUC_JPN"), false);
         });
+        s.test("generated file stat across opens", () -> {
+            for (String path : new String[] { "/proc/uptime", "/sys/devices/system/cpu/online" }) {
+                StructStat a = Os.stat(path);
+                FileDescriptor fd = Os.open(path, OsConstants.O_RDONLY, 0);
+                try {
+                    FileDescriptor other = Os.open(path, OsConstants.O_RDONLY, 0);
+                    try {
+                        StructStat b = Os.fstat(fd);
+                        eq(b.st_dev, a.st_dev); eq(b.st_ino, a.st_ino); eq(b.st_mode, a.st_mode); eq(b.st_size, a.st_size);
+                        eq(Os.fstat(other).st_ino, b.st_ino);
+                        eq(Os.read(fd, new byte[1], 0, 1), 1);
+                    } finally { Os.close(other); }
+                } finally { Os.close(fd); }
+            }
+        });
+        s.test("directory stat by path and descriptor", () -> {
+            for (String path : new String[] { s.getFilesDir().getPath(), "/system", "/dev", "/dev/pts", "/proc", "/sys" }) {
+                StructStat a = Os.stat(path);
+                FileDescriptor fd = Os.open(path, OsConstants.O_RDONLY, 0);
+                FileDescriptor copy;
+                try {
+                    StructStat b = Os.fstat(fd);
+                    eq(OsConstants.S_ISDIR(b.st_mode), true);
+                    eq(b.st_dev, a.st_dev); eq(b.st_ino, a.st_ino); eq(b.st_mode, a.st_mode); eq(b.st_nlink, a.st_nlink);
+                    copy = Os.dup(fd);
+                } finally { Os.close(fd); }
+                try { eq(Os.fstat(copy).st_ino, a.st_ino); } finally { Os.close(copy); }
+            }
+        });
         s.test("an open file by its number", () -> {
             File f = new File(s.getCacheDir(), "number.txt"); Files.write(f.toPath(), "notes".getBytes());
             try (android.os.ParcelFileDescriptor d = android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY)) {
@@ -233,6 +270,36 @@ class Platform {
             Class<?> r = Class.forName("dalvik.system.VMRuntime"); eq(r.getMethod("getTargetSdkVersion").invoke(r.getMethod("getRuntime").invoke(null)), s.getApplicationInfo().targetSdkVersion);
             eq((Os.lstat("/proc/self/exe").st_mode & OsConstants.S_IFMT) == OsConstants.S_IFLNK, true); eq(Os.readlink("/proc/self/exe"), "/system/bin/app_process64"); eq(Files.isSymbolicLink(java.nio.file.Paths.get("/proc/self/exe")), true); eq(new File("/proc/self/exe").exists(), true);
             eq(Os.sysconf(OsConstants._SC_PAGESIZE), 4096L); eq(Os.sysconf(OsConstants._SC_CLK_TCK), 100L); eq(Os.sysconf(OsConstants._SC_NPROCESSORS_CONF), (long) Runtime.getRuntime().availableProcessors());
+        });
+        s.test("what lies in an open folder, by its number", () -> {
+            File d = new File(s.getCacheDir(), "open"), c = new File(d, "child"); Suite.wipe(d); d.mkdir(); Suite.write(c, "notes"); Os.symlink("child", d + "/link");
+            File[] f = { d, c, new File("/proc"), new File("/system") }; android.os.ParcelFileDescriptor[] p = new android.os.ParcelFileDescriptor[4]; String[] n = new String[4];
+            for (int i = 0; i < 4; i++) { p[i] = android.os.ParcelFileDescriptor.open(f[i], android.os.ParcelFileDescriptor.MODE_READ_ONLY); n[i] = "/proc/self/fd/" + p[i].getFd(); }
+            Os.close(Os.open(n[0] + "/child", OsConstants.O_RDONLY | OsConstants.O_NOFOLLOW, 0));
+            for (String w : new String[] { n[0] + "/child", n[0] + "/link", n[0] + "/../open/./child", "/dev/fd/" + p[0].getFd() + "/child", "/proc/" + android.os.Process.myPid() + "/fd/" + p[0].getFd() + "/child" }) { eq(read(w), "notes"); eq(new String(Files.readAllBytes(Paths.get(w))), "notes"); }
+            eq(read(n[2] + "/version"), read("/proc/version"));
+            // a link where none is wanted, what is no folder, what is not there, and a number that nobody has
+            for (Object[] k : new Object[][] { { n[0] + "/link", OsConstants.ELOOP }, { n[1] + "/child", OsConstants.ENOTDIR }, { n[0] + "/none", OsConstants.ENOENT }, { "/proc/self/fd/9999/child", OsConstants.ENOENT } }) try { Os.open((String) k[0], OsConstants.O_RDONLY | OsConstants.O_NOFOLLOW, 0); eq(k[0], "refused"); } catch (ErrnoException e) { eq(e.errno, k[1]); }
+            // what nobody may do by the name he may not do this way either
+            int[] no = new int[2]; for (int i = 0; i < 2; i++) try { Os.mkdir((i == 0 ? "/system" : n[3]) + "/new", 0700); } catch (ErrnoException e) { no[i] = e.errno; } eq(no[0] != 0, true); eq(no[1], no[0]);
+            eq(new TreeSet<>(Arrays.asList(new File(n[0]).list())).toString(), "[child, link]"); eq(Os.readlink(n[0] + "/link"), "child"); eq(Files.isSymbolicLink(Paths.get(n[0], "link")), true); eq(Os.stat(n[0] + "/child").st_ino, Os.stat(c.getPath()).st_ino);
+            eq(new File(n[0], "link").getCanonicalPath(), c.getCanonicalPath()); eq(Paths.get(n[0]).toRealPath().toString(), d.getCanonicalPath()); eq(Paths.get(n[0], "child").toRealPath().toString(), c.getCanonicalPath());
+            // (the value of a variable is no path)
+            Os.setenv("SUITE_N", n[0] + "/child", true); eq(Os.getenv("SUITE_N"), n[0] + "/child"); Os.unsetenv("SUITE_N");
+            p[1].close(); Suite.wipe(d); eq(new File(n[0], "child").exists(), false); for (android.os.ParcelFileDescriptor x : p) x.close();
+        });
+        s.test("files that are made, moved and removed by the number of their folder", () -> {
+            File d = new File(s.getCacheDir(), "open"); Suite.wipe(d); d.mkdir();
+            try (android.os.ParcelFileDescriptor p = android.os.ParcelFileDescriptor.open(d, android.os.ParcelFileDescriptor.MODE_READ_ONLY)) {
+                String n = "/proc/self/fd/" + p.getFd(); File g = new File(n, "a/new");
+                // the number with a slash is still not the folder itself
+                try { Os.remove(n + "/"); } catch (ErrnoException e) { } eq(d.exists(), true);
+                Os.mkdir(n + "/a", 0700); Files.createDirectory(Paths.get(n, "b")); eq(new File(n, "c").mkdir(), true); eq(g.createNewFile(), true); eq(g.setLastModified(1_000_000_000_000L), true); eq(new File(d, "a/new").lastModified(), 1_000_000_000_000L); Suite.write(new File(n, "b/more"), "notes");
+                Os.chmod(n + "/a/new", 0400); Os.chmod(d + "/b/more", 0400); eq(Os.stat(d + "/a/new").st_mode, Os.stat(d + "/b/more").st_mode); eq(Os.access(n + "/a/new", OsConstants.R_OK), true); eq(new File(n, "a/new").canWrite(), new File(d, "b/more").canWrite()); Os.mkfifo(n + "/pipe", 0600); eq(OsConstants.S_ISFIFO(Os.stat(d + "/pipe").st_mode), true); Os.remove(n + "/pipe"); eq(new String(Os.getxattr(n + "/a", "security.selinux")), new String(Os.getxattr(d + "/a", "security.selinux")));
+                Os.rename(n + "/a/new", n + "/a/old"); Files.move(Paths.get(n, "b", "more"), Paths.get(n, "a", "more")); Files.delete(Paths.get(n, "b")); Os.remove(n + "/c"); Os.symlink("a/more", n + "/one"); Files.createSymbolicLink(Paths.get(n, "two"), Paths.get("one"));
+                eq(new TreeSet<>(Arrays.asList(d.list())).toString(), "[a, one, two]"); eq(new TreeSet<>(Arrays.asList(new File(d, "a").list())).toString(), "[more, old]"); eq(read(d + "/two"), "notes");
+            }
+            Suite.wipe(d);
         });
         s.test("installer", () -> {
             PackageInstaller q = s.getPackageManager().getPackageInstaller(); eq(q.getMySessions().size(), 0); eq(s.getPackageManager().canRequestPackageInstalls(), true);
@@ -314,6 +381,11 @@ class Platform {
         s.test("what draws web pages has a version", () -> {
             android.content.pm.PackageInfo p = android.webkit.WebView.getCurrentWebViewPackage(); int n = Integer.parseInt(p.versionName.split("\\.")[0]); eq(n > 80, true); eq(p.packageName, "com.android.webview");
             eq(android.webkit.WebSettings.getDefaultUserAgent(s).contains("Chrome/" + p.versionName + " "), true); eq(p.getLongVersionCode() > 100000, true);
+            // AndroidX WebKit asks for this before it makes a page
+            try {
+                android.content.pm.PackageInfo q = (android.content.pm.PackageInfo) Class.forName("android.webkit.WebViewFactory").getMethod("getLoadedPackageInfo").invoke(null);
+                eq(q != null, true); eq(q.packageName, p.packageName); eq(q.versionName, p.versionName); eq(q.getLongVersionCode(), p.getLongVersionCode());
+            } catch (ReflectiveOperationException e) { eq(e.toString(), ""); }
         });
         s.test("local connections", () -> {
             FileDescriptor a = new FileDescriptor(), b = new FileDescriptor(); Os.socketpair(OsConstants.AF_UNIX, OsConstants.SOCK_STREAM, 0, a, b); byte[] r = new byte[8];

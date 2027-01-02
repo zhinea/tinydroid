@@ -264,7 +264,7 @@ pub fn unit(vm: &mut Vm, m: MethodId, st: &Stubs, top: usize, hot: bool) -> Opti
         kept::again(vm);
         let at = vm.dj.rx + top as u64;
         let mut g = Gen {
-            a: Asm::new(at, false, st.bmi), vm, st: *st, s: St::default(), live: false, pin: 0, lv,
+            a: { let mut a = Asm::new(at, false, st.bmi); a.moves = vm.dj.far; a }, vm, st: *st, s: St::default(), live: false, pin: 0, lv,
             up: vec![], more: More::default(), extra: 0, hot: hot && turn < 8, nope, cells, sites: vec![],
             ps: vec![], sets: vec![], n: 0, pc: 0, b: 0, snaps: Map::default(), exits: Map::default(), outs: vec![], late: vec![], backs: vec![], slow: vec![], wayst: vec![], ways: vec![], pool: vec![],
             cold: 0, marks: vec![], weak, tired: turn > 5, again: false, loud: vec![],
@@ -444,7 +444,7 @@ impl Gen<'_> {
     fn xop(&mut self, p: u8, op: u8, r: u8, y: Xop, wide: bool) {
         match y {
             Xop::Rm(y) => self.a.sse(p, 1, op, false, r, y, 0),
-            Xop::K(k) => { let a = self.a.here(); self.a.sse(p, 1, op, false, r, Rm::P(a), 0); self.pool.push((self.a.len() - 4, if wide { k as u64 } else { k as u32 as u64 }, wide)); }
+            Xop::K(k) => { let at = self.a.sse_lit(p, op, r, wide); self.pool.push((at, if wide { k as u64 } else { k as u32 as u64 }, wide)); }
         }
     }
     fn alu(&mut self, op: u8, w: bool, d: u8, y: Op) { match y { Op::Rm(r) => self.a.alu(op, w, d, r), Op::I(k) => self.a.alu_i(op, w, d, k) } }
@@ -538,7 +538,7 @@ impl Gen<'_> {
 
     // ---- from block to block ----
     fn block(&self, p: usize) -> usize { self.lv.flow.num[p] as usize - 1 }
-    fn patch(&mut self, j: &[Jump], to: usize) { for j in j { let (p, d) = match *j { Rel(p) => (p, to as i64 - p as i64 - 4), Tab(p, t) => (p, to as i64 - t as i64) }; self.a.b[p..p + 4].copy_from_slice(&(d as i32).to_le_bytes()); } }
+    fn patch(&mut self, j: &[Jump], to: usize) { for j in j { let (p, d) = match *j { Rel(p) => { self.a.lead(p, to); continue } Tab(p, t) => (p, to as i64 - t as i64) }; self.a.b[p..p + 4].copy_from_slice(&(d as i32).to_le_bytes()); } }
     fn here(&mut self, j: &[Jump]) { let to = self.a.len(); self.patch(j, to); }
     fn label(&self, b: usize) -> u64 { self.a.at + self.lv.label[b] as u64 - 1 }
     /// What of a state somebody needs behind the beginning of block b
@@ -716,6 +716,7 @@ impl Gen<'_> {
 
     // ---- beginning and end ----
     fn start(&mut self) {
+        self.a.begin();
         if self.lv.calls { self.a.alu(CMP, true, RBX, field(offset_of!(Dj, lim))); self.a.jcc(ABOVE, self.st.grow); }
         // the first six arguments are in registers
         let w = self.lv.flow.w;
@@ -811,6 +812,7 @@ impl Gen<'_> {
         for (k, p, s) in exits {
             let s = s as usize;
             if lists[s] == usize::MAX || self.a.len() - lists[s] > 60_000 { lists[s] = self.a.len(); self.list(snaps[s].0, &snaps[s].1); }
+            self.a.align();
             sites[k as usize] = self.a.len();
             self.a.call(self.st.out);
             let far = self.a.len() - lists[s];
@@ -829,7 +831,7 @@ impl Gen<'_> {
         }
         if self.a.len() >= 1 << 18 { return None; }
         self.sites.sort_unstable();
-        Some(Made { code: self.a.b, ways: self.ways, sites: self.sites, cells: self.cells.iter().map(|c| c.2 as u16).collect(), more: self.more, cold: self.cold, ins: self.lv.count, marks: self.marks })
+        Some(Made { code: std::mem::take(&mut self.a.b), ways: self.ways, sites: self.sites, cells: self.cells.iter().map(|c| c.2 as u16).collect(), more: self.more, cold: self.cold, ins: self.lv.count, marks: self.marks })
     }
     /// What `land` reads: how many, in which method it is, and for each the register or the kind of constant (29: a byte, 30: four, 31: eight), 32 if it is wide, 64 if the number of its place takes two bytes
     fn list(&mut self, id: u16, l: &[Ent]) {
@@ -1553,8 +1555,7 @@ impl Gen<'_> {
                 let Some(a) = self.result() else { return true };
                 let r = self.place(v, true, true);
                 let d = self.dst(a, true, true, &[r]);
-                self.a.sse(P66, 3, 0x0b, false, n(d), n(r), 1);
-                self.a.u8(match name { b"floor" => 9, b"ceil" => 10, _ => 8 });
+                self.a.round(n(d), n(r), match name { b"floor" => 9, b"ceil" => 10, _ => 8 });
                 self.def(a, true, d);
             }
             (b"abs", b'I' | b'J') => {
@@ -2196,5 +2197,14 @@ fn division_without_dividing() {
                 assert_eq!(q, if bits == 32 { (x as i32).wrapping_div(d as i32) as i64 } else { x.wrapping_div(d) }, "{x} / {d} in {bits} bits");
             }
         }
+    }
+}
+/// Code for a file is the same wherever it is made, also if a number in it looks like an address nearby (`(1 << 48) - 1` does on ARM64).
+#[test]
+fn numbers_in_files() {
+    for k in [0xffff_ffff_ffffu64, 0x7fff_ffff_ffff, 0x7fff_f234_5678, 0xffff_f234_5678, 0x5_deec_e66d] {
+        let made = |at: u64| { let mut a = Asm::new(at, false, false); a.moves = true; a.movi(RAX, k); a.movi(9, k); std::mem::take(&mut a.b) };
+        let far = made(0x1_0000);
+        for at in [k & !0xffff, (k & !0xffff) - (1 << 30), 0x7fff_f000_0000, 0xffff_f000_0000] { assert_eq!(made(at), far, "{k:x} at {at:x}"); }
     }
 }

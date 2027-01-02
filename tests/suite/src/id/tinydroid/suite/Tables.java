@@ -35,7 +35,19 @@ public class Tables {
     static Object read(Object o, Class<?> c, String n) throws Exception { Field f = c.getDeclaredField(n); f.setAccessible(true); return f.get(o); }
     static String names(Member[] l) { TreeSet<String> s = new TreeSet<>(); for (Member m : l) if (!m.isSynthetic()) s.add(m.getName()); return s.toString(); }
 
+    interface Derived extends Fixed {}
+    static class Parent implements Derived {}
+    static class Leaf extends Parent {}
+
     static void all(Suite s) {
+        s.test("interface table before method lookup", () -> {
+            Object[] direct = (Object[]) read(Derived.class, Class.class, "ifTable");
+            eq(direct.length, 2); eq(direct[0], Fixed.class);
+            Object[] inherited = (Object[]) read(Leaf.class, Class.class, "ifTable");
+            eq(inherited.length, 4); eq(inherited[0], Fixed.class); eq(inherited[2], Derived.class);
+            eq(read(Leaf.class, Class.class, "ifTable") == inherited, true);
+            eq(Leaf.class.getInterfaces().length, 0);
+        });
         s.test("who overrides whom", () -> {
             eq(new Base().both(), 110); eq(new Neighbour().both(), 120); eq(new Neighbour().own(), 2); eq(new Child().both(), 310); eq(new Grandchild().both(), 330); eq(((Base) new Grandchild()).own(), 3);
             Method m = Base.class.getDeclaredMethod("own"); eq(m.invoke(new Neighbour()), 1); eq(m.invoke(new Grandchild()), 3);

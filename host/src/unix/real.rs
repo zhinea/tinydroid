@@ -15,7 +15,11 @@ pub fn apart() -> Option<String> {
 }
 /// Does one of these stand on the case of the computer?
 pub fn case(names: &[&str]) -> bool { std::fs::read_to_string("/sys/class/dmi/id/chassis_asset_tag").is_ok_and(|t| names.contains(&t.trim())) }
+/// Not every computer with such a processor has a bus for parts, so where there is none nothing follows from it
+#[cfg(not(target_arch = "x86_64"))]
+pub fn guest() -> Option<String> { ["/proc/device-tree/hypervisor", "/sys/hypervisor/type", "/sys/bus/vmbus"].iter().find(|f| Path::new(f).exists()).map(|f| format!("virtual machine, {f}")) }
 /// What does the processor say? And every PC has parts: where there are none, the kernel is a program like others. (But a computer may keep it to itself what it has)
+#[cfg(target_arch = "x86_64")]
 pub fn guest() -> Option<String> {
     let none = || match std::fs::read_dir(BUS) { Ok(mut l) => l.next().is_none(), Err(e) => e.kind() == std::io::ErrorKind::NotFound };
     crate::real::played(|l| { let r = std::arch::x86_64::__cpuid(l); [r.eax, r.ebx, r.ecx, r.edx] }, false).or_else(|| none().then(|| "no parts".into()))

@@ -72,6 +72,9 @@ static int split(char *me, char **e) {
     // an open file has a link, also one without a path, and whoever opens that has the same pipe
     OK(pipe(p) == 0); snprintf(b, 300, "/dev/fd/%d", p[0]); int same = open(b, 0); OK(same > 2 && write(p[1], "k", 1) == 1 && read(same, b + 200, 1) == 1 && b[200] == 'k'); close(same);
     OK(readlink(b, b + 200, 100) > 7 && b[200] == 'p' && b[204] == ':' && b[205] == '['); close(p[0]); close(p[1]); OK(open(b, 0) == -1 && *__errno() == 2);
+    // the number of a folder leads to what lies in it
+    int place = open(".", 0); OK(place > 2); snprintf(b, 300, "/proc/self/fd/%d/made", place); close(open(b, 0101, 0600)); OK(access("made", 0) == 0 && unlink(b) == 0 && access("made", 0) == -1); OK(access(b, 0) == -1 && *__errno() == 2);
+    char was[300]; OK(getcwd(was, 300)); snprintf(b, 300, "/proc/self/fd/%d", place); OK(chdir(b) == 0 && getcwd(b, 300) && !strcmp(b, was)); close(place);
     // one that waits for what a program says
     OK(pipe(p) == 0 && pipe(q) == 0); pid = fork(); if (pid == 0) { dup2(p[0], 0); dup2(q[1], 1); close(p[1]); execve(v[0], v, e); _exit(1); } OK(write(p[1], "abc", 3) == 3); close(p[0]); close(p[1]); close(q[1]);
     int two = fork(); if (two == 0) { all = 0; while ((n = read(q[0], b + all, 100)) > 0) all += n; _exit(all == 3 && b[1] == ('b' ^ 1) ? 8 : 1); } OK(waitpid(two, &st, 0) == two && st == 8 << 8); OK(waitpid(-1, &st, 0) == pid && st == 0);

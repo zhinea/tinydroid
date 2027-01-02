@@ -519,7 +519,7 @@ impl Vm {
         let bits = acc & 0x33fff | (words + (acc & ACC_STATIC == 0) as u32) << 18 | if list != 0 { M_VIRTUAL } else { 0 } | if *w & W_OVER != 0 { M_OVER } else { 0 };
         #[allow(unused_mut)]
         let mut x = Method { class: c, code, nat, bits, didx: idx as u16, at: i as u16, flags, dex: k.dex() as u16 };
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         if k.kept { crate::dj::kept::born(self, &mut x); }
         // those that were used often lie together
         let near = if d.near[1].is_empty() { d.near(0, k.def()) } else { d.near(1, idx) };
@@ -674,7 +674,7 @@ impl Vm {
         if k.loader() == loader { self.map_class(hash ^ loader, c); return; }
         self.aliases.entry((hash as u64) << 32 | loader as u64).or_default().push(c);
         // whoever that loader has asked, it need not be one above it: code from a file may take it for one of the app's own
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         if k.dex() != NONE { crate::dj::kept::defined(self, k.dex(), loader, k.desc()); }
     }
     /// All interfaces of a class, and those it declares itself
@@ -797,7 +797,7 @@ impl Vm {
         // one of them may have needed this one
         if !new || self.nloaded != had { if let Some(c) = self.find_loaded(desc, h, loader) { return Ok(c); } }
 
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         { crate::dj::kept::defined(self, dexid, loader, desc); crate::dj::kept::above(self, dexid, def, sup); }
         let near = d.near(0, def);
         let c = self.new_class(desc, dexid, def, loader, near);
@@ -1055,7 +1055,7 @@ impl Vm {
         if m == 0 { return; }
         let x = self.methods.get(m);
         x.bits |= M_OVER;
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         if x.bits & M_SURE != 0 { x.bits &= !M_SURE; crate::dj::overridden(self, m); }
     }
     /// The virtual method of `sup` or above that a method with this signature in class c overrides: its class, and which one there

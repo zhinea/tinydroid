@@ -72,7 +72,10 @@ pub struct Asm { pub b: Vec<u8>, pub at: u64, /* what this processor has: */ pub
     pub wrote: u16,
     /// What rax, rcx and rdx hold: the 8 bytes at this distance from rbp, too. True as long as the code ends at `known`: whoever writes
     /// an instruction that does not say what it changes (`since`) ends it.
-    slots: [Option<i32>; 3], known: usize, /* only for code that reaches `Cpu` in no other way */ pub temps: bool }
+    slots: [Option<i32>; 3], known: usize, /* only for code that reaches `Cpu` in no other way */ pub temps: bool,
+    /// This code goes into a file, and the next time it may lie somewhere else: no number may be made from where it is.
+    pub moves: bool,
+}
 /// `Rm::P(LIT + k)`: constant number k of this code
 const LIT: u64 = 1 << 62;
 /// The newest vector instruction: where it starts, its operands, its end, and the register that it makes (none: 0xff)
@@ -86,7 +89,7 @@ pub const PF3: u8 = 0xf3;
 pub const PF2: u8 = 0xf2;
 
 impl Asm {
-    pub fn new(at: u64, avx: bool, bmi: bool) -> Asm { Asm { b: Vec::with_capacity(4096), at, avx, bmi, last: NOTHING, lits: vec![], reads: vec![], wrote: !0, slots: [None; 3], known: 0, temps: false } }
+    pub fn new(at: u64, avx: bool, bmi: bool) -> Asm { Asm { b: Vec::with_capacity(4096), at, avx, bmi, last: NOTHING, lits: vec![], reads: vec![], wrote: !0, slots: [None; 3], known: 0, temps: false, moves: false } }
     pub fn lit(&mut self, v: [u64; 2]) -> Rm { let k = self.lits.iter().position(|x| *x == v).unwrap_or_else(|| { self.lits.push(v); self.lits.len() - 1 }); P(LIT + k as u64) }
     fn now(&self) -> [Option<i32>; 3] { if self.temps && self.known == self.len() { self.slots } else { [None; 3] } }
     /// From somewhere else one may come here, too.
@@ -163,7 +166,7 @@ impl Asm {
     fn movi_(&mut self, d: u8, v: u64) {
         if v >> 32 == 0 { if d > 7 { self.u8(0x41); } self.u8(0xb8 | d & 7); self.u32(v as u32); }
         else if v as i32 as i64 as u64 == v { self.enc(0, 0, 0xc7, true, 0, R(d), 4, false); self.u32(v as u32); }
-        else if { let o = v.wrapping_sub(self.here() + 7) as i64; o as i32 as i64 == o } { self.enc(0, 0, 0x8d, true, d, P(v), 0, false); }
+        else if !self.moves && { let o = v.wrapping_sub(self.here() + 7) as i64; o as i32 as i64 == o } { self.enc(0, 0, 0x8d, true, d, P(v), 0, false); }
         else { self.u8(0x48 | d >> 3); self.u8(0xb8 | d & 7); self.u64(v); }
     }
     pub fn lea(&mut self, w: bool, d: u8, m: Mem) { let was = self.now(); self.enc(0, 0, 0x8d, w, d, M(m), 0, false); self.since(was, d); }
@@ -223,6 +226,17 @@ impl Asm {
     // ---- control ----
     pub fn ret(&mut self) { self.u8(0xc3); }
     pub fn int3(&mut self) { self.u8(0xcc); }
+    // what is something of its own on ARM64 (dj/arm.rs): there a call leaves the way back in a register, and instructions have to lie at a multiple of four
+    pub fn begin(&mut self) {}
+    pub fn back(&mut self) { self.ret(); }
+    pub fn restart(&mut self, a: Mem) { self.jmp_r(a); }
+    pub fn align(&mut self) {}
+    /// Four bytes at p say how far it is from their end to `at`, both as places in `b`.
+    pub fn lead(&mut self, p: usize, at: usize) { let d = (at as i64 - p as i64 - 4) as i32; self.b[p..p + 4].copy_from_slice(&d.to_le_bytes()); }
+    /// With a constant that comes later: what this returns is for `lead`.
+    pub fn sse_lit(&mut self, pre: u8, op: u8, reg: u8, _wide: bool) -> usize { let a = self.here(); self.sse(pre, 1, op, false, reg, P(a), 0); self.len() - 4 }
+    /// To a whole number: 9 down, 10 up, 8 to the nearest even one
+    pub fn round(&mut self, d: u8, s: u8, how: u8) { self.sse(P66, 3, 0x0b, false, d, s, 1); self.u8(how); }
     fn rel(&mut self, a: u64) { let d = a.wrapping_sub(self.here() + 4) as i64; debug_assert!(d as i32 as i64 == d); self.u32(d as u32); }
     pub fn jmp(&mut self, a: u64) { let d = a.wrapping_sub(self.here() + 2) as i64; if d as i8 as i64 == d { self.u8(0xeb); self.u8(d as u8); } else { self.u8(0xe9); self.rel(a); } }
     /// Always five bytes
@@ -271,4 +285,9 @@ impl Asm {
         self.wrote |= 1 << d;
         true
     }
+}
+/// If `w` is the place behind a call where rbx is put back by d bytes: where that begins
+pub fn put_back(w: u64, d: u32) -> Option<u64> {
+    let (a, b) = unsafe { (((w - 7) as *const [u8; 7]).read(), ((w - 4) as *const [u8; 4]).read()) };
+    if a[..3] == [0x48, 0x81, 0xeb] && a[3..] == d.to_le_bytes() { Some(w - 7) } else if d < 128 && b == [0x48, 0x83, 0xeb, d as u8] { Some(w - 4) } else { None }
 }

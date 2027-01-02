@@ -12,7 +12,7 @@ This document explains the ideas and says in which files they are. [Building](bu
 |---|---|
 | `core/src/interp.rs`, `vm.rs`, `class.rs`, `dex.rs` | virtual machine for DEX code, threads and their scheduler |
 | `core/src/heap.rs`, `steps.rs`, `seeds.rs`, `visits.rs`, `moves.rs` | Java heap and garbage collector |
-| `core/src/dj/` | translator from DEX to x86-64 |
+| `core/src/dj/` | translator from DEX to x86-64 and ARM64 |
 | `core/src/a64/` | ARM64: interpreter, translator (`jit/`), system calls (`proc.rs`), functions of libc in Rust (`hle.rs`), `malloc` (`blocks.rs`), JNI |
 | `core/src/hands.rs` | more processor cores for native code |
 | `core/src/fw/` | native side of the framework: `view.rs` screen, `pulse.rs` time of the frames, `input.rs`, `text.rs`, `res.rs`, `audio.rs`, `os.rs` |
@@ -27,7 +27,7 @@ This document explains the ideas and says in which files they are. [Building](bu
 | `java/tinydroid/` | system services: `Boot` start, `Pm` packages, `Atm` activities, `Am` processes, `Wm` windows, `Media`, `Installer`, `Settings` and others |
 | `apps/home/` | home screen, file manager, settings page |
 | `lang/` | what Tinydroid says, in other languages than English |
-| `host/src/` | the program for Linux (`unix/`) and Windows (`win/`); `main.rs` has the options and the script commands |
+| `host/src/` | the program for Linux (`unix/`), macOS (`mac/`, and what it shares with Linux in `unix/`) and Windows (`win/`); `main.rs` has the options and the script commands |
 | `web/` | the browser version |
 | `tests/`, `tools/` | tests, and what builds the system image and the packages |
 
@@ -64,7 +64,7 @@ Which registers of a frame hold references is worked out when the garbage collec
 
 ### The translator
 
-All Java code starts in the interpreter (`interp.rs`). On x86-64, methods that do a lot of work are translated to machine code (`core/src/dj/`: `mod.rs` runs, counts, enters and leaves, `gen.rs` generates code). One rule holds everywhere: the result is the same as that of the interpreter, bit for bit, and what cannot be translated is left to it.
+All Java code starts in the interpreter (`interp.rs`). Methods that do a lot of work are translated to machine code (`core/src/dj/`: `mod.rs` runs, counts, enters and leaves, `gen.rs` generates code). There is one translator for both processors: it asks for instructions of x86-64, and on ARM64 `arm.rs` makes one to three of its own out of each. One rule holds everywhere: the result is the same as that of the interpreter, bit for bit, and what cannot be translated is left to it.
 
 - Finding hot methods costs nothing for each call. The interpreter works in portions of 2000 units, and whoever is working when a portion ends is noted. The translator starts only when the interpreter was busy for a tenth of a second within one second, so small apps never carry its memory. The threshold doubles with every 384 KB of code, up to a limit of 4 MB (`dj::room`; games get more).
 - The frame remains that of the interpreter, the values do not. As long as nobody else can look, values stay in 8 integer and 14 floating-point registers, across blocks and loops. An exit is one call followed by four bytes: which instruction, why, and where the list of values is that are not in the frame yet. `land` writes them there. So exceptions, the garbage collector, stack traces and thread switches need to know nothing about translated code.
@@ -102,7 +102,7 @@ To find mistakes, a development build knows these variables:
 
 ### Interpreter and translator
 
-All code starts in the interpreter (`cpu.rs`, `simd.rs`, `fast.rs`). In a browser and on processors other than x86-64 it stays there. On x86-64, what runs often is translated (`core/src/a64/jit/`):
+All code starts in the interpreter (`cpu.rs`, `simd.rs`, `fast.rs`). In a browser it stays there. What runs often is translated (`core/src/a64/jit/`), into code for x86-64 or, much simpler, for ARM64 itself: there an instruction stays as it is but for the numbers of its registers (`gen_arm.rs`), and most of what follows is about x86-64:
 
 - A unit is a group of blocks that have been passed through before, at most 384 instructions, so that a loop does not leave the processor registers. Condition flags are computed only if somebody reads them. Targets that are known only at run time are looked up in a table without leaving translated code. An instruction that has no translation calls its function in the interpreter.
 - "Often" begins at 60 times and doubles with every 256 KB of code, up to 480. The space is a ring of 3 MB (64 MB for games); when it is full, the oldest 384 KB go, and what is still in use soon comes back.
@@ -276,7 +276,7 @@ An activity that another activity has started waits until other threads that hav
 The renderer is in `core/src/gl/`. It needs no graphics card and no other libraries. Native code and Java use the same functions (`fw/gl.rs`).
 
 - Commands are recorded. Vertices are computed at once, because the app may overwrite its data, and triangles are sorted into tiles of 64 by 64. `eglSwapBuffers` hands the recording to the compositor, which draws it tile by tile into its strips. Colour, depth and stencil exist for one tile only, so a screen needs no buffer of its own. The pixels of a whole screen are made only if somebody reads them.
-- Textures stay as they were sent: RGB565 stays 565, ETC1, ETC2 and EAC stay compressed. Pages of a large atlas that nobody has written take no memory.
+- Textures stay as they were sent: RGB565 stays 565, ETC1, ETC2, EAC and ASTC stay compressed. Pages of a large atlas that nobody has written take no memory.
 - There is never more than one sample for a pixel in memory. `GL_EXT_multisampled_render_to_texture` lets apps draw into a texture at once.
 - Shaders in GLSL ES 1.00 and 3.00 become a graph of scalar values (`lex.rs`, `parse.rs`, `lower.rs`, `ir.rs`, `code.rs`). Functions are inlined, short loops unrolled, branches become choices. What is the same for the whole picture is computed once, the rest for eight pixels at a time. With AVX2, straight pieces become machine code (`jit.rs`), and reading textures, testing depth and blending have loops of their own (`fast.rs`). Without AVX2 the result is the same, to the last bit.
 - Helper threads exist only while OpenGL is in use, three at most.
@@ -301,7 +301,7 @@ A frame is a promise. The decoder first reads only the headers, to know which fr
 
 Video players often put the planes of a picture into textures and compute the colours in a shader, which costs more than one core without a graphics card. A texture that is filled from the planes of a decoded picture points to that picture instead of copying it. If the finished frame turns out to be one upright rectangle that covers everything, it is replaced by that picture (`only`, `planes` in `gl/show.rs`). What the shader means is found out by trying it on sixteen colours.
 
-Sound files are decoded in `core/src/sound` (MP3, Vorbis, Opus, FLAC, WAV; AAC by Symphonia), a piece at a time. `fw/audio.rs` mixes what all tracks have. OpenSL ES and AAudio are on top of the same mixer (`a64/sound.rs`).
+Sound files are decoded in `core/src/sound` (MP3, Vorbis, Opus, FLAC, WAV; AAC by Symphonia), a piece at a time. xHE-AAC goes to the decoder of Windows (`host/src/win/usac.rs`). Android has had it since version 9, so apps send it without asking; where there is no decoder they get silence of the same length, because a player whose sound fails stops its pictures too. `fw/audio.rs` mixes what all tracks have. OpenSL ES and AAudio are on top of the same mixer (`a64/sound.rs`).
 
 ## Game mode
 
@@ -316,6 +316,8 @@ There is no database of packages: `Pm.java` reads manifests straight from the AP
 `Installer.java` serves `PackageInstaller` sessions. What an app hands in is checked (complete, signature, processor, version), then `Install.java` asks the user. An app hears the truth about who has installed it.
 
 `Queries.java` has the rules of Android 11 about which other apps an app sees. `Pm.sees` is the one place that decides. The manifest of the app is read when it asks about others for the first time, or when one comes or goes, and those of the others only if it asks for what they open or for their providers; nothing of that is written down.
+
+A search for activities (`Pm.activities`) looks into the manifests of the others that the app sees, and one that is to open something looks into all, because Android 11 does not ask there who sees whom. Manifests of apps that are not seen are kept apart from the others for that, so that nobody who asks for a name gets an answer from them. Some things stay with the system although another app takes them, too: a page goes to the browser of the computer, and what is shared or opened as a file goes to the sheet of `Share.java`, which copies the files before their app goes.
 
 When several activities take an intent equally well, `Pm.resolveIntent` answers with `ResolverActivity`, and `Atm` shows the sheet of `Share.java`.
 
@@ -338,7 +340,7 @@ When several activities take an intent equally well, `Pm.resolveIntent` answers 
 
 - `People`, `Dates`, `Calls` and `Texts` (on top of `Table.java`) are empty until an app writes something, and have no files before that. When a repeating event takes place is worked out for each question (`Repeat.java`, RFC 5545). No message or call goes out or comes in; `SmsManager` answers `RESULT_ERROR_NO_SERVICE`.
 - The media store (`Media.java`, `Index.java`) learns about files from whoever changes them (`core/src/watch.rs`). The size of pictures and the length of videos are read only when somebody asks for those columns.
-- File picker, share sheet and file manager are activities that run in the process of the app that asks for them. A file that another app shall get is copied to a place that the provider of documents can read, before the process changes.
+- File picker, share sheet and file manager are activities that run in the process of the app that asks for them. A file that another app shall get is copied to a place that the provider of documents can read, before the process changes. The same page does that without a question when an app opens a certain other one with files of its own (`Share.give`).
 - A statement of SQLite runs on a stack of its own on the same thread (`core/src/fiber.rs`). After 3 ms it steps aside.
 
 ### The way back from the browser
@@ -379,8 +381,8 @@ It is the shell of a phone that somebody has bought: no root, and `run-as` only 
 
 Tinydroid is for one person at a window and for developing apps. Some limits belong to that. They are part of the code, and no option, file, variable or build profile changes them:
 
-- One device per computer (`host/src/one.rs`). A second start brings the first one to the front or ends with a message, whichever user, folder or copy of the program it comes from.
-- A real computer (`host/src/real.rs`). From a virtual machine or a container no program can see what else runs on the computer, so no device starts there. Tinydroid does not look for names, because a virtual machine can have any. It asks for what only a computer has: a thermometer in the processor, and parts that somebody sells.
+- One device per computer. A second start brings the first one to the front or ends with a message, whichever user, folder or copy of the program it comes from.
+- A real computer. Tinydroid does not start in a virtual machine, an emulator or a container.
 - What a program does to an app (taps, keys, text, a random monkey, reading its views) works only while the app in front is debuggable or belongs to Tinydroid (`core/src/robot.rs`). This holds for adb and for scripts in the same way.
 - Keys that stand for fingers (`core/src/keymap.rs`) do so for the keyboard of whoever sits at the window. One press is one finger, and nothing there repeats or waits. What a program sends does not come through there.
 - No root, and no data of other apps through adb, unless they are debuggable.
@@ -401,6 +403,7 @@ The system image is one pack of blocks of 32 KiB that are compressed separately 
 ## When something breaks
 
 - The window on Linux (`host/src/unix/window.rs`) speaks the protocol of X11 over its socket (`x11.rs`), because a library for windows would take more memory than the home screen. The page in the browser and the window have the same interface to the device (`Front` in `serve.rs`). When another app comes, the process replaces itself; the socket and the number of the window go along, so the window stays. The picture lies in memory that the X server reads, too, and its pages go back a second after the last one. Another size than that of the device is made by the server (RENDER).
+- The window on macOS (`host/src/mac/screen.rs`) is TinyDroidWindow (`tools/TinyDroidWindow.swift`), a process of its own that AppKit draws. The device makes the window, joins it by a socketpair and hands it the descriptors of the 16 MiB picture (`mac/frame.rs`), which both open; input, audio, titles, the menu and frame notices go over the socket. When another app comes, the next process takes the same descriptors from `--fds` and the window stays.
 - On Windows the app comes back by itself (`remember`, `rise` in `host/src/win/window.rs`). The broken process writes its record, starts the next one and ends. All of that happens without the heap and without locks, because those may be what is broken. An app that did not even run for half a minute goes back to the home screen.
 - If the main loop does not go round for 2 seconds, the place is written to the log; after 10 seconds the user is asked (`watch` in `host/src/win/mod.rs`).
 - If the main thread of an app does not take a touch for 10 seconds, Tinydroid offers to open the app again, as Android does (`Machine::listens`).
@@ -416,3 +419,16 @@ The log explains slow frames without any tools, also in released versions, and o
 - Memory: what it consists of, what is packed, and how many pages a second had to be opened again (`made_of` in `core/src/machine.rs`).
 
 [Testing](testing.md) describes the tools for looking closer.
+
+## macOS
+
+The program for Macs has the same core and both translators. These things are different (`host/src/mac/`):
+
+- **Pages.** Apps and Intel Macs use 4 KiB pages. Apple silicon uses 16 KiB. `mem.rs` does the memory calls of an app: a page of the system that holds pages of several mappings is memory of its own with copies of what belongs there, and allows whatever one of them allows. So an app that writes to memory it has made read-only may get away with it. A library whose parts lie in its file in steps of 4 KiB takes more memory than on Linux, because parts of it are copied.
+- **Code.** Memory that is written is never executable at the same address: the same pages lie at two places (`code.rs`). Code in files is only executed if it is signed, so translated Java code that was kept (`dj/kept.rs`) is copied into memory, and counts as ours.
+- **Memory is not packed**, because `cold.rs` works with pages of 4 KiB. macOS compresses what nobody uses by itself, in its own time.
+- **The lowest 4 GB of addresses belong to nobody.** Programs that are linked for a fixed address there, such as some that Go makes, do not start.
+- **The claim of the device** is a lock on `/dev/null` (`one.rs`), because there is no `/dev/full`.
+- **Files.** The usual file system of macOS takes `a` and `A` for the same name. An app that has both in one folder finds one of them.
+- **The window.** It is AppKit in a process of its own (`tools/TinyDroidWindow.swift`); `mac/screen.rs` is the device's side. The picture lies in 16 MiB that both open; a socketpair carries touches, keys, text, a gamepad, audio, titles, the menu and frame notices. The quick settings lie at the end of the same memory in pixels of the monitor, and the window puts them above the picture, so they are sharp and keep their size. While a text field has the focus, a key goes to the input method of macOS first: a word that it still works on stands in the app (`compose` in `Wm.java`), and its list of words opens where the app has its caret. Those for Korean and Vietnamese write a syllable anew with every key instead: what is different then goes with Backspace. Without a text field the window offers macOS nothing to write into, and a key is a key. `--serve` is only for the browser.
+- **Two drivers for the graphics card** (`mac/gl.rs`). The optional ANGLE libraries provide OpenGL ES through Metal. Without them, or if somebody chooses it, the OpenGL 4.1 of macOS draws (`mac/apple.rs`): `core/src/gl/host.rs` translates the shaders of an app for it, unpacks ETC2 textures and does what that version does not have. If neither works, the core draws everything. The browser receives no addresses from the app.

@@ -20,6 +20,7 @@ final class Robust {
     }
     static native long form(android.graphics.Bitmap b);
     static native int sound();
+    static native int probe();
     static native int lock(Bitmap b, long[] at);
     static native void content(long at, int n);
     static native int release(Bitmap b);
@@ -32,6 +33,7 @@ final class Robust {
     static native int spare();
     static native int cage();
     static native int visit();
+    static native int leave();
     static native int table(int how);
     static native void cycle(Throwable t);
     static native void crash();
@@ -40,6 +42,8 @@ final class Robust {
     static volatile Object held;
     static Thread guest;
     static void record() { guest = Thread.currentThread(); }
+    /** Of the thread that was here last: 1 if it lives, 2 if it is this one */
+    static int over() { return (guest.isAlive() ? 1 : 0) | (guest == Thread.currentThread() ? 2 : 0); }
 
     /** Many apps keep nothing but the descriptor: the finalizer of who opened the file closes it. */
     static FileDescriptor borrow(File f) throws IOException { return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY).getFileDescriptor(); }
@@ -164,8 +168,8 @@ final class Robust {
             // buffers that are too small for what goes into them, or comes out of them
             glGenBuffers(1, i, 0); glBindBuffer(GL_PIXEL_PACK_BUFFER, i[0]); glBufferData(GL_PIXEL_PACK_BUFFER, 1000, null, GL_STREAM_READ); glReadPixels(0, 0, 64, 48, GL_RGBA, GL_UNSIGNED_BYTE, 0); eq(glGetError(), GL_INVALID_OPERATION); glReadPixels(0, 0, 10, 25, GL_RGBA, GL_UNSIGNED_BYTE, 0); eq(glGetError(), 0); glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
             glBindBuffer(GL_PIXEL_UNPACK_BUFFER, i[0]); glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, 0, 16, 16, 1, GL_RGBA, GL_UNSIGNED_BYTE, 4); eq(glGetError(), GL_INVALID_OPERATION); glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, 64, 64, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0); eq(glGetError(), GL_INVALID_OPERATION); glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0); glBindTexture(GL_TEXTURE_2D, t[0]);
-            // more than there can be
-            glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, 2048, 2048, 2048, 0, GL_RGBA, GL_UNSIGNED_BYTE, null); eq(glGetError(), GL_OUT_OF_MEMORY); glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 0, 0, 1 << 20, 1 << 20, 0); eq(glGetError(), GL_INVALID_VALUE);
+            // more than there can be (ANGLE on Metal calls the texture an invalid operation)
+            glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, 2048, 2048, 2048, 0, GL_RGBA, GL_UNSIGNED_BYTE, null); int big = glGetError(); if (big != GL_INVALID_OPERATION) eq(big, GL_OUT_OF_MEMORY); glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 0, 0, 1 << 20, 1 << 20, 0); eq(glGetError(), GL_INVALID_VALUE);
             int h = glCreateProgram(); glAttachShader(h, Gl.shader(GL_VERTEX_SHADER, "#version 300 es\nin mat4 a, b, c, d, e; void main() { gl_Position = a[0] + b[0] + c[0] + d[0] + e[0]; }")); glAttachShader(h, Gl.shader(GL_FRAGMENT_SHADER, "#version 300 es\nprecision mediump float; out vec4 o; void main() { o = vec4(1.); }")); glLinkProgram(h); glGetProgramiv(h, GL_LINK_STATUS, i, 0); eq(i[0], 0);
             // coordinates that are no numbers
             Gl.program("#version 300 es\nin vec2 a; out vec2 v; void main() { v = a * .5 + .5; gl_Position = vec4(a, 0., 1.); }", "#version 300 es\nprecision highp float; in vec2 v; uniform sampler2D s; uniform float z; out vec4 o; void main() { o = texture(s, v / z) + texture(s, vec2(v.x, log(z - 1.))) + texture(s, v * 1e30); }");
@@ -195,6 +199,7 @@ final class Robust {
         });
         s.test("references given back twice", () -> eq(twice("one", new Object()), 0));
         s.test("absurd sizes in native code", () -> eq(large(), 0));
+        s.test("calls that are to write where nobody may", () -> eq(probe(), 0));
         s.test("descriptors used wrongly", () -> eq(pipe(), 0));
         s.test("a descriptor outlives its owner for a while", () -> {
             File f = new File(s.getFilesDir(), "left"); Suite.write(f, "left"); byte[] b = new byte[4]; long t = android.os.SystemClock.elapsedRealtime(); FileDescriptor d = borrow(f), e = borrow(f);
@@ -208,6 +213,7 @@ final class Robust {
         s.test("16 MiB of nothing", () -> eq(spare(), 0));
         s.test("a heap in a place of four gigabytes", () -> eq(cage(), 0));
         s.test("native threads that just end", () -> { eq(visit(), 0); Thread t = guest; LockSupport.unpark(t); t.join(2000); eq(t.isAlive(), false); LockSupport.unpark(t); });
+        s.test("native threads that leave Java and come again", () -> { eq(leave(), 0); guest.join(2000); eq(guest.isAlive(), false); });
         s.test("whoever starts something goes on for a moment first", () -> {
             java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newSingleThreadExecutor();
             android.os.HandlerThread h = new android.os.HandlerThread("early"); h.start(); android.os.Handler post = new android.os.Handler(h.getLooper());

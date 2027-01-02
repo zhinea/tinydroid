@@ -3,36 +3,36 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-/// For each script what may be there, the best first: Windows, then Linux. `name.ttc:2` is the third font of a collection.
+/// For each script what may be there, the best first: Windows, then Linux, then macOS (of its fonts only those with the tables of OpenType, because we do not read those of Apple). `name.ttc:2` is the third font of a collection.
 const FONTS: &[(&str, &[&str])] = &[
-    ("han", &["msyh.ttc", "msyh.ttf", "simsun.ttc", "msjh.ttc", "NotoSansCJK-Regular.ttc:2", "NotoSansCJKsc-Regular.otf", "NotoSansSC-Regular.otf", "NotoSansSC-Regular.ttf", "SourceHanSansSC-Regular.otf", "wqy-microhei.ttc", "wqy-zenhei.ttc", "DroidSansFallbackFull.ttf", "DroidSansFallback.ttf", "YuGothR.ttc", "msgothic.ttc", "ipag.ttf", "fonts-japanese-gothic.ttf"]),
-    ("hant", &["msjh.ttc", "msjh.ttf", "mingliu.ttc", "NotoSansCJK-Regular.ttc:3", "NotoSansCJKtc-Regular.otf", "NotoSansTC-Regular.otf", "NotoSansTC-Regular.ttf", "SourceHanSansTC-Regular.otf"]),
+    ("han", &["msyh.ttc", "msyh.ttf", "simsun.ttc", "msjh.ttc", "NotoSansCJK-Regular.ttc:2", "NotoSansCJKsc-Regular.otf", "NotoSansSC-Regular.otf", "NotoSansSC-Regular.ttf", "SourceHanSansSC-Regular.otf", "wqy-microhei.ttc", "wqy-zenhei.ttc", "DroidSansFallbackFull.ttf", "DroidSansFallback.ttf", "YuGothR.ttc", "msgothic.ttc", "ipag.ttf", "fonts-japanese-gothic.ttf", "Hiragino Sans GB.ttc", "STHeiti Light.ttc:1", "Arial Unicode.ttf"]),
+    ("hant", &["msjh.ttc", "msjh.ttf", "mingliu.ttc", "NotoSansCJK-Regular.ttc:3", "NotoSansCJKtc-Regular.otf", "NotoSansTC-Regular.otf", "NotoSansTC-Regular.ttf", "SourceHanSansTC-Regular.otf", "STHeiti Light.ttc", "Arial Unicode.ttf"]),
     ("rare", &["simsunb.ttf", "mingliub.ttc", "SimsunExtG.ttf", "BabelStoneHan.ttf", "HanaMinB.ttf"]),
-    ("kana", &["YuGothR.ttc", "YuGothM.ttc", "meiryo.ttc", "msgothic.ttc", "NotoSansCJK-Regular.ttc", "NotoSansCJKjp-Regular.otf", "NotoSansJP-Regular.otf", "NotoSansJP-Regular.ttf", "ipag.ttf", "ipagp.ttf", "fonts-japanese-gothic.ttf", "TakaoPGothic.ttf", "wqy-microhei.ttc", "wqy-zenhei.ttc", "DroidSansFallbackFull.ttf", "msyh.ttc"]),
-    ("hangul", &["malgun.ttf", "gulim.ttc", "NotoSansCJK-Regular.ttc:1", "NotoSansCJKkr-Regular.otf", "NotoSansKR-Regular.otf", "NotoSansKR-Regular.ttf", "NanumGothic.ttf", "UnDotum.ttf", "wqy-microhei.ttc", "DroidSansFallbackFull.ttf"]),
+    ("kana", &["YuGothR.ttc", "YuGothM.ttc", "meiryo.ttc", "msgothic.ttc", "NotoSansCJK-Regular.ttc", "NotoSansCJKjp-Regular.otf", "NotoSansJP-Regular.otf", "NotoSansJP-Regular.ttf", "ipag.ttf", "ipagp.ttf", "fonts-japanese-gothic.ttf", "TakaoPGothic.ttf", "wqy-microhei.ttc", "wqy-zenhei.ttc", "DroidSansFallbackFull.ttf", "msyh.ttc", "ヒラキ\u{3099}ノ角コ\u{3099}シック W3.ttc", "Hiragino Sans GB.ttc"]),
+    ("hangul", &["malgun.ttf", "gulim.ttc", "NotoSansCJK-Regular.ttc:1", "NotoSansCJKkr-Regular.otf", "NotoSansKR-Regular.otf", "NotoSansKR-Regular.ttf", "NanumGothic.ttf", "UnDotum.ttf", "wqy-microhei.ttc", "DroidSansFallbackFull.ttf", "AppleSDGothicNeo.ttc", "Arial Unicode.ttf"]),
     ("emoji", &["seguiemj.ttf", "NotoColorEmoji.ttf", "NotoColorEmoji-Regular.ttf"]),
     ("arabic", &["segoeui.ttf", "arial.ttf", "tahoma.ttf", "NotoNaskhArabicUI-Regular.ttf", "NotoNaskhArabic-Regular.ttf", "NotoSansArabicUI-Regular.ttf", "NotoSansArabic-Regular.ttf", "DejaVuSans.ttf", "FreeSerif.ttf"]),
     ("hebrew", &["segoeui.ttf", "arial.ttf", "tahoma.ttf", "NotoSansHebrew-Regular.ttf", "DejaVuSans.ttf", "FreeSans.ttf", "FreeSerif.ttf"]),
     ("thai", &["LeelawUI.ttf", "leelawad.ttf", "tahoma.ttf", "NotoSansThaiUI-Regular.ttf", "NotoSansThai-Regular.ttf", "NotoSansThaiLooped-Regular.ttf", "Loma.otf", "Loma.ttf", "Garuda.otf", "FreeSerif.ttf"]),
-    ("lao", &["LeelawUI.ttf", "NotoSansLaoUI-Regular.ttf", "NotoSansLao-Regular.ttf", "DejaVuSans.ttf"]),
-    ("khmer", &["LeelawUI.ttf", "KhmerUI.ttf", "NotoSansKhmerUI-Regular.ttf", "NotoSansKhmer-Regular.ttf", "KhmerOS.ttf"]),
-    ("myanmar", &["mmrtext.ttf", "NotoSansMyanmarUI-Regular.ttf", "NotoSansMyanmar-Regular.ttf", "Padauk-Regular.ttf"]),
-    ("ethiopic", &["ebrima.ttf", "nyala.ttf", "NotoSansEthiopic-Regular.ttf", "FreeSerif.ttf"]),
-    ("devanagari", &["Nirmala.ttc", "Nirmala.ttf", "mangal.ttf", "NotoSansDevanagariUI-Regular.ttf", "NotoSansDevanagari-Regular.ttf", "Lohit-Devanagari.ttf", "FreeSans.ttf", "FreeSerif.ttf"]),
-    ("bengali", &["Nirmala.ttc", "Nirmala.ttf", "vrinda.ttf", "NotoSansBengaliUI-Regular.ttf", "NotoSansBengali-Regular.ttf", "Lohit-Bengali.ttf", "FreeSans.ttf", "FreeSerif.ttf"]),
-    ("gurmukhi", &["Nirmala.ttc", "Nirmala.ttf", "raavi.ttf", "NotoSansGurmukhiUI-Regular.ttf", "NotoSansGurmukhi-Regular.ttf", "Lohit-Gurmukhi.ttf", "FreeSans.ttf"]),
-    ("gujarati", &["Nirmala.ttc", "Nirmala.ttf", "shruti.ttf", "NotoSansGujaratiUI-Regular.ttf", "NotoSansGujarati-Regular.ttf", "Lohit-Gujarati.ttf", "FreeSans.ttf"]),
-    ("oriya", &["Nirmala.ttc", "Nirmala.ttf", "kalinga.ttf", "NotoSansOriyaUI-Regular.ttf", "NotoSansOriya-Regular.ttf", "Lohit-Odia.ttf", "FreeSans.ttf"]),
-    ("tamil", &["Nirmala.ttc", "Nirmala.ttf", "latha.ttf", "NotoSansTamilUI-Regular.ttf", "NotoSansTamil-Regular.ttf", "Lohit-Tamil.ttf", "FreeSerif.ttf"]),
-    ("telugu", &["Nirmala.ttc", "Nirmala.ttf", "gautami.ttf", "NotoSansTeluguUI-Regular.ttf", "NotoSansTelugu-Regular.ttf", "Lohit-Telugu.ttf"]),
-    ("kannada", &["Nirmala.ttc", "Nirmala.ttf", "tunga.ttf", "NotoSansKannadaUI-Regular.ttf", "NotoSansKannada-Regular.ttf", "Lohit-Kannada.ttf"]),
-    ("malayalam", &["Nirmala.ttc", "Nirmala.ttf", "kartika.ttf", "NotoSansMalayalamUI-Regular.ttf", "NotoSansMalayalam-Regular.ttf", "Lohit-Malayalam.ttf", "FreeSerif.ttf"]),
-    ("sinhala", &["Nirmala.ttc", "Nirmala.ttf", "iskpota.ttf", "NotoSansSinhalaUI-Regular.ttf", "NotoSansSinhala-Regular.ttf", "FreeSerif.ttf"]),
+    ("lao", &["LeelawUI.ttf", "NotoSansLaoUI-Regular.ttf", "NotoSansLao-Regular.ttf", "DejaVuSans.ttf", "Lao Sangam MN.ttf"]),
+    ("khmer", &["LeelawUI.ttf", "KhmerUI.ttf", "NotoSansKhmerUI-Regular.ttf", "NotoSansKhmer-Regular.ttf", "KhmerOS.ttf", "Khmer Sangam MN.ttf"]),
+    ("myanmar", &["mmrtext.ttf", "NotoSansMyanmarUI-Regular.ttf", "NotoSansMyanmar-Regular.ttf", "Padauk-Regular.ttf", "NotoSansMyanmar.ttc:6"]),
+    ("ethiopic", &["ebrima.ttf", "nyala.ttf", "NotoSansEthiopic-Regular.ttf", "FreeSerif.ttf", "KefaIII.ttf", "Kefa.ttc"]),
+    ("devanagari", &["Nirmala.ttc", "Nirmala.ttf", "mangal.ttf", "NotoSansDevanagariUI-Regular.ttf", "NotoSansDevanagari-Regular.ttf", "Lohit-Devanagari.ttf", "FreeSans.ttf", "FreeSerif.ttf", "Kohinoor.ttc"]),
+    ("bengali", &["Nirmala.ttc", "Nirmala.ttf", "vrinda.ttf", "NotoSansBengaliUI-Regular.ttf", "NotoSansBengali-Regular.ttf", "Lohit-Bengali.ttf", "FreeSans.ttf", "FreeSerif.ttf", "KohinoorBangla.ttc"]),
+    ("gurmukhi", &["Nirmala.ttc", "Nirmala.ttf", "raavi.ttf", "NotoSansGurmukhiUI-Regular.ttf", "NotoSansGurmukhi-Regular.ttf", "Lohit-Gurmukhi.ttf", "FreeSans.ttf", "MuktaMahee.ttc"]),
+    ("gujarati", &["Nirmala.ttc", "Nirmala.ttf", "shruti.ttf", "NotoSansGujaratiUI-Regular.ttf", "NotoSansGujarati-Regular.ttf", "Lohit-Gujarati.ttf", "FreeSans.ttf", "KohinoorGujarati.ttc:3"]),
+    ("oriya", &["Nirmala.ttc", "Nirmala.ttf", "kalinga.ttf", "NotoSansOriyaUI-Regular.ttf", "NotoSansOriya-Regular.ttf", "Lohit-Odia.ttf", "FreeSans.ttf", "NotoSansOriya.ttc"]),
+    ("tamil", &["Nirmala.ttc", "Nirmala.ttf", "latha.ttf", "NotoSansTamilUI-Regular.ttf", "NotoSansTamil-Regular.ttf", "Lohit-Tamil.ttf", "FreeSerif.ttf", "Tamil Sangam MN.ttc"]),
+    ("telugu", &["Nirmala.ttc", "Nirmala.ttf", "gautami.ttf", "NotoSansTeluguUI-Regular.ttf", "NotoSansTelugu-Regular.ttf", "Lohit-Telugu.ttf", "KohinoorTelugu.ttc"]),
+    ("kannada", &["Nirmala.ttc", "Nirmala.ttf", "tunga.ttf", "NotoSansKannadaUI-Regular.ttf", "NotoSansKannada-Regular.ttf", "Lohit-Kannada.ttf", "NotoSansKannada.ttc:3"]),
+    ("malayalam", &["Nirmala.ttc", "Nirmala.ttf", "kartika.ttf", "NotoSansMalayalamUI-Regular.ttf", "NotoSansMalayalam-Regular.ttf", "Lohit-Malayalam.ttf", "FreeSerif.ttf", "Arial Unicode.ttf"]),
+    ("sinhala", &["Nirmala.ttc", "Nirmala.ttf", "iskpota.ttf", "NotoSansSinhalaUI-Regular.ttf", "NotoSansSinhala-Regular.ttf", "FreeSerif.ttf", "Sinhala Sangam MN.ttc"]),
     // the rest by the names that Unicode has for scripts; a font of the Noto family is looked for, too
-    ("Armn", &["segoeui.ttf", "sylfaen.ttf"]), ("Geor", &["segoeui.ttf", "sylfaen.ttf"]), ("Lisu", &["segoeui.ttf"]), ("Tibt", &["himalaya.ttf", "NotoSerifTibetan-Regular.ttf"]), ("Mong", &["monbaiti.ttf"]), ("Java", &["javatext.ttf"]), ("Yiii", &["msyi.ttf"]),
+    ("Armn", &["segoeui.ttf", "sylfaen.ttf", "NotoSansArmenian.ttc:6"]), ("Geor", &["segoeui.ttf", "sylfaen.ttf", "Arial Unicode.ttf"]), ("Lisu", &["segoeui.ttf"]), ("Tibt", &["himalaya.ttf", "NotoSerifTibetan-Regular.ttf", "Arial Unicode.ttf"]), ("Mong", &["monbaiti.ttf"]), ("Java", &["javatext.ttf"]), ("Yiii", &["msyi.ttf"]),
     ("Talu", &["ntailu.ttf"]), ("Tale", &["taile.ttf"]), ("Phag", &["phagspa.ttf"]), ("Syrc", &["seguihis.ttf", "estre.ttf", "NotoSansSyriacEastern-Regular.ttf"]), ("Thaa", &["mvboli.ttf"]), ("Cher", &["gadugi.ttf", "plantc.ttf"]), ("Cans", &["gadugi.ttf", "euphemia.ttf"]), ("Osge", &["gadugi.ttf"]),
     ("Nkoo", &["ebrima.ttf"]), ("Vaii", &["ebrima.ttf"]), ("Tfng", &["ebrima.ttf"]), ("Osma", &["ebrima.ttf"]), ("Adlm", &["ebrima.ttf"]), ("Bugi", &["LeelawUI.ttf"]), ("Olck", &["Nirmala.ttc", "Nirmala.ttf"]), ("Sora", &["Nirmala.ttc", "Nirmala.ttf"]), ("Mtei", &["Nirmala.ttc", "Nirmala.ttf"]),
-    ("any ", &["segoeui.ttf", "seguisym.ttf", "seguihis.ttf", "sylfaen.ttf", "DejaVuSans.ttf", "FreeSerif.ttf", "FreeSans.ttf", "unifont.otf", "unifont.ttf"]),
+    ("any ", &["segoeui.ttf", "seguisym.ttf", "seguihis.ttf", "sylfaen.ttf", "DejaVuSans.ttf", "FreeSerif.ttf", "FreeSans.ttf", "unifont.otf", "unifont.ttf", "Arial Unicode.ttf"]),
 ];
 
 /// What the fonts of the Noto family are called after, by the names that Unicode has for scripts (the first four letters)
@@ -42,7 +42,9 @@ fn folders() -> Vec<PathBuf> {
     let e = |k: &str| std::env::var_os(k).map(PathBuf::from);
     #[cfg(windows)]
     let v = vec![e("WINDIR").or_else(|| e("SystemRoot")).unwrap_or_else(|| "C:\\Windows".into()).join("Fonts"), e("LOCALAPPDATA").unwrap_or_default().join("Microsoft\\Windows\\Fonts")];
-    #[cfg(not(windows))]
+    #[cfg(target_vendor = "apple")]
+    let v = vec![e("HOME").unwrap_or_default().join("Library/Fonts"), "/Library/Fonts".into(), "/System/Library/Fonts".into()];
+    #[cfg(not(any(windows, target_vendor = "apple")))]
     let v = {
         let home = e("HOME").unwrap_or_default();
         vec![home.join(".local/share/fonts"), home.join(".fonts"), "/usr/local/share/fonts".into(), "/usr/share/fonts".into(), "/usr/share/texmf/fonts/opentype/public".into(), "/run/host/fonts".into()]
@@ -97,5 +99,20 @@ impl Fonts {
             if let Ok(d) = crate::os::map(p8) { self.open.insert(p.clone(), d); return Some((d, i)); }
         }
         None
+    }
+}
+
+#[cfg(all(test, target_vendor = "apple"))]
+mod tests {
+    use super::*;
+    /// Every Mac has these, and the font of a collection that is named is there, too.
+    #[test]
+    fn letters_of_a_mac() {
+        // (macOS keeps the marks of kana in this name as letters of their own)
+        assert!(named("kana").next().is_some_and(|f| f.0.to_string_lossy().contains(" W3")));
+        for s in ["han", "hant", "kana", "hangul", "arabic", "hebrew", "thai", "devanagari", "bengali", "tamil"] {
+            let (d, i) = Fonts::default().find(s).unwrap_or_else(|| panic!("no font for {s}"));
+            assert!(i == 0 || d[..4] == *b"ttcf" && (i as u32) < u32::from_be_bytes(d[8..12].try_into().unwrap()), "{s}");
+        }
     }
 }

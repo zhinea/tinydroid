@@ -17,6 +17,7 @@ pub mod page;
 pub mod real;
 pub mod sock;
 pub mod sound;
+pub mod usac;
 pub mod web;
 pub mod window;
 use api::*;

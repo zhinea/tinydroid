@@ -80,8 +80,8 @@ pub fn context(vm: &mut Vm) -> Option<&'static mut Context> {
 }
 /// A window has another size now: whoever draws there finds out with the next call.
 pub fn resized(vm: &mut Vm) { egl(vm).hot = None; }
-/// Who draws, if somebody has set that: the line gl=gpu, gl=cpu or gl=auto (see tinydroid.Prefs). And do the pictures of the graphics card go into the window by themselves? straight=0: no
-fn chosen(vm: &mut Vm) { let b = vm.ext.files.slurp("/data/system/prefs").unwrap_or_default(); for l in String::from_utf8_lossy(&b).lines() { if let Some(v) = l.strip_prefix("gl=") { host::setting(v.trim()); } if let Some(v) = l.strip_prefix("straight=") { host::alone(v.trim() != "0"); } } }
+/// Who draws, if somebody has set that: the line gl=gpu, gl=cpu or gl=auto (see tinydroid.Prefs); on a Mac also card=apple, which of two drivers. And do the pictures of the graphics card go into the window by themselves? straight=0: no
+fn chosen(vm: &mut Vm) { let b = vm.ext.files.slurp("/data/system/prefs").unwrap_or_default(); for l in String::from_utf8_lossy(&b).lines() { if let Some(v) = l.strip_prefix("gl=") { host::setting(v.trim()); } if let Some(v) = l.strip_prefix("card=") { host::via(v.trim()); } if let Some(v) = l.strip_prefix("straight=") { host::alone(v.trim() != "0"); } } }
 pub fn create_context(vm: &mut Vm, share: u64, ver: i32) -> u64 {
     if !matches!(ver, 1..=3) { return fail(vm, BAD_CONFIG); }
     if egl(vm).next == 0 { chosen(vm); }

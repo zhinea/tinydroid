@@ -129,6 +129,22 @@ int Java_id_tinydroid_suite_Robust_spare(void **env, void *cls) {
 // ---- eight gigabytes of nothing, cut to four that begin at a multiple of four, with a heap in them: pointers of 32 bits, as Dart and V8 have them ----
 static u32 word(u64 i) { return i % 7 ? (u32)(i / 256) : (u32)i * 2654435761u; }
 static int right(u32 *p, u64 from, u64 to) { for (u64 i = from; i < to; i++) if (p[i] != word(i)) return 0; return 1; }
+// ---- whoever asks a call to write where nobody may write hears that. Chrome looks in this way whether its pages are protected, and ends if they are not; the pages beside them can be written to ----
+int Java_id_tinydroid_suite_Robust_probe(void **env, void *cls) {
+    char *p = mmap(0, 65536, 3, 0x22, -1, 0); OK(p != (void *)-1);
+    for (int k = 0; k < 16; k++) p[k * 4096] = k + 1;
+    for (int k = 1; k < 16; k += 3) {
+        char *q = p + k * 4096; OK(mprotect(q, 4096, 1) == 0); OK(*q == k + 1);
+        // getrlimit, prlimit64, getrandom
+        OK(syscall(163, 6, q) == -1 && *__errno() == 14); OK(syscall(261, 0, 6, 0, q) == -1 && *__errno() == 14);
+        OK(syscall(278, q - 8, 16, 0) == -1 && *__errno() == 14); OK(*q == k + 1);
+        OK(syscall(163, 6, q - 16) == 0); OK(syscall(163, 6, q + 4096) == 0);
+        OK(mprotect(q, 4096, 3) == 0); OK(syscall(163, 6, q) == 0);
+        // and from a page that nobody may read nothing is written
+        int f[2]; OK(pipe2(f, 0) == 0); OK(mprotect(q, 4096, 0) == 0); OK(write(f[1], q, 8) == -1 && *__errno() == 14); OK(write(f[1], q - 8, 8) == 8); OK(read(f[0], q, 8) == -1 && *__errno() == 14); OK(read(f[0], q + 4096, 8) == 8); close(f[0]); close(f[1]);
+    }
+    return munmap(p, 65536);
+}
 int Java_id_tinydroid_suite_Robust_cage(void **env, void *cls) {
     u64 g = 4ul << 30, n = 12 << 20, w = n / 4; char *all = mmap(0, 2 * g, 0, 0x4022, -1, 0); OK(all != (void *)-1);
     char *lo = (char *)(((u64)all + g - 1) & ~(g - 1)); if (lo > all) OK(munmap(all, lo - all) == 0); OK(munmap(lo + g, all + g - lo) == 0);
@@ -153,6 +169,25 @@ static void *guest(void *x) { void **env = 0; if (((int (**)(void *, void ***, v
 int Java_id_tinydroid_suite_Robust_visit(void **env, void *cls) {
     OK(JNI(int, 219, void ***)(env, &jvm) == 0); me = NEW(cls); note = JNI(void *, 113, void *, const char *, const char *)(env, cls, "record", "()V"); OK(note);
     long t; OK(pthread_create(&t, 0, guest, 0) == 0); pthread_join(t, 0); DEL(me); return 0;
+}
+// one that says goodbye to Java and comes again is a new one there each time, and between that it is none
+#define VM(n, ...) ((int (**)(void *, ...))*jvm)[n](jvm, ##__VA_ARGS__)
+static void *over;
+static int comes(void) {
+    void **env = (void **)1; OK(VM(6, &env, 0x10006) == -2 && !env); OK(VM(5) == -1);
+    for (int k = 0; k < 50; k++) {
+        OK(VM(4, &env, (void *)0) == 0 && env); if (k) OK(JNI(int, 129, void *, void *, ...)(env, me, over) == 0);
+        JNI(void, 141, void *, void *, ...)(env, me, note); OK(VM(5) == 0); OK(VM(6, &env, 0x10006) == -2 && !env);
+    }
+    return VM(5) == -1 ? 0 : __LINE__;
+}
+static void *caller(void *x) { return (void *)(long)comes(); }
+int Java_id_tinydroid_suite_Robust_leave(void **env, void *cls) {
+    OK(JNI(int, 219, void ***)(env, &jvm) == 0); me = NEW(cls); note = JNI(void *, 113, void *, const char *, const char *)(env, cls, "record", "()V"); OK(note);
+    over = JNI(void *, 113, void *, const char *, const char *)(env, cls, "over", "()I"); OK(over);
+    long t; void *r; OK(pthread_create(&t, 0, caller, 0) == 0); pthread_join(t, &r); if (r) return (int)(long)r;
+    // this one cannot go: Java waits for its answer
+    void **e = 0; OK(VM(5) != 0); OK(VM(6, &e, 0x10006) == 0 && e == env); DEL(me); return 0;
 }
 void Java_id_tinydroid_suite_Robust_cycle(void **env, void *cls, void *e) { JNI(int, 13, void *)(env, e); JNI(void, 16)(env); JNI(void, 17)(env); }
 void Java_id_tinydroid_suite_Robust_crash(void **env, void *cls) {

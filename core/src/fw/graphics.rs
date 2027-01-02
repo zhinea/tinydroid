@@ -223,9 +223,9 @@ fn decode_opts(vm: &mut Vm, d: Bytes, opts: Ref, pad: Ref) -> NRes {
         cfg = if c != 0 { vm.get_field(c, "nativeInt") as i32 } else { 0 };
         plain = vm.get_field(opts, "inPremultiplied") == 0;
         if vm.get_field(opts, "inScaled") != 0 { let (d, t, s) = (vm.get_field(opts, "inDensity") as i32, vm.get_field(opts, "inTargetDensity") as i32, vm.get_field(opts, "inScreenDensity") as i32); if d != 0 && t != 0 && d != s { scale = t as f32 / d as f32; den = t; } else { den = d; } }
-        let (w, h) = (((i.w / sample).max(1) as f32 * scale + 0.5) as i32, ((i.h / sample).max(1) as f32 * scale + 0.5) as i32);
-        vm.set_field(opts, "outWidth", w as u64);
-        vm.set_field(opts, "outHeight", h as u64);
+        // without the density, also when all of it is decoded: apps choose inSampleSize by this
+        vm.set_field(opts, "outWidth", (i.w / sample).max(1) as u64);
+        vm.set_field(opts, "outHeight", (i.h / sample).max(1) as u64);
         let m = vm.str_new(i.mime);
         vm.set_field(opts, "outMimeType", m as u64);
         // what it is going to be

@@ -262,7 +262,7 @@ impl Vm {
         while self.some_roots(&mut at, &mut |r| unsafe { let n = (*hp).fwd(*r); if n != *r { *r = n; } }) {}
         let moved: Vec<Ref> = self.monitors.keys().copied().filter(|&r| h.fwd(r) != r).collect();
         for r in moved { if let Some(m) = self.monitors.remove(&r) { self.monitors.insert(h.fwd(r), m); } }
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         crate::dj::moved(self);
         h.tally.lap(6, self.host.now());
         for i in out { h.vacate(i); }

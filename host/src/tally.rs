@@ -33,7 +33,7 @@ pub fn begin(data: &str) -> Option<String> {
     let key = std::env::var("TINYDROID_STATS").ok().or(key);
     let key = key.filter(|k| !k.is_empty())?;
     let _ = DATA.set(data.into());
-    Some(format!("{}{key} {VERSION} {}", if key.contains(' ') { String::new() } else { format!("{TO} ") }, if cfg!(windows) { "windows" } else { "linux" }))
+    Some(format!("{}{key} {VERSION} {}", if key.contains(' ') { String::new() } else { format!("{TO} ") }, if cfg!(windows) { "windows" } else if cfg!(target_vendor = "apple") { "macos" } else { "linux" }))
 }
 /// This app is in front from now on (`Host::runs`).
 pub fn runs(app: &str, version: &str, own: bool) {

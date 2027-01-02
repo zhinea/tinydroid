@@ -11,7 +11,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 
 /**
- * Matroska and WebM for MediaExtractor. A file is a row of clusters of a few seconds each: where they are is found on the way, and of the one that somebody
+ * Matroska and WebM for MediaExtractor and MediaPlayer. A file is a row of clusters of a few seconds each: where they are is found on the way, and of the one that somebody
  * reads the places of its packets are kept, so that a film of two hours takes no more than a short one.
  */
 final class Mkv {
@@ -74,7 +74,8 @@ final class Mkv {
             else if (id == 0x1654AE6B) for (; q < to && at(q); q = body + len) if (id == 0xAE) { long a = body, l = len; try { track(a, a + l); } catch (RuntimeException x) { android.util.Log.w("tinydroid", "a track that nobody can read", x); } body = a; len = l; }
             body = from; len = was;
         }
-        if (us == 0) { while (more()); if (known > 0) us = when[known - 1]; }
+        // a file that was written as it came does not say how long it is: up to the end of its last packet
+        if (us == 0) { while (more()); if (known > 0) for (Extract.Track t : tracks) { Packets q = (Packets) t; q.load(known - 1); for (int j = 0; j < q.n; j++) us = Math.max(us, q.time[j] + q.each); } }
         for (Extract.Track t : tracks) { t.format.put(MediaFormat.KEY_DURATION, us); ((Packets) t).go(0); }
     }
     private void track(long p, long to) throws IOException {
@@ -94,7 +95,7 @@ final class Mkv {
         String m; byte[][] c = { };
         switch (codec) {
             case "V_MPEG4/ISO/AVC": if (own.length < 7) return; m = MediaFormat.MIMETYPE_VIDEO_AVC; t.wide = (own[4] & 3) + 1; c = avc(own); break;
-            case "V_MPEGH/ISO/HEVC": if (own.length < 23) return; m = MediaFormat.MIMETYPE_VIDEO_HEVC; t.wide = (own[21] & 3) + 1; c = new byte[][] { hevc(own) }; break;
+            case "V_MPEGH/ISO/HEVC": if (own.length < 23) return; m = MediaFormat.MIMETYPE_VIDEO_HEVC; t.wide = (own[21] & 3) + 1; t.can = (own[16] & 3) == 1 && ((own[17] | own[18]) & 7) == 0; c = new byte[][] { hevc(own) }; break;
             case "V_VP8": m = MediaFormat.MIMETYPE_VIDEO_VP8; break;
             case "V_VP9": m = MediaFormat.MIMETYPE_VIDEO_VP9; break;
             case "V_AV1": m = MediaFormat.MIMETYPE_VIDEO_AV1; if (own.length > 0) c = new byte[][] { own }; break;
@@ -158,8 +159,21 @@ final class Mkv {
         return false;
     }
 
+    /** Can cluster `c` be read without waiting for the net? If the connection has broken off before its end, this says so. */
+    private boolean ready(int c) throws IOException {
+        for (long p = c < known ? place[c] : next; p < end; p = body + len) {
+            if (!s.have(Math.min(end, p + 16))) return false;
+            if (!at(p)) return true;
+            if (len < 0) return s.have(Long.MAX_VALUE >> 1);
+            if (id == CLUSTER) { long to = Math.min(end, body + len); if (!s.have(to)) return false; s.read(to - 1, h, 1); return true; }
+        }
+        return true;
+    }
+
     final class Packets extends Extract.Track {
         final long num, each; final byte[] strip; int wide;
+        /** Can the decoder here show it? For H.265 only 8 bits, and colours for every second sample. */
+        boolean can = true;
         /** Of the cluster `k`: where the packets of this track are, how long, when, and whether one can begin there */
         private long[] place = new long[64], time = new long[64]; private int[] size = new int[64]; private boolean[] key = new boolean[64];
         private int k = -1, n, i;
@@ -214,6 +228,8 @@ final class Mkv {
         private void go(int c) { i = 0; try { while (load(c) && n == 0) c++; } catch (IOException | RuntimeException e) { n = 0; } if (c >= known) { n = 0; k = -1; } }
         @Override long time() { return i < n ? Math.max(0, time[i]) : -1; }
         @Override int size() { return size[i] + strip.length; }
+        /** Can `next` do without waiting for the net? Of a cluster everything is there once it has been read, so only its last packet asks for more. */
+        boolean ready() throws IOException { return i + 1 < n || Mkv.this.ready(k + 1); }
         @Override int flags() { return key[i] ? MediaExtractor.SAMPLE_FLAG_SYNC : 0; }
         @Override void next() { if (i < n && ++i == n) go(k + 1); }
         @Override void read(ByteBuffer b, int off) throws IOException {

@@ -2,7 +2,7 @@
 app under development and to no other, what a shell may see, connections in both directions, and what Android Studio, Gradle, Flutter and React Native
 send. The app is tests/dev, built three times: under development, released, and tests for it that somebody else has signed. ADB=<client>, PORT, KEEP=1: the log stays.
 adb.py halves <port>: a message that comes in two halves, which the real adb does only once in a while"""
-import contextlib, hashlib, os, re, select, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time
+import contextlib, hashlib, os, re, select, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time, zipfile
 import xml.etree.ElementTree as XML
 
 def halves(port):
@@ -246,6 +246,18 @@ def instrument(d):
     d.eq('instrument -r: every test and how it ended', (c, results(s)), (0, good)); d.like('instrument -r: how many', '^INSTRUMENTATION_STATUS: numtests=6$', s); d.like('instrument -r: the end', r'\AINSTRUMENTATION_STATUS: class=(.|\n)*^INSTRUMENTATION_CODE: -1\Z', s); d.like('instrument -r: the trace of a failure', '^INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: expected:<two> but was:<one>\n\tat ', s)
     c, s = run(''); d.like('instrument: for people', r'^id.tinydroid.dev.Tests:\.+\nError in wrong:\njava.lang.AssertionError(.|\n)*^Tests run: 6,  Failures: 1$', s)
     d.like('instrument: one test', '^OK \\(1 tests\\)$', run(f'-e class {T}#tap')[1])
+    # one app at a time: whoever asks for another one while tests run hears that it does not come, and the tests go on
+    ONE = 'Tinydroid runs one app at a time'; fine = '^OK \\(1 tests\\)$'; d.front(HOME)
+    for t in ('alone', 'away'): d.like(f'tests without a screen open another app: {t}', f'^Error in {t}:\njava.lang.IllegalStateException: {ONE}', run(f'-e class {T}#{t}')[1]); d.front(HOME)
+    d.like('tests with a screen open another app, and keep it', fine, run(f'-e class {T}#another')[1]); d.front(HOME)
+    p = subprocess.Popen([d.adb, '-s', d.name, 'shell', f'am instrument -w -e class {T}#waits {DEV}/{T}'], env=d.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True); d.front(DEV)
+    for c in (f'am start -n {REL}/id.tinydroid.dev.Main', f'am start -W -n {REL}/id.tinydroid.dev.Main', f'monkey -p {REL} 1'): d.says(f'while tests run: {c}', 1, rf'\A(Starting: .*\n)?Error: Activity not started. {ONE}', 'shell', c)
+    d.ok('their screen is still there', d.front(DEV), d.out('dumpsys window'))
+    d.says('while tests run: home', 0, '^Starting: ', 'shell', 'am start -a android.intent.action.MAIN -c android.intent.category.HOME'); d.ok('and their screen is away', d.until(lambda: 'mCurrentFocus=null' in d.out('dumpsys window')), d.out('dumpsys window'))
+    d.says('while tests run: their own app', 0, '^Starting: ', 'shell', f'am start -n {DEV}/id.tinydroid.dev.Main'); d.front(DEV); d.sh('input tap 200 200')
+    try: s = p.communicate(timeout=90)[0]
+    except subprocess.TimeoutExpired: p.kill(); s = 'no end'
+    d.like('and they come to their end', fine, s); d.front(HOME)
     # the same as a protocol buffer: (number, value) for each field
     def fields(b):
         o, i = [], 0
@@ -450,6 +462,7 @@ def tools(d):
     A = f'{DEV}/id.tinydroid.dev.Main'
     # Android Studio and Gradle (ddmlib): what device is it?
     p = dict(re.findall(r'^\[(.*?)\]: \[(.*)\]$', d.out('getprop'), re.M)); d.eq('getprop', [p.get(k) for k in ('ro.build.version.sdk', 'ro.product.cpu.abi', 'ro.product.cpu.abilist', 'ro.build.version.codename', 'dev.bootcomplete', 'sys.boot_completed', 'ro.debuggable', 'ro.sf.lcd_density')], ['30', 'arm64-v8a', 'arm64-v8a', 'REL', '1', '1', '0', '320'])
+    d.eq('big games are not kept away by little memory', d.out('pm has-feature android.hardware.ram.low').strip(), 'false')
     d.eq('there is no SIM card, and no telephone', (p.get('gsm.sim.state') == 'READY', d.out('pm has-feature android.hardware.telephony').strip()), (False, 'false'))
     d.like('features', '^abb_exec$', d.a('features')[1]); d.says('users', 0, r'\A0\Z', 'shell', 'am get-current-user'); d.like('cmd -l', '^  package$', d.out('cmd -l'))
     # Run: a session, each step by a command of its own
@@ -462,6 +475,10 @@ def tools(d):
     session(lambda *a, **k: (0, d.service(b'abb_exec:' + b'\0'.join(x.encode() for x in ('package', *a)), k.get('input', b''))))
     d.a('push', APK['dev'], '/data/local/tmp/dev.apk'); d.says('pm install of a file', 0, r'\ASuccess\Z', 'shell', 'pm install -r -t "/data/local/tmp/dev.apk"'); d.out('rm "/data/local/tmp/dev.apk"')
     d.says('an app that somebody else has signed', 1, r'Failure \[INSTALL_FAILED_UPDATE_INCOMPATIBLE: Package id.tinydroid.dev signatures do not match', 'install', '-r', other_dev())
+    # an update whose signature does not cover the file, and one signed only the old way, may not replace the app
+    for name, apk in (('tampered', tampered_dev()), ('only signed the old way', old_dev()), ('with a signing block entry twice', twice_dev()), ('with another public key than in its certificate', key_dev())):
+        d.says(f'an update that is {name}', 1, r'Failure \[INSTALL_FAILED_UPDATE_INCOMPATIBLE: Package id.tinydroid.dev signatures do not match.*Uninstall the old one first', 'install', '-r', apk)
+    d.says('the app that was there is still there', 0, '^Success$', 'install', '-r', APK['dev'])
     d.like('list of packages', f'^package:{DEV}$', d.out(f'pm list packages --user 0 {DEV}')); d.like('path', f'^package:/data/app/.*apk$', d.out(f'pm path --user 0 {DEV}')); d.says('no path', 1, r'\A\Z', 'shell', 'pm path no.such')
     d.out(f'am force-stop {DEV}'); d.front(HOME); d.like('am start', '^Starting: Intent { act=android.intent.action.MAIN cat=\\[android.intent.category.LAUNCHER\\] flg=0x10000000 cmp=id.tinydroid.dev/.Main }$', d.out(f'am start -n "{A}" -a android.intent.action.MAIN -c android.intent.category.LAUNCHER')); d.front(DEV)
     d.eq('pidof', (d.sh(f'pidof {DEV}'), d.sh(f'pidof -s {DEV}'), d.sh('pidof no.such')), ((0, '4321'), (0, '4321'), (1, ''))); d.says('an activity that is not there', 1, '^Error: Activity class {id.tinydroid.dev/id.tinydroid.dev.None} does not exist.$', 'shell', f'am start -n {DEV}/.None')
@@ -488,6 +505,40 @@ def other_dev():
     """The app under its own name, signed with another key"""
     o = f'{HERE}/target/dev2.apk'; b = os.environ.get('TOOLS') or os.path.expanduser('~/tinydroid-tools')
     subprocess.run(['java', '-jar', f'{b}/android-15/lib/apksigner.jar', 'sign', '--ks', f'{HERE}/target/other.keystore', '--ks-pass', 'pass:android', '--out', o, APK['dev']], capture_output=True, check=True); return o
+def tampered_dev():
+    """The app with one byte changed after it was signed"""
+    o = f'{HERE}/target/dev-tampered.apk'; b = bytearray(open(APK['dev'], 'rb').read()); i = zipfile.ZipFile(APK['dev']).getinfo('classes.dex'); n, e = struct.unpack_from('<HH', b, i.header_offset + 26); b[i.header_offset + 30 + n + e + 100] ^= 1; open(o, 'wb').write(b); return o
+def block(b):
+    eocd = b.rfind(b'PK\x05\x06'); cd = struct.unpack_from('<I', b, eocd + 16)[0]; size = struct.unpack_from('<Q', b, cd - 24)[0]; at = cd - size - 8
+    o, found = at + 8, None
+    while o + 12 <= cd - 24:
+        n, id = struct.unpack_from('<QI', b, o)
+        if id == 0xf05368c0: return eocd, cd, at, o, 8 + n
+        if id == 0x7109871a: found = eocd, cd, at, o, 8 + n
+        o += 8 + n
+    if found: return found
+    raise ValueError('no signing block entry')
+def twice_dev():
+    """The app with its signing block entry in the block twice; what is signed does not cover the block"""
+    o = f'{HERE}/target/dev-twice.apk'; b = bytearray(open(APK['dev'], 'rb').read()); eocd, cd, at, entry, n = block(b)
+    b[cd - 24:cd - 24] = b[entry:entry + n]
+    for q in (at, cd + n - 24): struct.pack_into('<Q', b, q, struct.unpack_from('<Q', b, q)[0] + n)
+    struct.pack_into('<I', b, eocd + n + 16, cd + n); open(o, 'wb').write(b); return o
+def key_dev():
+    """The app with one byte of the signer's public key changed; the signature still checks against the certificate"""
+    o = f'{HERE}/target/dev-key.apk'; b = bytearray(open(APK['dev'], 'rb').read()); _, _, _, entry, _ = block(b)
+    def part(q):
+        n = struct.unpack_from('<I', b, q)[0]; return q + 4, n
+    q, _ = part(entry + 12); q, _ = part(q)  # the sequence, then the first signer
+    q, n = part(q); q += n  # its signed data
+    if struct.unpack_from('<I', b, entry + 8)[0] == 0xf05368c0: q += 8  # the oldest and newest Android of a v3 signer
+    q, n = part(q); q += n  # its signatures
+    q, n = part(q); b[q + n - 1] ^= 1  # its public key
+    open(o, 'wb').write(b); return o
+def old_dev():
+    """The app signed only with the scheme of Android before 7, by the same key"""
+    o = f'{HERE}/target/dev-v1.apk'; b = os.environ.get('TOOLS') or os.path.expanduser('~/tinydroid-tools')
+    subprocess.run(['java', '-jar', f'{b}/android-15/lib/apksigner.jar', 'sign', '--ks', f'{b}/debug.keystore', '--ks-pass', 'pass:android', '--v1-signing-enabled', 'true', '--v2-signing-enabled', 'false', '--v3-signing-enabled', 'false', '--out', o, APK['dev']], capture_output=True, check=True); return o
 if __name__ == '__main__':
     if sys.argv[1] == 'halves': halves(int(sys.argv[2])); sys.exit()
     APK = build(); d = Device(os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]), int(os.environ.get('PORT', 6300)), os.environ.get('ADB') or shutil.which('adb') or os.path.expanduser('~/tinydroid-tools/platform-tools/adb'))

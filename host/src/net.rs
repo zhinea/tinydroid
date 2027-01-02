@@ -21,6 +21,13 @@ fn outside(ip: [u8; 4], asks: Option<[u8; 4]>) -> [u8; 4] { match ip { COMPUTER 
 fn inside(from: At, asks: Option<[u8; 4]>) -> [u8; 4] { if from.0[0] != 127 { from.0 } else if from.1 == 53 && asks == Some(from.0) { NAMES } else { COMPUTER } }
 /// The address in the name under which name servers have the name of an address: 4.3.2.1.in-addr.arpa
 pub fn back(h: &str) -> Option<[u8; 4]> { let mut a = h.strip_suffix(".in-addr.arpa")?.parse::<std::net::Ipv4Addr>().ok()?.octets(); a.reverse(); Some(a) }
+/// Ports on this computer that belong to the device and not to its apps: its `adb`, the page of `--serve` and the adb server of the computer. Whoever listens says so when it
+/// opens, and again after a change to another app.
+static OWN: std::sync::Mutex<Vec<u16>> = std::sync::Mutex::new(Vec::new());
+pub fn listens(l: &std::net::TcpListener) { let Ok(a) = l.local_addr() else { return }; let mut g = OWN.lock().unwrap(); if !g.contains(&a.port()) { g.push(a.port()); } }
+fn own(port: u16) -> bool { port == adb_server() || OWN.lock().unwrap().contains(&port) }
+/// Where the adb server of the computer listens
+pub fn adb_server() -> u16 { static P: std::sync::OnceLock<u16> = std::sync::OnceLock::new(); *P.get_or_init(|| std::env::var("ANDROID_ADB_SERVER_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(5037)) }
 type Answers = std::sync::Arc<std::sync::Mutex<HashMap<String, Option<Vec<Vec<u8>>>>>>;
 /// With a proxy, names stay names: each one gets an address of its own from
 /// 198.18.0.0/15, and the proxy is asked for the name behind it.
@@ -88,6 +95,8 @@ impl Net {
         if self.s(h)?.udp { self.known(h)?; }
         let there = self.way(ip);
         let s = self.s(h)?;
+        // by where it leads, not by what the app calls it: a name server of the computer may have the same address
+        if !s.udp && there[0] == 127 && own(port) { return Err(111); }
         // a socket for datagrams may choose another one at any time
         if s.udp { s.st = St::New; }
         if s.st == St::New {
@@ -220,6 +229,21 @@ impl S {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn what_belongs_to_the_device() {
+        let l = [0; 2].map(|_| std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap());
+        let [ours, other] = [0, 1].map(|i| l[i].local_addr().unwrap().port());
+        listens(&l[0]);
+        let mut n = Net::new(true, None);
+        n.asks = Some([127, 0, 0, 1]);
+        for ip in [COMPUTER, NAMES] {
+            let mut go = |port| { let h = n.socket(1).unwrap(); n.connect(h, &ip, port) };
+            assert_eq!(go(ours), Err(111));
+            assert_eq!(go(adb_server()), Err(111));
+            // a server that somebody develops with is still there
+            assert!(matches!(go(other), Ok(()) | Err(EINPROGRESS)));
+        }
+    }
     #[test]
     fn whose_address() {
         let own = Some([127, 0, 0, 53]);

@@ -41,8 +41,8 @@ class Answers {
         @Override public int delete(Uri u, String s, String[] a) { return 0; }
         @Override public int update(Uri u, ContentValues v, String s, String[] a) { return 0; }
     }
-    /** Stays until somebody else ends it */
-    public static class Stays extends Activity { static volatile Stays me; @Override protected void onCreate(Bundle b) { super.onCreate(b); me = this; } }
+    /** Stays until somebody else ends it. "then": what it opens before anybody has seen it */
+    public static class Stays extends Activity { static volatile Stays me; @Override protected void onCreate(Bundle b) { super.onCreate(b); me = this; Intent i = getIntent().getParcelableExtra("then"); if (i != null) startActivityForResult(i, 5); } }
     /** Keeps something and has all of it forgotten: tests/away.sh */
     public static class Forgets extends Activity {
         @Override protected void onCreate(Bundle b) {
@@ -153,6 +153,27 @@ class Answers {
             s.getSystemService(LauncherApps.class).startAppDetailsActivity(s.getComponentName(), android.os.Process.myUserHandle(), null, null);
             Activity[] a = { null }; Phonebook.until(s, () -> { for (View v : Touch.windows()) { TextView t = v.hasWindowFocus() ? find(v, TextView.class) : null; for (Context c = t == null ? null : t.getContext(); c instanceof ContextWrapper; c = ((ContextWrapper) c).getBaseContext()) if (c instanceof Activity && c != s) a[0] = (Activity) c; } return a[0] != null; });
             s.runOnUiThread(() -> a[0].finish()); Phonebook.until(s, () -> s.hasWindowFocus() && Touch.windows().size() == 1);
+        });
+        s.test("an activity without a place in the history", () -> {
+            // the manifest of the first one says it, and the intent for the second one
+            for (boolean flag : new boolean[] { false, true }) {
+                Suite.results.clear(); Stays.me = null; Phonebook.Screen.now = null; java.util.concurrent.Callable<Activity> c = () -> flag ? Stays.me : Phonebook.Screen.now;
+                s.runOnUiThread(() -> s.startActivityForResult(new Intent(s, flag ? Stays.class : Phonebook.Screen.class).addFlags(flag ? Intent.FLAG_ACTIVITY_NO_HISTORY : 0), 93)); Phonebook.until(s, () -> c.call() != null && c.call().hasWindowFocus());
+                // another intent for it does not change what it is, and one that can be seen through does not hide it
+                Activity p = c.call(); s.runOnUiThread(() -> { p.startActivity(new Intent(p, p.getClass()).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)); p.startActivityForResult(new Intent(p, Restart.Top.class), 5); }); Phonebook.until(s, () -> !p.hasWindowFocus() && Touch.windows().size() == 3); Thread.sleep(300); eq(p.isFinishing() || p.isDestroyed(), false);
+                s.runOnUiThread(() -> p.finishActivity(5)); Phonebook.until(s, () -> p.hasWindowFocus() && Touch.windows().size() == 2);
+                // behind the next one it ends. Whoever waits for it hears that when he is in front again, and not before
+                s.runOnUiThread(() -> p.startActivity(new Intent(p, Stays.class))); Phonebook.until(s, () -> Stays.me != null && Stays.me != p && Stays.me.hasWindowFocus()); for (int i = 0; i < 100 && !p.isDestroyed(); i++) Thread.sleep(20); eq(p.isDestroyed() + " " + p.isFinishing() + " " + Suite.results.peek(), "true true null");
+                s.runOnUiThread(() -> { if (flag) Stays.me.startActivity(new Intent(s, Suite.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("again", 1)); else Stays.me.finish(); });
+                eq(Suite.results.poll(5, TimeUnit.SECONDS), "93 0"); if (flag) eq(Suite.results.poll(5, TimeUnit.SECONDS), "again"); Phonebook.until(s, () -> s.hasWindowFocus() && Touch.windows().size() == 1);
+            }
+            // one that began without that wish stays, whatever a later intent says
+            Stays.me = null; s.runOnUiThread(() -> s.startActivity(new Intent(s, Stays.class))); Phonebook.until(s, () -> Stays.me != null && Stays.me.hasWindowFocus());
+            Stays o = Stays.me; s.runOnUiThread(() -> { o.startActivity(new Intent(o, Stays.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NO_HISTORY)); o.startActivity(new Intent(o, Stays.class)); }); Phonebook.until(s, () -> Stays.me != o && Stays.me.hasWindowFocus()); Thread.sleep(300); eq(o.isDestroyed(), false);
+            s.runOnUiThread(() -> Stays.me.finish()); Phonebook.until(s, () -> o.hasWindowFocus()); s.runOnUiThread(() -> o.finish()); Phonebook.until(s, () -> s.hasWindowFocus() && Touch.windows().size() == 1);
+            // one page opens another before it has come to rest itself: what is above it then is not behind it
+            Intent then = new Intent(s, Stays.class).addFlags(Intent.FLAG_ACTIVITY_NO_HISTORY).putExtra("then", new Intent(s, Restart.Top.class)); s.runOnUiThread(() -> s.startActivityForResult(new Intent(s, Stays.class).putExtra("then", then), 94)); Phonebook.until(s, () -> Touch.windows().size() == 4); Thread.sleep(300); Stays q = Stays.me; eq(q.isDestroyed(), false);
+            s.runOnUiThread(() -> q.finishActivity(5)); Phonebook.until(s, () -> q.hasWindowFocus()); s.runOnUiThread(() -> { q.finish(); s.finishActivity(94); }); Phonebook.until(s, () -> s.hasWindowFocus() && Touch.windows().size() == 1);
         });
     }
 }

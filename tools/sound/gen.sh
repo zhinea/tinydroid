@@ -13,3 +13,6 @@ two 44100 -c:a flac -compression_level 12 -bitexact flac_stereo.flac
 two 48000 -c:a libopus -b:a 48k -bitexact opus_stereo.opus
 # the same two tones with ten pictures of 64 x 48, one second in all
 ffmpeg -v error -y -f lavfi -i "testsrc=s=64x48:r=10:d=1" -f lavfi -i "sine=440:r=44100:d=1" -f lavfi -i "sine=880:r=44100:d=1" -filter_complex "[1]volume=4[a];[2]volume=4[b];[a][b]join=inputs=2:channel_layout=stereo[s]" -map 0:v -map "[s]" -c:v libx264 -pix_fmt yuv420p -g 5 -crf 30 -x264-params "threads=1" -c:a aac -b:a 48k -map_metadata -1 -bitexact mp4_stereo.mp4
+# Matroska with nothing but sound; the packets of the second one are those of the Ogg file
+two 44100 -c:a aac -b:a 48k -bitexact mkv_aac.mkv
+ffmpeg -v error -y -i ogg_stereo.ogg -c copy -map_metadata -1 -bitexact mkv_vorbis.mkv

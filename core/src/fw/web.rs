@@ -10,7 +10,7 @@ use crate::gfx::paint::{Bmp, Fmt};
 pub struct Web { pub on: bool, pics: Vec<(u32, Rc<Bmp>)>, /* pictures for which there was no bitmap yet, one of each page at most */ late: Vec<(u32, Vec<u8>)>, /* memory of the engine in KiB, and when to ask again */ pub kb: u64, ask: u64 }
 
 /// Events that Java does something with
-const WANTED: [&str; 17] = ["Fetch.requestPaused", "Page.frameNavigated", "Page.navigatedWithinDocument", "Page.frameStartedLoading", "Page.frameStoppedLoading", "Page.domContentEventFired", "Page.loadEventFired", "Page.frameRequestedNavigation", "Page.windowOpen", "Page.javascriptDialogOpening", "Page.fileChooserOpened", "Page.screencastFrame", "Runtime.bindingCalled", "Runtime.consoleAPICalled", "Inspector.targetCrashed", "Tinydroid.ready", "Tinydroid.gone"];
+const WANTED: [&str; 18] = ["Fetch.requestPaused", "Page.frameNavigated", "Page.navigatedWithinDocument", "Page.frameStartedLoading", "Page.frameStoppedLoading", "Page.domContentEventFired", "Page.loadEventFired", "Page.frameRequestedNavigation", "Page.windowOpen", "Page.javascriptDialogOpening", "Page.fileChooserOpened", "Page.screencastFrame", "Runtime.bindingCalled", "Runtime.consoleAPICalled", "Inspector.targetCrashed", "Tinydroid.ready", "Tinydroid.resize", "Tinydroid.gone"];
 
 /// What the engine has said since the last time goes to the main thread. Returns whether there was anything.
 pub fn tick(vm: &mut Vm) -> bool {

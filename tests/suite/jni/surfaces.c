@@ -121,6 +121,27 @@ int Java_id_tinydroid_suite_Surfaces_images(void **env, void *cls) {
     glBindFramebuffer(0x8d40, 0); OK(eglDestroyContext(d, two)); OK(glGetError() == 0); return 0;
 }
 
+/** An image of EGL is only made of a texture that is there, in the context that is asked. There is a context; 0, or the line that is wrong. */
+int Java_id_tinydroid_suite_Surfaces_missing(void **env, void *cls) {
+    void *e = dlopen("libEGL.so", 2), *g = dlopen("libGLESv2.so", 2);
+    F(void *, e, eglGetProcAddress, const char *); F(void *, e, eglGetCurrentDisplay); F(void *, e, eglGetCurrentContext); F(void *, e, eglGetCurrentSurface, int); F(u32, e, eglMakeCurrent, void *, void *, void *, void *); F(void *, e, eglCreateContext, void *, void *, void *, const int *); F(u32, e, eglDestroyContext, void *, void *); F(int, e, eglGetError);
+    F(void, g, glGenTextures, int, u32 *); F(void, g, glDeleteTextures, int, const u32 *); F(void, g, glBindTexture, u32, u32); F(void, g, glTexImage2D, u32, int, int, int, int, int, u32, u32, const void *); F(void, g, glGetIntegerv, u32, int *); F(u32, g, glGetError);
+    void *(*make)(void *, void *, u32, void *, const int *) = eglGetProcAddress("eglCreateImageKHR"); int (*gone)(void *, void *) = eglGetProcAddress("eglDestroyImageKHR"); OK(make && gone);
+    static const int want[] = { 0x3098, 2, 0x3038 };
+    void *d = eglGetCurrentDisplay(), *s = eglGetCurrentSurface(0x3059), *one = eglGetCurrentContext(), *with = eglCreateContext(d, 0, one, want), *alone = eglCreateContext(d, 0, 0, want); OK(d && s && one && with && alone);
+    u32 t[2] = { 0 }; int b = 0; void *i;
+#define MADE(c, n) ((i = make(d, c, 0x30b1, (void *)(u64)(n), 0)) && gone(d, i))
+#define NONE(c, n) (!make(d, c, 0x30b1, (void *)(u64)(n), 0) && eglGetError() == 0x300c)
+    // a name alone is no texture yet
+    glGenTextures(2, t); glBindTexture(0x0de1, t[0]); glTexImage2D(0x0de1, 0, 0x1908, 2, 2, 0, 0x1908, 0x1401, 0);
+    OK(MADE(one, t[0])); OK(NONE(one, t[1])); OK(NONE(one, 12345)); OK(NONE(one, 0));
+    // the context that is asked counts, not the current one, and that one goes on as before
+    OK(MADE(with, t[0])); OK(NONE(alone, t[0])); glGetIntegerv(0x8069, &b); OK(b == t[0]);
+    OK(eglMakeCurrent(d, s, s, alone)); OK(MADE(one, t[0])); OK(NONE(alone, t[0])); glGetIntegerv(0x8069, &b); OK(b == 0);
+    OK(eglMakeCurrent(d, s, s, one)); glDeleteTextures(2, t); OK(NONE(one, t[0])); OK(NONE(with, t[0]));
+    OK(eglDestroyContext(d, with) && eglDestroyContext(d, alone)); OK(glGetError() == 0); return 0;
+}
+
 /** A decoder of an app's own: `n` pictures of w x h into a window, each brighter by 20 than the one before, in the format YV12, NV21 or P010; U is 90, V is 200, and the first line darker. 0, or the line that is wrong. */
 int Java_id_tinydroid_suite_Surfaces_video(void **env, void *cls, void *surface, int w, int h, int n, int format) {
     void *a = dlopen("libandroid.so", 2), *l = dlopen("libnativewindow.so", 2);

@@ -265,7 +265,7 @@ fn to_java(vm: &mut Vm, d: &'static Dex, v: &Val, ty: ClassId) -> Result<Ref, Tr
             vm.static_get(f) as u32
         }
         Val::Method(m) => { let m = vm.resolve_method(d, *m)?; method_obj(vm, m) }
-        Val::Annotation(a) => return build_annotation(vm, d, a, (a as *const Annot as usize as u32) ^ 0x8000_0000, true),
+        Val::Annotation(a) => return build_annotation(vm, d, a),
         Val::Array(vs) => {
             let e = vm.cls(ty).elem();
             if e == NONE { return Ok(0); }
@@ -286,9 +286,8 @@ fn to_java(vm: &mut Vm, d: &'static Dex, v: &Val, ty: ClassId) -> Result<Ref, Tr
 }
 /// Build (or fetch) the proxy for one annotation. Traps into
 /// AnnotationFactory once per annotation, then answers from the cache.
-fn build_annotation(vm: &mut Vm, d: &'static Dex, a: &Annot, off: u32, _nested: bool) -> Result<Ref, Trap> {
-    // nested annotations have no item offset: key them by content
-    let key = if off & 0x8000_0000 != 0 { (d.id as u64) << 32 | (hash_bytes(format!("{a:?}").as_bytes()) | 0x8000_0000) as u64 } else { (d.id as u64) << 32 | off as u64 };
+fn build_annotation(vm: &mut Vm, d: &'static Dex, a: &Annot) -> Result<Ref, Trap> {
+    let key = (d.id as u64) << 32 | a.off as u64;
     if let Some(g) = vm.ext.annots.get(&key) { return Ok(vm.globals[*g as usize]); }
     let t = vm.resolve_type(d, a.type_idx)?;
     let mc = vm.boot("Llibcore/reflect/AnnotationMember;");
@@ -333,7 +332,7 @@ fn annotations(vm: &mut Vm, d: Option<&'static Dex>, set: u32) -> Result<Vec<Ref
         if rd8(d.data, o) != 1 { continue; } // runtime visible only
         o += 1;
         let a = enc_annotation(d.data, &mut o);
-        match build_annotation(vm, d, &a, it, false) {
+        match build_annotation(vm, d, &a) {
             Ok(r) => if r != 0 { v.push(r) },
             Err(Trap::New("Ljava/lang/NoClassDefFoundError;", _)) => {} // unknown annotation types are skipped
             Err(e) => return Err(e),
@@ -353,7 +352,7 @@ fn find_annotation(vm: &mut Vm, d: Option<&'static Dex>, set: u32, ty: Ref, buil
         if d.type_desc(uleb(d.data, &mut o2)) != want { continue; }
         if !build { return Ok(1); }
         let a = enc_annotation(d.data, &mut o);
-        return build_annotation(vm, d, &a, it, false);
+        return build_annotation(vm, d, &a);
     }
     Ok(0)
 }
@@ -405,8 +404,7 @@ fn fields_of(vm: &mut Vm, c: ClassId, public: bool) -> NRes {
     }
     Ok(obj_array(vm, "Ljava/lang/reflect/Field;", &v) as u64)
 }
-fn fill_iftable(vm: &mut Vm, a: A) -> NRes {
-    let r = a.r(0);
+fn fill_iftable(vm: &mut Vm, r: Ref) -> NRes {
     let o = vm.k.o_class.iftable;
     if vm.heap.r32(r, o) != 0 { return Ok(0); }
     let c = vm.class_from_mirror(r);
@@ -527,7 +525,7 @@ pub fn register(n: &mut Nats) {
     });
     n.n("isInstance", |vm, a| { if a.r(1) == 0 { return Ok(0); } let t = rcls(vm, a); let c = vm.heap.class_of(a.r(1)); Ok(vm.instance_of(c, t) as u64) });
     n.n("getInterfacesInternal", |vm, a| { let v = vm.declared(rcls(vm, a)).to_vec(); if v.is_empty() { return Ok(0); } Ok(class_array(vm, &v) as u64) });
-    for h in ["getPublicMethodsInternal", "getPublicFieldsRecursive", "findInterfaceMethod", "getPublicMethodRecursive"] { n.hook(h, fill_iftable); }
+    for h in ["getPublicMethodsInternal", "getPublicFieldsRecursive", "findInterfaceMethod", "getPublicMethodRecursive"] { n.hook(h, |vm, a| fill_iftable(vm, a.r(0))); }
     n.n("getDeclaredMethodsUnchecked", |vm, a| {
         let mut v = Vec::new();
         for m in vm.in_order(rcls(vm, a)) {
@@ -709,7 +707,12 @@ pub fn register(n: &mut Nats) {
     n.class("Ljava/lang/reflect/Field;");
     n.n("getNameInternal", |vm, a| { let f = field_of(vm, a.r(0)); let r = vm.str_mutf8(vm.fname(f)); Ok(vm.intern(r) as u64) });
     n.n("getArtField", |vm, a| Ok(field_of(vm, a.r(0)).raw()));
-    n.n("get", |vm, a| { let (f, o) = field_target(vm, a)?; let v = fget(vm, f, o); Ok(vm.box_val(f.ty(), v) as u64) });
+    n.n("get", |vm, a| {
+        let (f, o) = field_target(vm, a)?;
+        if o != 0 && f.class() == vm.k.class && f.off() == vm.k.o_class.iftable { fill_iftable(vm, o)?; }
+        let v = fget(vm, f, o);
+        Ok(vm.box_val(f.ty(), v) as u64)
+    });
     n.n("set", |vm, a| {
         let (f, o) = field_target(vm, a)?;
         let ty = f.ty();

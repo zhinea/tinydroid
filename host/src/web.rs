@@ -8,7 +8,7 @@
 use crate::os::browser::{self, Proc};
 
 struct Page { n: u32, target: String, session: String, /* said before it was there */ wait: Vec<String> }
-struct Web { proc: Option<Proc>, buf: Vec<u8>, seen: usize, at: usize, out: Vec<u8>, pages: Vec<Page>, first: Option<String>, made: Vec<(u32, u32, u8)>, id: u32, version: String, gone: bool, up: bool }
+struct Web { proc: Option<Proc>, buf: Vec<u8>, seen: usize, at: usize, out: Vec<u8>, pages: Vec<Page>, /* windows that pages have opened, and whose they are */ popups: Vec<(String, u32)>, first: Option<String>, made: Vec<(u32, u32, u8)>, id: u32, version: String, gone: bool, up: bool }
 struct S { data: String, lang: String, proxy: Option<String>, web: Option<Web>, old: Option<Proc> }
 static mut S: S = S { data: String::new(), lang: String::new(), proxy: None, web: None, old: None };
 #[allow(static_mut_refs)]
@@ -54,7 +54,7 @@ fn start(dir: &str, scale: &str) -> Result<Web, String> {
     a.push("about:blank".into());
     let p = Proc::start(&exe, &a)?;
     eprintln!("web: {exe} is the engine for pages");
-    let mut x = Web { proc: Some(p), buf: vec![], seen: 0, at: 0, out: vec![], pages: vec![], first: None, made: vec![], id: 1_000_000_000, version: String::new(), gone: false, up: false };
+    let mut x = Web { proc: Some(p), buf: vec![], seen: 0, at: 0, out: vec![], pages: vec![], popups: vec![], first: None, made: vec![], id: 1_000_000_000, version: String::new(), gone: false, up: false };
     x.own(0, 0, "Browser.getVersion", "{}");
     x.own(0, 1, "Target.setDiscoverTargets", "{\"discover\":true}");
     x.own(0, 2, "Target.getTargets", "{}");
@@ -121,7 +121,9 @@ impl Web {
             return Some((n, m));
         }
         // a window that a page has opened: the page that asked for it has been told (Page.windowOpen), nobody sees this one
-        if m.starts_with("{\"method\":\"Target.targetCreated\"") && m.contains("\"openerId\":\"") && m.contains("\"type\":\"page\"") { if let Some(t) = text(&m, "targetId") { let p = format!("{{\"targetId\":\"{t}\"}}"); self.own(0, 1, "Target.closeTarget", &p); } }
+        if m.starts_with("{\"method\":\"Target.targetCreated\"") && m.contains("\"openerId\":\"") && m.contains("\"type\":\"page\"") { if let Some(t) = text(&m, "targetId") { if cfg!(target_vendor = "apple") { self.popups.extend(self.pages.iter().find(|p| text(&m, "openerId") == Some(&p.target)).map(|p| (t.into(), p.n))); } let p = format!("{{\"targetId\":\"{t}\"}}"); self.own(0, 1, "Target.closeTarget", &p); } }
+        // Chrome on macOS paints the page that had opened it in the size of its real window from then on. Before the other one is gone, a new size would be forgotten, too
+        if m.starts_with("{\"method\":\"Target.targetDestroyed\"") { let i = self.popups.iter().position(|p| text(&m, "targetId") == Some(&p.0))?; return Some((self.popups.swap_remove(i).1, "{\"method\":\"Tinydroid.resize\",\"params\":{}}".into())); }
         None
     }
     fn done(&mut self, n: u32, step: u8, m: &str) -> Option<(u32, String)> {
@@ -137,8 +139,10 @@ impl Web {
             4 => {
                 let k = text(m, "sessionId").unwrap_or("").to_string();
                 let w = match self.page(n) { Some(p) if !k.is_empty() => { p.session = k; std::mem::take(&mut p.wait) } _ => return None };
+                // on macOS a window that nobody sees is never in front, and its page would not hear that a field has got or lost the focus
+                if cfg!(target_vendor = "apple") { self.id += 1; self.made.push((self.id, n, 1)); let m = format!("{{\"id\":{},\"method\":\"Emulation.setFocusEmulationEnabled\",\"params\":{{\"enabled\":true}}}}", self.id); self.send(n, &m); }
                 for m in w { self.send(n, &m); }
-                Some((n, format!("{{\"method\":\"Tinydroid.ready\",\"params\":{{\"version\":\"{}\"}}}}", self.version)))
+                Some((n, format!("{{\"method\":\"Tinydroid.ready\",\"params\":{{\"version\":\"{}\",\"focus\":{}}}}}", self.version, cfg!(target_vendor = "apple"))))
             }
             _ => None,
         }

@@ -56,7 +56,7 @@ pub fn stored(internal: u32, format: u32, ty: u32) -> Option<F> {
         _ => return None,
     })
 }
-pub fn compressed(f: u32) -> Option<F> { Some(match f { 0x8d64 => F::Etc1, 0x9274 => F::Etc2, 0x9275 => F::Setc2, 0x9276 => F::Etc2a1, 0x9277 => F::Setc2a1, 0x9278 => F::Etc2a8, 0x9279 => F::Setc2a8, 0x9270 => F::R11, 0x9271 => F::R11s, 0x9272 => F::Rg11, 0x9273 => F::Rg11s, _ => return None }) }
+pub fn compressed(f: u32) -> Option<F> { Some(match f { 0x8d64 => F::Etc1, 0x9274 => F::Etc2, 0x9275 => F::Setc2, 0x9276 => F::Etc2a1, 0x9277 => F::Setc2a1, 0x9278 => F::Etc2a8, 0x9279 => F::Setc2a8, 0x9270 => F::R11, 0x9271 => F::R11s, 0x9272 => F::Rg11, 0x9273 => F::Rg11s, _ => { let (w, h, srgb) = astc::shape(f)?; if srgb { F::Sastc(w as u8, h as u8) } else { F::Astc(w as u8, h as u8) } } }) }
 /// Pixels of the application: brightness and alpha know where they belong
 fn source(q: F, format: u32, p: *const u8) -> [f32; 4] {
     let c = get(q, p);
@@ -401,7 +401,7 @@ fn unref_shader(c: &Context, n: u32) { if let Some(s) = c.s().sh.get_mut(&n) { s
 
 // ---- questions ----
 enum Val { Num(Vec<i64>), Real(Vec<f32>), Yes(Vec<bool>) }
-pub const EXT2: &str = "GL_OES_rgb8_rgba8 GL_OES_texture_npot GL_OES_packed_depth_stencil GL_OES_depth24 GL_OES_depth_texture GL_OES_element_index_uint GL_OES_standard_derivatives GL_OES_vertex_array_object GL_OES_mapbuffer GL_EXT_texture_format_BGRA8888 GL_EXT_discard_framebuffer GL_OES_compressed_ETC1_RGB8_texture GL_OES_EGL_image GL_OES_EGL_image_external GL_OES_texture_float GL_OES_texture_half_float GL_OES_texture_float_linear GL_OES_texture_half_float_linear GL_EXT_blend_minmax GL_EXT_shader_texture_lod GL_EXT_sRGB GL_EXT_texture_rg GL_EXT_texture_storage GL_EXT_map_buffer_range GL_EXT_unpack_subimage GL_EXT_instanced_arrays GL_ANGLE_instanced_arrays GL_EXT_color_buffer_half_float GL_EXT_frag_depth GL_OES_required_internalformat GL_NV_pack_subimage GL_OES_surfaceless_context";
+pub const EXT2: &str = "GL_OES_rgb8_rgba8 GL_OES_texture_npot GL_OES_packed_depth_stencil GL_OES_depth24 GL_OES_depth_texture GL_OES_element_index_uint GL_OES_standard_derivatives GL_OES_vertex_array_object GL_OES_mapbuffer GL_EXT_texture_format_BGRA8888 GL_EXT_discard_framebuffer GL_OES_compressed_ETC1_RGB8_texture GL_KHR_texture_compression_astc_ldr GL_OES_EGL_image GL_OES_EGL_image_external GL_OES_texture_float GL_OES_texture_half_float GL_OES_texture_float_linear GL_OES_texture_half_float_linear GL_EXT_blend_minmax GL_EXT_shader_texture_lod GL_EXT_sRGB GL_EXT_texture_rg GL_EXT_texture_storage GL_EXT_map_buffer_range GL_EXT_unpack_subimage GL_EXT_instanced_arrays GL_ANGLE_instanced_arrays GL_EXT_color_buffer_half_float GL_EXT_frag_depth GL_OES_required_internalformat GL_NV_pack_subimage GL_OES_surfaceless_context";
 /// What only the renderer here can: an attachment never has more than one sample for each pixel in memory, so the texture is all there is.
 const OWN2: &str = " GL_EXT_multisampled_render_to_texture";
 pub const EXT3: &str = " GL_EXT_color_buffer_float GL_OES_EGL_image_external_essl3 GL_EXT_draw_buffers";
@@ -427,7 +427,7 @@ fn ask(c: &mut Context, e: u32) -> Option<Val> {
         0x8824 | 0x8cdf => one(DRAWS as u32), 0x8d57 => one(4), 0x8c8a => one(64), 0x8c8b | 0x8c80 => one(4), 0x80e9 => one(1 << 20), 0x80e8 => one(1 << 20), 0x8d6d => one(MAX as u32), 0x84fd => Some(Real(vec![15.])), 0x8904 => Some(Num(vec![-8])), 0x8905 => one(7), 0x9111 => Some(Num(vec![0x7fff_ffff])),
         0x821b => one(c.ver as u32), 0x821c => one((c.ver == 1) as u32), 0x821d => one(extensions(c).split(' ').count() as u32),
         0x846d => Some(Real(vec![1., 1024.])), 0x846e => Some(Real(vec![1., 64.])), 0x0b12 => Some(Real(vec![1., 1024.])), 0x0b22 => Some(Real(vec![1., 64.])), 0x0d3a => Some(Num(vec![MAX as i64, MAX as i64])), 0x0d50 => one(4),
-        0x86a2 => one(11), 0x86a3 => Some(Num([0x8d64, 0x9274, 0x9275, 0x9276, 0x9277, 0x9278, 0x9279, 0x9270, 0x9271, 0x9272, 0x9273].to_vec())), 0x8df8 | 0x8df9 => one(0), 0x8dfa => Some(Yes(vec![true])), 0x87fe | 0x87ff => one(0),
+        0x86a2 => one(39), 0x86a3 => Some(Num([0x8d64].into_iter().chain(0x9270..=0x9279).chain(0x93b0..=0x93bd).chain(0x93d0..=0x93dd).collect())), 0x8df8 | 0x8df9 => one(0), 0x8dfa => Some(Yes(vec![true])), 0x87fe | 0x87ff => one(0),
         0x8b9a => one(0x1401), 0x8b9b => one(0x1908), 0x80a8 | 0x80a9 => one(0), 0x8caa => one(c.fr), 0x8ca6 => one(c.fd), 0x8ca7 => one(c.rb),
         0x0d52..=0x0d55 => { let b = bits(c); one(b[e as usize - 0x0d52]) } 0x0d56 => { let b = bits(c); one(b[4]) } 0x0d57 => { let b = bits(c); one(b[5]) }
         0x8894 => one(c.arr), 0x8895 => { let v = c.v().elem; one(v) } 0x8f36 => one(c.cpr), 0x8f37 => one(c.cpw), 0x88ed => one(c.packb), 0x88ef => one(c.unpackb), 0x8a28 => one(c.ubo), 0x8c8f => one(c.xbuf), 0x85b5 => one(c.vao), 0x8b8d => one(c.prog), 0x84e0 => one(0x84c0 + c.unit as u32), 0x8919 => one(c.usamp[c.unit]), 0x8e25 => one(c.xfb),
@@ -660,8 +660,9 @@ fn packed_sub(c: &mut Context, target: u32, level: i32, at: [i32; 3], size: [i32
     let l = match t.edit(level.max(0) as usize, face, true) { Some(l) if l.f.blocks() => l, _ => { c.fail(INVALID_OPERATION); return; } };
     let [w, h, d] = size.map(|v| v.max(0) as usize);
     let (row, n) = l.f.rows(w, h);
-    if at.iter().any(|a| *a < 0) || at[0] & 3 != 0 || at[1] & 3 != 0 || at[0] as usize + w > l.w || at[1] as usize + h > l.h || at[2] as usize + d > l.d || len as usize != row * n * d || !inside(c, c.unpackb, p, row * n * d) || (src as usize) < 4096 { c.fail(INVALID_VALUE); return; }
-    for z in 0..d { for y in 0..n { let o = (at[2] as usize + z) * l.slice + (at[1] as usize / 4 + y) * l.row + at[0] as usize / 4 * l.f.size(); unsafe { std::ptr::copy_nonoverlapping(src.add((z * n + y) * row), l.px.as_mut_ptr().add(o), row); } } }
+    let (bw, bh) = l.f.grid();
+    if at.iter().any(|a| *a < 0) || at[0] as usize % bw != 0 || at[1] as usize % bh != 0 || at[0] as usize + w > l.w || at[1] as usize + h > l.h || at[2] as usize + d > l.d || len as usize != row * n * d || !inside(c, c.unpackb, p, row * n * d) || (src as usize) < 4096 { c.fail(INVALID_VALUE); return; }
+    for z in 0..d { for y in 0..n { let o = (at[2] as usize + z) * l.slice + (at[1] as usize / bh + y) * l.row + at[0] as usize / bw * l.f.size(); unsafe { std::ptr::copy_nonoverlapping(src.add((z * n + y) * row), l.px.as_mut_ptr().add(o), row); } } }
 }
 fn got_uniform(c: &mut Context, a: &A, how: u8) {
     let p = match c.s().pr.get(&a.u(0)) { Some(p) => p, None => { c.fail(INVALID_VALUE); return; } };

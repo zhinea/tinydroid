@@ -210,10 +210,29 @@ pub struct Heap {
     pub scanning: Ref,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))]
 extern "C" {
     fn mmap(a: *mut u8, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> *mut u8;
     fn madvise(a: *mut u8, len: usize, adv: i32) -> i32;
+}
+/// The same two for macOS, as this file means them: private memory that costs nothing before it is written, and advice number 4, after which it is zeros again.
+/// macOS leaves the old contents there, so new memory takes the place. Its pages have 16 KiB: at the ends zeros are written.
+#[cfg(target_vendor = "apple")]
+use apple::{madvise, mmap};
+#[cfg(target_vendor = "apple")]
+mod apple {
+    const PAGE: usize = 16384;
+    mod sys { extern "C" { pub fn mmap(a: *mut u8, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> *mut u8; } }
+    pub unsafe fn mmap(a: *mut u8, len: usize, prot: i32, _flags: i32, _fd: i32, _off: i64) -> *mut u8 { sys::mmap(a, len, prot, 0x1002, -1, 0) }
+    pub unsafe fn madvise(a: *mut u8, len: usize, adv: i32) -> i32 {
+        if adv != 4 { return 0; }
+        let (a, e) = (a as usize, a as usize + len);
+        let (lo, hi) = (a.next_multiple_of(PAGE).min(e), e & !(PAGE - 1));
+        if lo >= hi { std::ptr::write_bytes(a as *mut u8, 0, len); return 0; }
+        std::ptr::write_bytes(a as *mut u8, 0, lo - a);
+        std::ptr::write_bytes(hi as *mut u8, 0, e - hi);
+        if sys::mmap(lo as *mut u8, hi - lo, 3, 0x1012, -1, 0) as usize == lo { 0 } else { -1 }
+    }
 }
 
 /// Where objects begin: a bit for each four bytes of the heap

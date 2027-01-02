@@ -111,29 +111,97 @@ fn movie(d: &[u8]) -> Option<Movie> {
 }
 
 // ---- AAC ----
-pub struct Aac { d: symphonia_codec_aac::AacDecoder, pub rate: u32, pub ch: u32 }
+/// A decoder that is not ours: packets go in, and samples come behind what is in `out`. Those of a packet may come only with the next one.
+pub trait Foreign {
+    fn packet(&mut self, p: &[u8], out: &mut Vec<i16>) -> Result<(), String>;
+    fn reset(&mut self);
+    /// Samples a second and channels of what came last
+    fn form(&self) -> (u32, u32);
+}
+/// xHE-AAC. Android has had it since version 9, so apps send it without asking. It takes a decoder of the system. Without one there is silence that is as long as the sound: a player whose sound
+/// fails stops its film as well. `dry`: so many packets in a row have given nothing. `left`: samples that had no room.
+struct Usac { d: Option<Box<dyn Foreign>>, frame: usize, silent: (u32, u32), dry: u32, left: Vec<i16>, why: Option<String> }
+impl Usac {
+    fn packet(&mut self, p: &[u8]) -> (u32, u32) {
+        let n = self.left.len();
+        if let Some(d) = &mut self.d {
+            let r = d.packet(p, &mut self.left);
+            let form = d.form();
+            if self.left.len() > n { self.dry = 0; return form; }
+            self.dry += 1;
+            // the first ones may take their time; after a jump it can be more of them, but a player that hears nothing at all waits for ever
+            if r.is_ok() && self.dry < 3 { return form; }
+            let failed = r.is_err();
+            let why = r.err().unwrap_or_else(|| "nothing comes out".into());
+            if self.dry >= 100 { self.why = Some(format!("xHE-AAC stays silent from here: {why}")); self.d = None; }
+            else { if failed && self.dry == 1 { self.why = Some(format!("a packet of xHE-AAC is silent: {why}")); } self.left.resize(n + self.frame * form.1 as usize, 0); return form; }
+        }
+        self.left.resize(n + self.frame * self.silent.1 as usize, 0);
+        self.silent
+    }
+}
+enum Way { Ours(symphonia_codec_aac::AacDecoder), Usac(Usac) }
+pub struct Aac { d: Way, pub rate: u32, pub ch: u32 }
 const RATES: [u32; 13] = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+/// Those that only xHE-AAC has, from number 15
+const MORE: [u32; 12] = [51200, 40000, 38400, 34150, 28800, 25600, 20000, 19200, 17075, 14400, 12800, 9600];
+struct Bits { v: u128, at: u32 }
+impl Bits {
+    fn new(c: &[u8]) -> Bits { Bits { v: c.iter().chain([0u8; 16].iter()).take(16).fold(0, |a, b| a << 8 | *b as u128), at: 0 } }
+    fn u(&mut self, n: u32) -> u32 { self.at += n; (self.v >> (128 - self.at) & ((1 << n) - 1)) as u32 }
+}
+/// What kind of sound: number, samples a second, channels as they are written
+fn kind(b: &mut Bits) -> Option<(u32, u32, u32)> {
+    let mut k = b.u(5);
+    if k == 31 { k = 32 + b.u(6); }
+    let i = b.u(4);
+    let rate = if i == 15 { b.u(24) } else { RATES.get(i as usize).copied().unwrap_or(0) };
+    let ch = b.u(4);
+    (rate > 0 || k == 42).then_some((k, rate, ch))
+}
+/// xHE-AAC: samples a second and channels that come out, and how many samples a packet has
+fn usac(c: &[u8]) -> Option<(u32, u32, usize)> {
+    let mut b = Bits::new(c);
+    let (k, _, _) = kind(&mut b)?;
+    if k != 42 { return None; }
+    let i = b.u(5) as usize;
+    let rate = if i == 31 { b.u(24) } else if i >= 15 { *MORE.get(i - 15)? } else { *RATES.get(i)? };
+    let frame = *[768, 1024, 2048, 2048, 4096].get(b.u(3) as usize)?;
+    if !(4000..=192000).contains(&rate) { return None; }
+    Some((rate, if b.u(5) == 1 { 1 } else { 2 }, frame))
+}
 impl Aac {
     /// `c`: AudioSpecificConfig. Of the high efficiency kinds only the base layer is decoded: the
     /// same sound at half the rate, without the highest tones.
-    pub fn new(c: &[u8]) -> Option<Aac> {
-        let v = c.iter().chain([0u8; 8].iter()).take(8).fold(0u64, |a, b| a << 8 | *b as u64);
-        let mut at = 0;
-        let mut u = |n: u32| { at += n; (v >> (64 - at) & ((1 << n) - 1)) as u32 };
-        let kind = u(5);
-        let i = u(4);
-        let rate = if i == 15 { u(24) } else { *RATES.get(i as usize)? };
-        let ch = u(4);
+    pub fn new(host: &mut dyn crate::vm::Host, c: &[u8]) -> Option<Aac> {
+        if let Some((rate, ch, frame)) = usac(c) {
+            let (d, why) = match host.usac(c, rate, ch) { Ok(d) => (Some(d), None), Err(e) => (None, Some(format!("xHE-AAC is silent: {e}"))) };
+            if let Some(w) = why { host.log(5, "Sound", &w); } else { host.log(4, "Sound", "xHE-AAC: the system decodes it"); }
+            return Some(Aac { d: Way::Usac(Usac { d, frame, silent: (rate, ch), dry: 0, left: vec![], why: None }), rate, ch });
+        }
+        let (kind, rate, ch) = kind(&mut Bits::new(c))?;
         if !matches!(kind, 2 | 5 | 29) || !(1..=7).contains(&ch) { return None; }
         let i = RATES.iter().position(|r| *r == rate).unwrap_or(4) as u16;
         let plain = (2u16 << 11 | i << 7 | (ch as u16) << 3).to_be_bytes();
         let mut p = CodecParameters::new();
         p.for_codec(CODEC_TYPE_AAC).with_sample_rate(rate).with_extra_data(plain.to_vec().into_boxed_slice());
-        Some(Aac { d: symphonia_codec_aac::AacDecoder::try_new(&p, &DecoderOptions::default()).ok()?, rate, ch: ch.min(2) })
+        Some(Aac { d: Way::Ours(symphonia_codec_aac::AacDecoder::try_new(&p, &DecoderOptions::default()).ok()?), rate, ch: ch.min(2) })
     }
-    pub fn reset(&mut self) { self.d.reset(); }
+    pub fn reset(&mut self) { match &mut self.d { Way::Ours(d) => d.reset(), Way::Usac(u) => { u.left.clear(); u.dry = 0; if let Some(d) = &mut u.d { d.reset(); } } } }
+    /// Something that whoever looks for the reason of silence should read, once
+    pub fn why(&mut self) -> Option<String> { match &mut self.d { Way::Usac(u) => u.why.take(), _ => None } }
     pub fn decode(&mut self, p: &[u8], out: &mut [i16]) -> usize {
-        let b = match self.d.decode(&Packet::new_from_slice(0, 0, 1024, p)) { Ok(AudioBufferRef::F32(b)) => b, _ => return 0 };
+        let d = match &mut self.d {
+            Way::Ours(d) => d,
+            Way::Usac(u) => {
+                (self.rate, self.ch) = u.packet(p);
+                let n = u.left.len().min(out.len());
+                out[..n].copy_from_slice(&u.left[..n]);
+                u.left.drain(..n);
+                return n;
+            }
+        };
+        let b = match d.decode(&Packet::new_from_slice(0, 0, 1024, p)) { Ok(AudioBufferRef::F32(b)) => b, _ => return 0 };
         let n = b.frames().min(out.len() / self.ch as usize);
         let k = b.spec().channels.count();
         for c in 0..self.ch as usize { let s = b.chan(c.min(k - 1)); for i in 0..n { out[i * self.ch as usize + c] = (s[i] * 32768.).round().clamp(-32768., 32767.) as i16; } }
@@ -190,22 +258,68 @@ pub fn register(n: &mut Nats) {
     n.n("config", |vm, a| { let c = &mv(a.j(0)).tracks[a.u(2) as usize].config; Ok(vm.arr_bytes(c) as u64) });
     n.n("sort", |_, a| Ok(mv(a.j(0)).tracks[a.u(2) as usize].hevc() as u64));
     n.n("sets", |vm, a| { let c = mv(a.j(0)).tracks[a.u(2) as usize].sets().1; Ok(vm.arr_bytes(&c) as u64) });
-    n.n("sound", |_, a| Ok(Aac::new(&mv(a.j(0)).tracks[a.u(2) as usize].config).map_or(0, crate::handle)));
+    n.n("sound", |vm, a| Ok(Aac::new(&mut *vm.host, &mv(a.j(0)).tracks[a.u(2) as usize].config).map_or(0, crate::handle)));
     n.n("rate", |_, a| Ok(aac(a.j(0)).rate as u64));
     n.n("channels", |_, a| Ok(aac(a.j(0)).ch as u64));
     n.n("closeSound", |_, a| { unsafe { drop(Box::from_raw(a.j(0) as usize as *mut Aac)) } Ok(0) });
-    n.n("resetSound", |_, a| { aac(a.j(0)).d.reset(); Ok(0) });
+    n.n("resetSound", |_, a| { aac(a.j(0)).reset(); Ok(0) });
     n.n("decode", |vm, a| {
         let p = bytes(vm, a.r(2), a.u(3) as usize);
         let o = vm.heap.bytes(a.r(4));
         let o = unsafe { std::slice::from_raw_parts_mut(o.as_mut_ptr() as *mut i16, o.len() / 2) };
-        Ok(aac(a.j(0)).decode(p, o) as u64)
+        let d = aac(a.j(0));
+        let n = d.decode(p, o);
+        if let Some(w) = d.why() { vm.host.log(5, "Sound", &w); }
+        Ok(n as u64)
     });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    struct Nobody;
+    impl crate::vm::Host for Nobody {
+        fn now(&self) -> u64 { 0 }
+        fn wall_ms(&self) -> i64 { 0 }
+        fn log(&mut self, _: i32, _: &str, _: &str) {}
+        fn random(&mut self, _: &mut [u8]) {}
+    }
+    /// The setup of xHE-AAC as in a film: 44100, two channels, 2048 samples in a packet
+    fn setup() -> Vec<u8> {
+        let (mut v, mut n) = (0u128, 0);
+        for (x, k) in [(31u128, 5), (10, 6), (4, 4), (2, 4), (4, 5), (3, 3), (2, 5), (0, 2)] { v = v << k | x; n += k; }
+        (v << (128 - n)).to_be_bytes()[..6].to_vec()
+    }
+    /// It sounds for one packet, says nothing for one, and then fails.
+    struct Odd(u32);
+    impl Foreign for Odd {
+        fn packet(&mut self, _: &[u8], out: &mut Vec<i16>) -> Result<(), String> { self.0 += 1; match self.0 { 1 => Ok(()), 2 => { out.extend([7; 4096]); Ok(()) } _ => Err("no".into()) } }
+        fn reset(&mut self) { self.0 = 0; }
+        fn form(&self) -> (u32, u32) { (48000, 2) }
+    }
+    #[test]
+    fn sound_that_only_the_system_knows() {
+        assert_eq!(usac(&setup()), Some((44100, 2, 2048)));
+        assert_eq!(usac(&[0x12, 0x10]), None);
+        assert_eq!(kind(&mut Bits::new(&[0x12, 0x10])), Some((2, 44100, 2)));
+        // nobody decodes it: silence of the same length
+        let mut a = Aac::new(&mut Nobody, &setup()).unwrap();
+        let mut o = vec![1i16; 16384];
+        for _ in 0..3 { assert_eq!(a.decode(&[1, 2, 3], &mut o), 4096); assert!(o[..4096].iter().all(|v| *v == 0)); }
+        assert_eq!((a.rate, a.ch), (44100, 2));
+        // the system decodes it, late, and gives up: the sound goes on without a sound
+        a.d = Way::Usac(Usac { d: Some(Box::new(Odd(0))), frame: 2048, silent: (44100, 2), dry: 0, left: vec![], why: None });
+        assert_eq!(a.decode(&[1], &mut o), 0);
+        assert_eq!((a.decode(&[1], &mut o), o[0], a.rate), (4096, 7, 48000));
+        let mut said = 0;
+        for _ in 0..110 { assert_eq!(a.decode(&[1], &mut o), 4096); assert_eq!(o[0], 0); said += a.why().is_some() as u32; }
+        assert_eq!(said, 2);
+        // and a small place gets it in pieces
+        let mut s = [0i16; 1000];
+        assert_eq!(a.decode(&[1], &mut s), 1000);
+        a.reset();
+        assert_eq!(a.decode(&[1], &mut o), 4096);
+    }
     /// MP4=file cargo test sound_of_a_file: writes the sound next to it, for a comparison
     #[test]
     fn sound_of_a_file() {
@@ -214,7 +328,7 @@ mod tests {
         let m = movie(find(&d, &[b"moov"]).unwrap()).unwrap();
         for t in &m.tracks { println!("{} {}x{} turn {} {} Hz {} ch, {} samples, {} key, {} us", String::from_utf8_lossy(&t.codec), t.w, t.h, t.turn, t.rate, t.ch, t.s.len(), t.s.iter().filter(|s| s.key).count(), m.us); }
         let t = m.tracks.iter().find(|t| !t.video).unwrap();
-        let mut a = Aac::new(&t.config).unwrap();
+        let mut a = Aac::new(&mut Nobody, &t.config).unwrap();
         let (mut o, mut all) = ([0i16; 4096], vec![]);
         for s in &t.s { let n = a.decode(&d[s.at as usize..][..s.size as usize], &mut o); all.extend(o[..n].iter().flat_map(|v| v.to_le_bytes())); }
         println!("{} Hz {} ch, {} bytes, first time {} us", a.rate, a.ch, all.len(), t.s[0].time);

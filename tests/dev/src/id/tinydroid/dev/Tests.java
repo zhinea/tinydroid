@@ -23,8 +23,12 @@ public final class Tests extends Instrumentation {
         try { t.run(); b.putString(REPORT_KEY_STREAMRESULT, "."); sendStatus(0, b); } catch (Throwable e) { bad++; String s = android.util.Log.getStackTraceString(e); b.putString("stack", s); b.putString(REPORT_KEY_STREAMRESULT, "\nError in " + name + ":\n" + s); sendStatus(-2, b); }
     }
     private static void eq(Object a, Object b) { if (!String.valueOf(a).equals(String.valueOf(b))) throw new AssertionError("expected:<" + b + "> but was:<" + a + ">"); }
+    private static void until(java.util.function.BooleanSupplier f) { for (int i = 0; i < 600 && !f.getAsBoolean(); i++) SystemClock.sleep(100); eq(f.getAsBoolean(), true); }
+    private static Intent another() { return new Intent().setClassName("id.tinydroid.rel", "id.tinydroid.dev.Main").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); }
     @Override public void onStart() {
         long t0 = SystemClock.uptimeMillis();
+        // (those with another app only by name. First as a tool asks that drives it: without a screen of its own)
+        if (only.endsWith("#alone")) test("alone", () -> getTargetContext().startActivity(another()));
         m = (Main) startActivitySync(new Intent(getTargetContext(), Main.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         waitForIdleSync();
         UiAutomation u = getUiAutomation();
@@ -35,6 +39,15 @@ public final class Tests extends Instrumentation {
         test("picture", () -> eq(u.takeScreenshot() != null, true));
         // (what a test that fails looks like)
         test("wrong", () -> eq("one", "two"));
+        if (only.endsWith("#away")) test("away", () -> { m.moveTaskToBack(true); getTargetContext().startActivity(another()); });
+        if (only.endsWith("#another")) test("another", () -> {
+            until(() -> m.hasWindowFocus());
+            m.startActivityForResult(another(), 7); until(() -> m.answer == Activity.RESULT_CANCELED); eq(m.hasWindowFocus(), true);
+            // the app itself, on its way out
+            runOnMainSync(() -> { m.finish(); getTargetContext().startActivity(another()); });
+        });
+        // (until somebody outside presses the button)
+        if (only.endsWith("#waits")) test("waits", () -> until(() -> m.count.getText().equals("pressed 1")));
         Bundle b = new Bundle();
         b.putString(REPORT_KEY_STREAMRESULT, "\n\nTime: " + (SystemClock.uptimeMillis() - t0) / 1000f + "\n" + (bad == 0 ? "\nOK (" + n + " tests)\n" : "\nFAILURES!!!\nTests run: " + n + ",  Failures: " + bad + "\n"));
         finish(Activity.RESULT_OK, b);

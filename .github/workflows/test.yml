@@ -1,7 +1,7 @@
 # What docs/testing.md describes, on GitHub's computers. Only while the repository is public: there the minutes cost nothing.
 name: test
 on:
-  push: { branches: [main] }
+  push: { branches: [main, next] }
   pull_request:
   public:
 permissions: { contents: read }
@@ -10,16 +10,37 @@ concurrency: { group: "test-${{ github.ref }}", cancel-in-progress: true }
 jobs:
   linux:
     if: ${{ !github.event.repository.private }}
-    runs-on: ubuntu-24.04
+    name: ${{ matrix.arm && 'linux-arm64' || 'linux' }} (${{ matrix.groups }})
+    runs-on: ${{ matrix.arm && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 75
-    # five computers at once, because one takes half an hour for all groups
+    # cargo leaves this out where CI is set, and then what was compiled the last time does not help: a minute or two instead of 20 seconds
+    env: { CARGO_INCREMENTAL: 1 }
+    # Several computers at once, each with about five minutes of tests: `kept` alone takes that long. `lang` also has the unit tests, and `jit` is quick once those are compiled.
     strategy:
       fail-fast: false
       matrix:
-        groups: [ window, lang sqlite suite plain tv, one stats keys, adb split link away jit suite2 suite3, kill damaged kept kept-damaged patch services fuzz gc ]
+        include:
+          - { id: a, groups: queries window }
+          - { id: b, groups: lang sqlite suite plain tv }
+          - { id: c, groups: one stats keys }
+          - { id: d, groups: adb split link away jit suite2 suite3 }
+          - { id: e, groups: kill damaged kept kept-damaged patch services fuzz gc }
+          - { arm: true, id: a, groups: lang sqlite one suite jit }
+          - { arm: true, id: b, groups: adb plain keys tv queries }
+          - { arm: true, id: c, groups: suite2 stats away split link services kept-damaged fuzz }
+          - { arm: true, id: d, groups: suite3 kill damaged patch gc }
+          - { arm: true, id: e, groups: kept }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: A="sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20"; $A update -q && $A install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip ffmpeg adb xvfb openbox xdotool x11-utils x11-apps
+      # Google has aapt2 and zipalign only for x86-64: on ARM64 the system runs them with qemu, and they need the C library that belongs to them. Its adb is for x86-64 as well
+      - if: matrix.arm
+        run: |
+          sudo sed -i '/^Types:/a Architectures: arm64' /etc/apt/sources.list.d/ubuntu.sources
+          printf 'Types: deb\nURIs: http://archive.ubuntu.com/ubuntu\nSuites: noble noble-updates\nComponents: main universe\nArchitectures: amd64\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n' | sudo tee /etc/apt/sources.list.d/amd64.sources
+          sudo dpkg --add-architecture amd64
+          echo "MORE=qemu-user-static libc6:amd64 libstdc++6:amd64 libgcc-s1:amd64 zlib1g:amd64 libnss3 libatk-bridge2.0-0t64 libcups2t64 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2t64 libpango-1.0-0 libcairo2" >> $GITHUB_ENV
+          echo "ADB=/usr/bin/adb" >> $GITHUB_ENV
+      - run: A="sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20"; $A update -q && $A install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip ffmpeg adb xvfb openbox xdotool x11-utils x11-apps $MORE
       # Android's system image out of Google's public package, and the build tools: 700 MB to download, so they are kept
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: android
@@ -27,22 +48,38 @@ jobs:
           path: |
             image
             ~/tinydroid-tools
-          key: android-${{ hashFiles('tools/mkimage.py', 'tools/dev/sysroot.py', 'tools/dev/setup.sh', 'tools/dev/fdroid.sh', 'tools/start.used') }}
+          key: android-${{ matrix.arm && 'arm64-chromium-1.66.1-' || '' }}${{ hashFiles('tools/mkimage.py', 'tools/dev/sysroot.py', 'tools/dev/setup.sh', 'tools/dev/fdroid.sh', 'tools/start.used') }}
       - if: steps.android.outputs.cache-hit != 'true'
-        run: bash tools/dev/setup.sh -y && bash tools/dev/fdroid.sh
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        run: bash tools/dev/setup.sh -y
+      # (what is there stays. Once one app could not be fetched, and all computers got the others without it from the cache)
+      - run: bash tools/dev/fdroid.sh || bash tools/dev/fdroid.sh
+      # These computers have no browser for the tests with web pages, and Ubuntu has one only as a snap. It lies with the tools, so it is kept, too; and it may make its sandbox.
+      # What it needs is installed above: --with-deps brings old fonts along, and the tests about letters would get those
+      - if: matrix.arm
+        run: |
+          export PLAYWRIGHT_BROWSERS_PATH=$HOME/tinydroid-tools/browser
+          npx -y playwright@1.66.1 install --no-shell chromium
+          sudo ln -s "$(ls -d "$PLAYWRIGHT_BROWSERS_PATH"/chromium-*/chrome-linux*/chrome)" /usr/local/bin/chromium
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          chromium --version
+      # what is compiled, for each of these computers, because each compiles something else. A pull request takes that of main and leaves nothing: there is room for 10 GB
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
             target
-          key: linux-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
-          restore-keys: linux-${{ hashFiles('Cargo.lock') }}-
+          key: linux-${{ runner.arch }}-${{ matrix.id }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: linux-${{ runner.arch }}-${{ matrix.id }}-${{ hashFiles('Cargo.lock') }}-
       - run: bash tools/dev/java.sh
       - run: cargo build --profile quick -p tinydroid
       - if: startsWith(matrix.groups, 'lang')
-        run: cargo test --profile quick -p tinydroid-core --lib && cargo test --profile quick -p tinydroid
+        # (on ARM64 they fall here when those of the ARM64 translator run in the same process, and nobody knows why: docs/roadmap.md. So these run alone, as the group `jit`.
+        # If the others fall as well, what was in memory then says where)
+        run: |
+          sudo sysctl -w kernel.core_pattern=/tmp/core.%p; ulimit -c unlimited
+          cargo test --profile quick -p tinydroid-core --lib ${{ matrix.arm && '-- --skip a64::jit' || '' }} && cargo test --profile quick -p tinydroid
       # these try the Windows program as well, under Wine. (And Ubuntu keeps programs from making namespaces for users, of which one.sh tries some)
-      - if: startsWith(matrix.groups, 'one')
+      - if: ${{ !matrix.arm && startsWith(matrix.groups, 'one') }}
         run: |
           sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0; sudo apt-get install -yq wine64 wine
           rustup target add x86_64-pc-windows-gnu && pip install --quiet --require-hashes -r tools/dev/zig.txt
@@ -52,6 +89,18 @@ jobs:
       - run: bash tests/all.sh ${{ matrix.groups }}
       - if: failure()
         run: grep -a FAILED target/tests/*.log; tail -n 40 target/tests/*.log
+      - if: failure() && startsWith(matrix.groups, 'lang')
+        run: |
+          ls /tmp/core.* 2> /dev/null || exit 0
+          sudo apt-get install -yq gdb > /dev/null
+          for c in /tmp/core.*; do X=$(sudo gdb -q -batch -ex 'info auxv' -c $c 2> /dev/null | sed -n 's/.*AT_EXECFN.*"\(.*\)"$/\1/p'); sudo gdb -q -batch -ex 'p $_siginfo._sifields._sigfault.si_addr' -ex 'x/14i $pc-28' -ex 'info registers' -ex 'thread apply all bt 16' $X $c 2>&1 | cut -c1-230 | head -300; done
+      - if: github.event_name == 'push' && !cancelled()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: linux-${{ runner.arch }}-${{ matrix.id }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
 
   windows:
     if: ${{ !github.event.repository.private }}
@@ -61,6 +110,42 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup target add x86_64-pc-windows-gnu && pip install --quiet --require-hashes -r tools/dev/zig.txt
       - run: cargo zigbuild --profile quick -p tinydroid --no-default-features --target x86_64-pc-windows-gnu
+
+  macos:
+    if: ${{ !github.event.repository.private }}
+    name: macos (${{ matrix.on }})
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 45
+    strategy: { fail-fast: false, matrix: { on: [ macos-15, macos-15-intel ] } }
+    env: { CARGO_INCREMENTAL: 1 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: macos-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: macos-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}-
+      # (the tests with an image need tools that are only for Linux to make their apps)
+      - run: cargo build --locked --profile quick -p tinydroid
+      - run: cargo test --locked --profile quick -p tinydroid-core -p tinydroid
+      - run: xcrun swiftc -O tools/TinyDroidWindow.swift -o target/TinyDroidWindow && target/TinyDroidWindow --test
+      - run: TINYDROID_WINDOW=$PWD/target/TinyDroidWindow cargo test --locked --profile quick -p tinydroid a_window_opens -- --ignored
+      # ANGLE from its source, once for each version of the script, and a picture that the graphics card draws with it
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: angle, key: "angle-${{ runner.arch }}-${{ hashFiles('tools/angle.py') }}" }
+      - run: "[ -f angle/libEGL.dylib ] || python3 -B tools/angle.py $(uname -m) angle; rm -rf target/angle; shasum -a 256 angle/*.dylib"
+      # (the graphics card of GitHub's Intel Macs is of the first family, and ANGLE wants the second)
+      - if: matrix.on == 'macos-15'
+        run: TINYDROID_ANGLE_DIR=$PWD/angle cargo test --locked --profile quick -p tinydroid angle_metal -- --ignored --nocapture
+      - if: github.event_name == 'push' && !cancelled()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: macos-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
 
   browser:
     if: ${{ !github.event.repository.private }}

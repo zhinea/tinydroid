@@ -55,6 +55,7 @@ public class Suite extends Activity {
         if (prop("debug.fall").length() > 0) { new Thread(() -> { throw new RuntimeException("falls") { @Override public void printStackTrace(PrintWriter w) { throw new IllegalStateException("not now"); } }; }).start(); return; }
         new Thread(() -> { all(); Rotate.last(this); Log.i("Suite", "done"); runOnUiThread(() -> v.setText(String.join("\n", out))); }, "suite").start();
     }
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (i.hasExtra("again")) results.add("again"); }
     /** testsrc of ffmpeg, 64 x 48, with B pictures; sizes and times of the pictures in it */
     static final byte[] CLIP = Base64.getDecoder().decode("AAAAAWdNQArsoj2AiAAAAwAIAAADAZB4kSywAAAAAWjvvIAAAAFliIQAJf8RxMnUDv//hsHpeUUoK9Zc69NFeLNRVLEO80jalaiGJFD1SQchm1rcX91Zff354iusgAkTPmwjNHA8qhBnYJUUxtTGoRQMR3eP9FPId8zOykxRikazabzlA3durcugrXhBW5TetE7+uquIERH01MYdjVKA55wat9EKN0vr89VgXSVcSZ0Fy2jobQnPppKsKO3kBNr23s0RXrUorCa/tjSV0tFVsrGWUi8IdZOoYtrOwjKxe2nmQTzQV0uEsZHE8Hn2PKxbGuZv6zhh8ibpxnUkQyItRCbIlr9MzyvC8XE594TWQnLvIQMcvgsppJJnxI+UfKRsA4vdsbkXCEJHNRfvumjBDl2kKopvhBnIXR1fYV3CESv3IvnG5VefZfJdllEKfOx2R+xUSFPuxCfSKA1AdY2YLQoluKRVAqF2ws4ihEMit6yEETIWA5lVCbo9Fi3vGT3YT8MkSrP3fYWZpr4/DEwfhzBipXCemD9dh3mIPhrZgnhXrC8YKqVABr71r6JtBFgkO5+wonShbwAAAAFBmiMYhT8/CM9Hwx9btd/RDheZnAAAAAFBnkFCHv+cgQAAAAEBnmJEEH+ggAAAAAFBmmY0TEMfTfjp0kRjrMRGU91f5V/sku9dL99cwuA9AAAAAUGehEURLD3/nIEAAAABAZ6lRBB/oIEAAAABQZqpNExBB2lI3FGNV9wYmnekA2Y6TlTRAAAAAUGex0UVLD3/nIAAAAABAZ7oRBB/oIA=");
     static final int[] SIZES = { 439, 24, 12, 12, 35, 14, 12, 28, 14, 12 }, TIMES = { 0, 3, 1, 2, 6, 4, 5, 9, 7, 8 };
@@ -452,6 +453,16 @@ public class Suite extends Activity {
                 StringBuilder b = new StringBuilder(); while (System.currentTimeMillis() < end && !b.toString().endsWith("server")) { byte[] x = new byte[i.available()]; eq(i.read(x), x.length); b.append(new String(x)); if (x.length == 0) Thread.sleep(1); } eq(b.toString().endsWith("hail from server"), true); eq(i.available(), 0);
             }
             File f = new File(getCacheDir(), "left"); try (FileOutputStream o = new FileOutputStream(f)) { o.write(new byte[10]); } try (FileInputStream i = new FileInputStream(f)) { eq(i.available(), 10); i.read(new byte[4]); eq(i.available(), 6); } f.delete();
+        });
+        test("skip", () -> {
+            // where nobody can seek, what is skipped is read
+            android.os.ParcelFileDescriptor[] p = android.os.ParcelFileDescriptor.createPipe(); try (OutputStream o = new android.os.ParcelFileDescriptor.AutoCloseOutputStream(p[1])) { o.write("0123456789".getBytes()); }
+            try (InputStream i = new android.os.ParcelFileDescriptor.AutoCloseInputStream(p[0])) { eq(i.skip(4), 4L); eq(i.read(), (int) '4'); eq(i.skip(0), 0L); eq(i.skip(-1), 0L); eq(i.skip(100), 5L); eq(i.read(), -1); }
+            try (InputStream i = Runtime.getRuntime().exec(new String[] { "echo", "0123456789" }).getInputStream()) { eq(i.skip(4), 4L); eq(i.read(), (int) '4'); }
+            // a stream of a known length skips to where it begins, also if that is 0
+            p = android.os.ParcelFileDescriptor.createSocketPair(); try (OutputStream o = new android.os.ParcelFileDescriptor.AutoCloseOutputStream(p[1]); InputStream i = new android.content.res.AssetFileDescriptor(p[0], 0, 3).createInputStream()) { o.write("abc".getBytes()); eq(new String(all(i)), "abc"); }
+            File f = new File(getCacheDir(), "skipped"); write(f, "0123456789");
+            try (FileInputStream i = new FileInputStream(f)) { eq(i.skip(4), 4L); eq(i.read(), (int) '4'); eq(i.skip(-2), -2L); eq(i.read(), (int) '3'); try { i.skip(-5); eq(1, 2); } catch (IOException e) { eq(e.getMessage(), "Invalid argument"); } eq(i.skip(100), 100L); eq(i.read(), -1); } f.delete();
         });
         test("selector", () -> {
             Selector q = Selector.open(); SocketChannel c = SocketChannel.open(); c.configureBlocking(false); byte[] ask = "GET /hello HTTP/1.0\r\n\r\n".getBytes(); boolean now = c.connect(new InetSocketAddress("10.0.2.2", Integer.parseInt(port))); if (now) c.write(ByteBuffer.wrap(ask)); c.register(q, now ? SelectionKey.OP_READ : SelectionKey.OP_CONNECT);

@@ -64,6 +64,9 @@ Open APK
 Settings
 设置
 
+Quick settings
+快捷设置
+
 # (the app that shows files)
 Files
 文件
@@ -111,6 +114,33 @@ Off
 
 Applies from the next app you open.
 从下次打开应用时起生效。
+
+Window
+窗口
+
+Full screen
+全屏
+
+The picture fills the whole monitor.
+画面占满整个显示器。
+
+Key: {0}
+按键：{0}
+
+Rotate screen
+旋转屏幕
+
+Turns the device on its side and back, if the app allows it.
+将设备横放或竖放（需应用支持）。
+
+Network
+网络
+
+Apps may use the network
+允许应用使用网络
+
+Turn this off and no app reaches the internet. Applies from the next app you open.
+关闭后，所有应用都无法访问互联网。从下一个打开的应用开始生效。
 
 Frames per second (FPS)
 帧率 (FPS)
@@ -175,6 +205,15 @@ For all apps. The driver alone can use hundreds of MB of RAM.
 
 Uses the least RAM. Choose this if a game looks wrong.
 最省内存。如果游戏画面异常，请选择此项。
+
+Driver of the graphics card
+显卡驱动程序
+
+Usually needs less RAM.
+通常占用的内存更少。
+
+Choose this if a game looks wrong or doesn't start.
+如果游戏画面异常或无法启动，请选择此项。
 
 Straight to the window
 直接在窗口中显示
@@ -839,8 +878,11 @@ Web pages can't be shown here
 This computer has no Chrome or Chromium
 此电脑未安装 Chrome 或 Chromium
 
-Full screen. F11 brings the window back, Esc is still the back button. The other buttons appear when the mouse touches the bottom edge.
-已进入全屏模式。按 F11 可恢复窗口模式，Esc 仍用作 Android 返回键。将鼠标移至屏幕底部边缘即可显示其他按钮。
+Full screen. {0} brings the window back, Esc is still the back button.
+已进入全屏模式。按 {0} 可恢复窗口模式，Esc 仍用作 Android 返回键。
+
+The other buttons appear when the mouse touches the bottom edge.
+将鼠标移至屏幕底部边缘即可显示其他按钮。
 
 The next time you open this game, its picture will be sharper.
 下次打开此游戏时，画面会更清晰。
@@ -900,39 +942,25 @@ Back
 Home
 主屏幕
 
-Network on
-网络已开启
-
-Network off
-网络已关闭
-
-Dynamic FPS
-动态帧率
-
-# (a button that leaves the full screen)
-Window
-窗口
-
-Full screen
-全屏
+# The menu of the window on a Mac
 
 Exit full screen
 退出全屏
 
-Dynamic (follows the monitor, as needed)
-动态（按需与显示器刷新率同步）
+File
+文件
 
-Game mode: automatic
-游戏模式：自动
+Paste
+粘贴
 
-Game mode: on
-游戏模式：开启
+Hide Tinydroid
+隐藏 Tinydroid
 
-Game mode: off
-游戏模式：关闭
+Quit Tinydroid
+退出 Tinydroid
 
-Rotate screen
-旋转屏幕
+Choose an APK to install. Other files go to Downloads.
+选择要安装的 APK。其他文件会放到“下载”中。
 
 # (in the title of the window)
 game mode
@@ -976,14 +1004,11 @@ The file can't be copied to {0}
 Keyboard
 键盘
 
-Rotate
-旋转
-
-Frames per second
-帧率
-
 Connecting
 正在连接
+
+Another page shows the screen now. Click here to have it back.
+屏幕现在显示在另一个页面中。点击此处可将其取回。
 
 Disconnected, trying again
 连接已断开，正在重试

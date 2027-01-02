@@ -33,7 +33,7 @@
         <service android:name=".Platform$Work" android:permission="android.permission.BIND_JOB_SERVICE" />
         <service android:name=".Platform$Active" android:permission="android.permission.BIND_JOB_SERVICE" />
         <activity android:name=".Phonebook$Request"><intent-filter><action android:name="android.intent.action.SENDTO" /><category android:name="android.intent.category.DEFAULT" /><data android:scheme="smsto" /></intent-filter></activity>
-        <activity android:name=".Phonebook$Screen" />
+        <activity android:name=".Phonebook$Screen" android:noHistory="true" />
         <activity android:name=".Fingers$There" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
         <activity android:name=".Fingers$Here" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
         <receiver android:name=".Phonebook$Arrived" android:permission="android.permission.BROADCAST_SMS"><intent-filter><action android:name="android.provider.Telephony.SMS_DELIVER" /></intent-filter></receiver>

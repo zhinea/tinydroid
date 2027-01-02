@@ -15,6 +15,6 @@ Only the newest release gets repairs.
 
 ## What Tinydroid does and does not protect
 
-Every file and every connection of an app goes through Tinydroid, so an ordinary app finds only its own data and what you share with it. With the network it also reaches what listens on this computer, as `10.0.2.2`, just as in the official emulator. But the native code of an app lies in the same memory as Tinydroid itself, and there is no second wall behind that, such as a virtual machine or another user of the computer.
+Every file and every connection of an app goes through Tinydroid, so an ordinary app finds only its own data and what you share with it. With the network it also reaches what listens on this computer, as `10.0.2.2`, just as in the official emulator. Only `adb` and the page of `--serve` are closed to it. But the native code of an app lies in the same memory as Tinydroid itself, and there is no second wall behind that, such as a virtual machine or another user of the computer.
 
 Treat an APK from an unknown source like a program from an unknown source: do not open it.

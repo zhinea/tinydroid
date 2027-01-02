@@ -64,6 +64,9 @@ Buka APK
 Settings
 Setelan
 
+Quick settings
+Setelan cepat
+
 # (the app that shows files)
 Files
 Berkas
@@ -111,6 +114,33 @@ Mati
 
 Applies from the next app you open.
 Berlaku mulai aplikasi berikutnya yang dibuka.
+
+Window
+Jendela
+
+Full screen
+Layar penuh
+
+The picture fills the whole monitor.
+Gambar memenuhi seluruh monitor.
+
+Key: {0}
+Tombol: {0}
+
+Rotate screen
+Putar layar
+
+Turns the device on its side and back, if the app allows it.
+Memutar perangkat ke samping dan kembali, kalau aplikasinya mengizinkan.
+
+Network
+Jaringan
+
+Apps may use the network
+Aplikasi boleh memakai jaringan
+
+Turn this off and no app reaches the internet. Applies from the next app you open.
+Matikan supaya tidak ada aplikasi yang terhubung ke internet. Berlaku mulai aplikasi berikutnya yang dibuka.
 
 Frames per second (FPS)
 Gambar per detik (FPS)
@@ -175,6 +205,15 @@ Untuk semua aplikasi. Drivernya sendiri bisa memakai ratusan MB RAM.
 
 Uses the least RAM. Choose this if a game looks wrong.
 Paling hemat RAM. Pilih ini kalau gambar sebuah game rusak.
+
+Driver of the graphics card
+Driver kartu grafis
+
+Usually needs less RAM.
+Biasanya butuh RAM lebih sedikit.
+
+Choose this if a game looks wrong or doesn't start.
+Pilih ini kalau gambar sebuah game rusak atau gamenya tidak mau terbuka.
 
 Straight to the window
 Langsung ke jendela
@@ -839,8 +878,11 @@ Halaman web tidak bisa ditampilkan di sini
 This computer has no Chrome or Chromium
 Komputer ini tidak punya Chrome atau Chromium
 
-Full screen. F11 brings the window back, Esc is still the back button. The other buttons appear when the mouse touches the bottom edge.
-Layar penuh. F11 mengembalikan jendela, Esc tetap tombol kembali. Tombol lain muncul kalau tetikus menyentuh tepi bawah.
+Full screen. {0} brings the window back, Esc is still the back button.
+Layar penuh. {0} mengembalikan jendela, Esc tetap tombol kembali.
+
+The other buttons appear when the mouse touches the bottom edge.
+Tombol lain muncul kalau tetikus menyentuh tepi bawah.
 
 The next time you open this game, its picture will be sharper.
 Mulai kali berikutnya game ini dibuka, gambarnya lebih tajam.
@@ -900,39 +942,25 @@ Kembali
 Home
 Beranda
 
-Network on
-Jaringan nyala
-
-Network off
-Jaringan mati
-
-Dynamic FPS
-FPS dinamis
-
-# (a button that leaves the full screen)
-Window
-Jendela
-
-Full screen
-Layar penuh
+# The menu of the window on a Mac
 
 Exit full screen
 Kembali ke jendela
 
-Dynamic (follows the monitor, as needed)
-Dinamis (mengikuti monitor, seperlunya)
+File
+Berkas
 
-Game mode: automatic
-Mode game otomatis
+Paste
+Tempel
 
-Game mode: on
-Mode game nyala
+Hide Tinydroid
+Sembunyikan Tinydroid
 
-Game mode: off
-Mode game mati
+Quit Tinydroid
+Keluar dari Tinydroid
 
-Rotate screen
-Putar layar
+Choose an APK to install. Other files go to Downloads.
+Pilih APK yang mau dipasang. Berkas lain masuk ke Unduhan.
 
 # (in the title of the window)
 game mode
@@ -976,14 +1004,11 @@ Berkas tidak bisa disalin ke {0}
 Keyboard
 Papan ketik
 
-Rotate
-Putar
-
-Frames per second
-Gambar per detik
-
 Connecting
 Menghubungkan
+
+Another page shows the screen now. Click here to have it back.
+Layar sekarang ada di halaman lain. Klik di sini untuk mengambilnya kembali.
 
 Disconnected, trying again
 Terputus, mencoba lagi

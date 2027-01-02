@@ -50,9 +50,9 @@ fn once(c: &Code, vals: &[u32], env: &Env, file: &mut Vec<W>) {
     for (k, v) in &c.known { file[*k as usize] = W([*v; 8]); }
     for (k, s) in &c.uni { file[*k as usize] = W([vals[*s as usize]; 8]); }
     let mut live = [W([!0; 8]); 1];
-    if !c.pre.is_empty() { unsafe { let p = file.as_mut_ptr(); run(&c.pre, &[], p, p, 1, 1, 0, live.as_mut_ptr(), env, &mut none()); } }
+    if !c.pre.is_empty() { unsafe { let p = file.as_mut_ptr(); run(&c.pre, &[], p, p, 1, 1, 0, live.as_mut_ptr(), env, &mut unpacked()); } }
 }
-fn none() -> &'static mut Blocks { thread_local! { static B: std::cell::UnsafeCell<Blocks> = std::cell::UnsafeCell::new(Blocks::new()); } B.with(|b| unsafe { &mut *b.get() }) }
+fn unpacked() -> &'static mut Blocks { thread_local! { static B: std::cell::UnsafeCell<Blocks> = std::cell::UnsafeCell::new(Blocks::new()); } B.with(|b| unsafe { &mut *b.get() }) }
 
 /// Blending with colours that cover everything is no blending.
 fn covers(m: &Mix) -> bool { m.on && m.eq == [0, 0] && matches!(m.c, [4 | 1, 5]) && matches!(m.a, [4 | 1, 5] | [1, 0]) }
@@ -158,6 +158,8 @@ fn record(c: &mut Context, mode: u32, src: Source, count: i32, inst: i32, first_
     let cyy = if pass.flip { pass.h as f32 - cy } else { cy };
     let xfb = c.xfbs.get(&c.xfb).map_or(false, |x| x.on && !x.stop);
     let mut solid = None;
+    // blocks are known by where they lie, and since the last draw call others may have come there
+    if code.tx.iter().any(|x| tex[x.samp as usize].f.blocks()) { unpacked().clear(); }
     for k in 0..inst {
         let from = pass.vtx.len();
         if from + each * rec > 1 << 28 { c.fail(OUT_OF_MEMORY); break; }
@@ -190,7 +192,7 @@ fn record(c: &mut Context, mode: u32, src: Source, count: i32, inst: i32, first_
                 }
             }
             let mut live = [W([!0; 8]); 16];
-            unsafe { run(&code.run, &code.tx, regs, file, chunks, STRIDE, 0, live.as_mut_ptr(), &env, none()); }
+            unsafe { run(&code.run, &code.tx, regs, file, chunks, STRIDE, 0, live.as_mut_ptr(), &env, unpacked()); }
             let get = |o: u16, j: usize| -> W { unsafe { if o == NOWHERE { ZERO } else if o & SHARED != 0 { *file.add((o & !SHARED) as usize) } else { *regs.add(o as usize * STRIDE + j) } } };
             for j in 0..chunks {
                 let p: [Fl; 4] = std::array::from_fn(|i| fl(&get(code.out[i], j)));

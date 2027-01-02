@@ -34,11 +34,11 @@ t_linux() {
 import atexit, fcntl, os, subprocess, sys, time
 b, image, t = sys.argv[1:]; every = []; atexit.register(lambda: [p.kill() for p in every])
 def start(n, args=None, **k): p = subprocess.Popen([b, *(args or ['--sys', image, '--data', f'{t}/{n}', '--no-adb', '--serve', '0'])], stdin=subprocess.DEVNULL, **k); every.append(p); return p
-s = os.open('/dev/full', os.O_RDWR); fcntl.flock(s, fcntl.LOCK_EX | fcntl.LOCK_NB); fcntl.lockf(s, fcntl.LOCK_EX | fcntl.LOCK_NB)
-has = dict(pass_fds=[s]); marked = dict(preexec_fn=lambda: fcntl.fcntl(s, fcntl.F_SETOWN, os.getpid()), **has)
+mac = sys.platform == 'darwin'; s, z = (os.open(n, os.O_RDWR) for n in (('/dev/null', '/dev/zero') if mac else ('/dev/full', '/dev/full'))); fcntl.flock(s, fcntl.LOCK_EX | fcntl.LOCK_NB); fcntl.lockf(z, fcntl.LOCK_EX | fcntl.LOCK_NB)
+has = dict(pass_fds=[s]); marked = has if mac else dict(preexec_fn=lambda: fcntl.fcntl(s, fcntl.F_SETOWN, os.getpid()), **has)
 l = [start(f'w{i}', **has) for i in range(3)] + [start('w3', **marked), start('w', args=['--program'], **has)]
 assert [p.wait(20) for p in l] == [3] * 5, 'it was enough to have it'
-fcntl.lockf(s, fcntl.LOCK_UN); one = start('w5', **marked); time.sleep(1.5); assert one.poll() is None, 'the one that has both is the device'
+fcntl.lockf(z, fcntl.LOCK_UN); one = start('w5', **marked); time.sleep(1.5); assert one.poll() is None, 'the one that has both is the device'
 two = start('w6', **marked); assert two.wait(9) == 3, 'two of them'
 time.sleep(.5); assert one.poll() is None, 'none of them'; one.kill(); one.wait(); os.close(s)
 # many at the same moment
@@ -56,7 +56,7 @@ END
   ok "and nobody got in between" "only3 20"
   # what scripts start
   for n in 1 2 3; do timeout 30 "$B" --sys $SYS --data $T/s$n --no-adb --log 5 --script "say in; wait 700; say out" >> $O/turns.log 2>&1 & done; wait
-  ok "scripts take turns" "[ \"\$(sed -n 's/^== //p' $O/turns.log | paste -sd' ')\" = 'in out in out in out' ]" $O/turns.log
+  ok "scripts take turns" "[ \"\$(sed -n 's/^== //p' $O/turns.log | paste -sd' ' -)\" = 'in out in out in out' ]" $O/turns.log
 }
 
 # in namespaces, which have networks, users and mounts of their own; and in containers and virtual machines, where none starts
@@ -153,8 +153,8 @@ t_wine() {
   ok "Wine: $c changes of the app" "[ \$(starts w) = $((r + c)) ]" $T/w/tinydroid.log; ok "Wine: and nobody got in between ($(sort $T/codes | uniq -c | tr -s ' \n' ' '))" "only3 5"
   ok "Wine: and the file is still locked" "! byte 0 | grep -qx 'got it'"
   adb kill-server; pkill -9 -f "Z:$T/w( |\$)"; wait $a 2> /dev/null; cp $T/w/tinydroid.log $O/w-device.log
-  # (the device that was just ended may need a moment until it lets go of it)
-  till 5 "byte 0 | grep -qx 'got it'"; byte 9 > $O/byte.log & till 5 "grep -qx 'got it' $O/byte.log"; w "$EXE" x5 --serve 0 > $O/x5.log 2>&1; r=$?; ok "Wine: who has that lock keeps others away" "[ $r = 3 ] && [ ! -e $T/x5 ]" $O/x5.log; wait $!
+  # (the device that was just ended may need a moment until it lets go of it. And whoever has it keeps it until the new one has given up, which takes seconds on a computer with too much to do)
+  till 5 "byte 0 | grep -qx 'got it'"; byte 200 > $O/byte.log 2> /dev/null & l=$!; till 20 "grep -qx 'got it' $O/byte.log"; w "$EXE" x5 --serve 0 > $O/x5.log 2>&1; r=$?; ok "Wine: who has that lock keeps others away" "[ $r = 3 ] && [ ! -e $T/x5 ]" $O/x5.log; pkill -P $l; wait $l
   # an app that breaks: the next process has the claim from one that could not say anything any more
   w "$EXE" v --no-adb --open /data/app/hello.apk --prop debug.crash=address,3 > $O/v.log 2>&1 & a=$!
   ok "Wine: one that was killed makes room" "till 30 '[ \"\$(starts v)\" = 1 ]'" $O/v.log

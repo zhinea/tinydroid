@@ -65,7 +65,7 @@ If the change can cost memory or time, measure it before and after with the scri
 | `macos` | The version for macOS until it is finished. Only what is just for macOS goes there |
 
 - Begin your branch at `next`, and choose `next` as the base of the pull request. GitHub suggests `main`.
-- One subject each. Small commits, each of which builds and passes the suite.
+- One feature or one repair each. Every line is read before it goes in, and a large change with several subjects cannot be read well, so we ask you to split such a pull request first. Small commits, each of which builds and passes the suite.
 - The first line of a commit is one plain sentence that says what changes for somebody who uses Tinydroid: "Apps that ask for the camera hear that there is none". No prefixes, no ticket numbers.
 - In the description: what was wrong or missing, what you did, how you tested it, and numbers if there are any. Write only what you have measured or tried. "Not tried on Windows" is a good sentence.
 - Everything is in English.

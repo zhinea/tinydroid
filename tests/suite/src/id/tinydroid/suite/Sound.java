@@ -115,6 +115,16 @@ class Sound {
             new android.os.Handler(t.getLooper()).post(() -> { synchronized (lock) { keep[0] = false; } for (int i = 0; i < have.size(); i++) take.accept(have.get(i), info.get(i)); });
             synchronized (lock) { long till = System.nanoTime() + 5_000_000_000L; while (!keep[1] && System.nanoTime() < till) lock.wait(100); } eq(bad[0], null); eq(keep[1], true); eq(tones(pcm.toByteArray(), 2, 44100), "440 880"); near(pcm.size() / 4 * 1000L / 44100, 1000, 80); c.release(); t.quit(); e.release();
         });
+        s.test("codec, xHE-AAC", () -> {
+            // apps send it to Android 9 and later without asking. Whoever cannot decode it says nothing for as long as it takes, and the film goes on
+            MediaFormat f = MediaFormat.createAudioFormat("audio/mp4a-latm", 44100, 2); f.setByteBuffer("csd-0", java.nio.ByteBuffer.wrap(new byte[] { (byte) 0xf9, 0x48, 0x44, 0x62, 0 }));
+            MediaCodec c = MediaCodec.createDecoderByType("audio/mp4a-latm"); c.configure(f, null, null, 0); c.start(); MediaCodec.BufferInfo b = new MediaCodec.BufferInfo(); int in = 0, out = 0; long last = -1;
+            for (long till = System.nanoTime() + 3_000_000_000L; System.nanoTime() < till && (b.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) == 0; ) {
+                int i = in > 20 ? -1 : c.dequeueInputBuffer(0); if (i >= 0) { c.getInputBuffer(i).put(new byte[] { 1, 2, 3 }); c.queueInputBuffer(i, 0, in < 20 ? 3 : 0, in * 2048 * 1000000L / 44100, in < 20 ? 0 : MediaCodec.BUFFER_FLAG_END_OF_STREAM); in++; }
+                int o = c.dequeueOutputBuffer(b, 10000); if (o >= 0) { if (b.size > 0) { eq(b.presentationTimeUs > last, true); last = b.presentationTimeUs; out += b.size; } c.releaseOutputBuffer(o, false); }
+            }
+            eq(b.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM, MediaCodec.BUFFER_FLAG_END_OF_STREAM); near(out / 4, 20 * 2048, 3 * 2048); eq(c.getOutputFormat().getInteger("sample-rate"), 44100); c.release();
+        });
         s.test("video that is shown turned", () -> {
             // an app that draws with OpenGL learns from the matrix how the camera was held; places are counted from the lower left corner
             for (int turn = 0; turn < 360; turn += 90) {
@@ -144,6 +154,35 @@ class Sound {
                 eq(p.getWidth() * p.getHeight(), 80 * 48); r.release();
             }
         });
+        s.test("Matroska in MediaPlayer", () -> {
+            // {file, length in ms, width, height, is there sound}
+            for (int[] f : new int[][] { { R.raw.mkv_video, 3000, 80, 48, 1 }, { R.raw.mkv_live, 3000, 80, 48, 0 }, { R.raw.mkv_aac, 523, 0, 0, 1 }, { R.raw.mkv_vorbis, 500, 0, 0, 1 } }) {
+                BlockingQueue<String> l = new LinkedBlockingQueue<>(); MediaPlayer p = new MediaPlayer(); android.graphics.SurfaceTexture st = new android.graphics.SurfaceTexture(false); android.view.Surface to = new android.view.Surface(st);
+                p.setOnCompletionListener(x -> l.add("end")); p.setOnErrorListener((x, w, y) -> l.add("error " + w + " " + y)); p.setOnInfoListener((x, w, y) -> w != MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START || l.add("picture"));
+                try (AssetFileDescriptor a = s.getResources().openRawResourceFd(f[0])) { p.setDataSource(a.getFileDescriptor(), a.getStartOffset(), a.getLength()); } p.setSurface(to); p.prepare();
+                near(p.getDuration(), f[1], 60); eq(p.getVideoWidth() + "x" + p.getVideoHeight(), f[2] + "x" + f[3]); StringBuilder t = new StringBuilder(); for (MediaPlayer.TrackInfo i : p.getTrackInfo()) t.append(i.getTrackType()); eq(t.toString(), (f[2] > 0 ? "1" : "") + (f[4] > 0 ? "2" : ""));
+                p.seekTo(f[1] - 300); long at = System.nanoTime(); p.start(); if (f[2] > 0) eq(l.poll(5, TimeUnit.SECONDS), "picture"); eq(l.poll(5, TimeUnit.SECONDS), "end"); near((System.nanoTime() - at) / 1000000, 360, 250); eq(p.isPlaying(), false); near(p.getCurrentPosition(), f[1], 60);
+                // from the beginning once more, then again and again, and after a stop
+                p.setLooping(true); p.start(); Thread.sleep(200); near(p.getCurrentPosition(), 200, 150); eq(p.isPlaying(), true); p.seekTo(f[1] - 100); Thread.sleep(300); eq(p.isPlaying(), true); eq(p.getCurrentPosition() < 400, true);
+                p.stop(); p.prepare(); p.start(); Thread.sleep(100); eq(p.isPlaying(), true); eq(l.poll(), null); p.release(); to.release(); st.release();
+            }
+        });
+        s.test("Matroska from the net", () -> {
+            // the second half comes only when the player has said that it waits, or never
+            byte[] d; try (InputStream i = s.getResources().openRawResource(R.raw.mkv_video)) { d = Suite.all(i); } int part = 3700;
+            for (boolean whole : new boolean[] { true, false }) try (java.net.ServerSocket at = new java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1"))) {
+                CountDownLatch more = new CountDownLatch(1);
+                Thread t = new Thread(() -> { try { for (int k = 0; ; k++) try (java.net.Socket c = at.accept()) {
+                    BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream())); while (!r.readLine().isEmpty()) { } OutputStream o = c.getOutputStream();
+                    if (k > 0) { o.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".getBytes()); continue; }
+                    o.write(("HTTP/1.1 200 OK\r\nContent-Length: " + d.length + "\r\nConnection: close\r\n\r\n").getBytes()); o.write(d, 0, part); o.flush(); more.await(9, TimeUnit.SECONDS); if (whole) o.write(d, part, d.length - part);
+                } } catch (IOException | InterruptedException e) { } }); t.start();
+                BlockingQueue<String> l = new LinkedBlockingQueue<>(); MediaPlayer p = new MediaPlayer(); p.setOnCompletionListener(x -> l.add("end")); p.setOnErrorListener((x, w, y) -> l.add("error " + w + " " + y));
+                p.setOnInfoListener((x, w, y) -> { if (w == MediaPlayer.MEDIA_INFO_BUFFERING_START) { l.add("waits"); more.countDown(); } else if (w == MediaPlayer.MEDIA_INFO_BUFFERING_END) l.add("goes on"); return true; });
+                p.setDataSource("http://127.0.0.1:" + at.getLocalPort() + "/film.mkv"); p.prepare(); near(p.getDuration(), 3000, 60); p.start(); eq(l.poll(6, TimeUnit.SECONDS), "waits");
+                if (whole) { eq(l.poll(6, TimeUnit.SECONDS), "goes on"); eq(l.poll(6, TimeUnit.SECONDS), "end"); near(p.getCurrentPosition(), 3000, 60); } else eq(l.poll(6, TimeUnit.SECONDS), "error 1 -1004"); p.release();
+            }
+        });
         s.test("films with something wrong in them", () -> {
             // a file that is damaged is refused with an IOException, or gives what can be read of it; the app never falls, and nothing goes on for ever
             java.io.File f = new java.io.File(s.getCacheDir(), "damaged.film"); java.util.Random r = new java.util.Random(5); int opened = 0; java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(1 << 16);
@@ -160,6 +199,7 @@ class Sound {
                         for (int i = 0; i < e.getTrackCount(); i++) { e.getTrackFormat(i); e.selectTrack(i); }
                         for (int again = 0; again < 2; again++) { int n = 0; while (e.getSampleTime() >= 0 && n++ < 500) { long z = e.getSampleSize(); if (z < 0) throw new Exception("a size of " + z); b.clear(); if (z <= b.capacity()) e.readSampleData(b, 0); e.advance(); } e.seekTo(1500000, again); }
                         if (k % 4 == 0) { MediaMetadataRetriever m = new MediaMetadataRetriever(); boolean ok = true; try { m.setDataSource(f.getPath()); } catch (RuntimeException x) { ok = false; } if (ok) m.getFrameAtTime(1000000, k % 8 == 0 ? MediaMetadataRetriever.OPTION_CLOSEST : MediaMetadataRetriever.OPTION_CLOSEST_SYNC); m.release(); }
+                        if (k % 20 == 0) { MediaPlayer p = new MediaPlayer(); try { p.setDataSource(f.getPath()); p.prepare(); p.seekTo(1500); p.start(); Thread.sleep(50); } catch (java.io.IOException x) { } finally { p.release(); } }
                     } catch (java.io.IOException x) { } catch (Throwable x) { throw new Exception(what.toString(), x); } finally { e.release(); }
                     t = SystemClock.uptimeMillis() - t; if (t > 3000) throw new Exception(what + " took " + t + " ms");
                 }

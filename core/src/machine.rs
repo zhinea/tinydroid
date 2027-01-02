@@ -46,7 +46,7 @@ impl Config {
         if let Some(v) = own("zone=") { self.tz = v; }
     }
 }
-pub struct Machine { pub vm: Box<Vm>, /* when the finger moved last, or 0 */ went: i64, /* a finger that began on the status bar */ pull: bool, keep: Keeper, _only: Only }
+pub struct Machine { pub vm: Box<Vm>, /* when the finger moved last, or 0 */ went: i64, /* a finger that began on the status bar */ pull: bool, /* what the quick settings heard last of how big the picture is; 0: nobody has opened them */ look: (i32, f32), keep: Keeper, _only: Only }
 /// A process has one device, never a second one beside it. That a computer has one such process is up to whoever runs it (host/src/one.rs, web/www/device.js).
 struct Only;
 static THERE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -243,9 +243,9 @@ pub fn photos() -> String {
 /// What the memory is made of, for the log: what is there by place, and what the biggest ones have in them, whether that is packed or not
 pub fn made_of(vm: &mut Vm, rss: u64, files: u64, budget: u64) -> String {
     let mb = |n: u64| (n + (1 << 19)) >> 20;
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     let code = crate::dj::held() + crate::a64::jit::held();
-    #[cfg(not(target_arch = "x86_64"))]
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     let code = 0;
     let web = crate::fw::web::memory(vm);
     format!("memory {} MB, goal {}, files {} of it: {}, translated code {}. What it has: Java {} (at least {}), photos {}{}, video frames {}, native blocks of the app {}{}",
@@ -344,7 +344,7 @@ impl Machine {
         for (k, v) in &c.props { if k == "tinydroid.zone" { let z = crate::zone::name(&mut vm, v, &region); crate::fw::os::set_prop(&mut vm, k, &z); } else { crate::fw::os::set_prop(&mut vm, k, v); } }
         vm.start()?;
         vm.start_daemons()?;
-        Ok(Machine { vm, went: 0, pull: false, keep: Keeper { budget: c.budget_mb as u64 * 1024, ..Default::default() }, _only: only })
+        Ok(Machine { vm, went: 0, pull: false, look: (0, 0.), keep: Keeper { budget: c.budget_mb as u64 * 1024, ..Default::default() }, _only: only })
     }
     /// Boot into an app (guest path of its APK) or the home screen ("").
     pub fn open(&mut self, apk: &str) -> Result<(), String> {
@@ -401,14 +401,15 @@ impl Machine {
         let d = match r { None => return 0, Some(u64::MAX) => u64::MAX, Some(t) => t.saturating_sub(now) };
         if d > 3 * MS && again > 0 && jobs > 0 { crate::near::step(&mut self.vm, now); }
         // a pause: Java that will be needed is translated, for a small part of it
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         let d = if d > 3 * MS && again > 0 && jobs > 0 { let t = self.vm.host.spent(); let more = crate::dj::ahead(&mut self.vm, d); if std::mem::take(&mut self.vm.dj.warm.slept) { self.keep.work += 50 * MS; } if let Some(c) = &mut self.vm.ext.fw.pulse.cost { c.last += self.vm.host.spent() - t; } d.min(more) } else { d };
         let d = if d > 3 * MS && again > 0 && jobs > 0 { let t = self.vm.host.spent(); let more = crate::facts::step(&mut self.vm, now, d); if let Some(c) = &mut self.vm.ext.fw.pulse.cost { c.last += self.vm.host.spent() - t; } d.min(more) } else { d };
         (if self.vm.ext.fw.ui.bar != 0 || self.vm.ext.fw.ui.meter { d.min(1_000_000_000) } else { d }).min(again).min(sound).min(jobs).min(self.vm.ext.files.fs.soon()).min(self.vm.ext.files.watch.next(now)).min(rest)
     }
     /// How long it may sleep now, if `step` has said `d` and somebody may have come since then: a finger, a key, a command, a window that wants a picture. Whoever got something to do by
     /// that has his turn when it is time for it, and not when something else would have moved.
-    pub fn rest(&self, d: u64) -> u64 {
+    pub fn rest(&mut self, d: u64) -> u64 {
+        if self.vm.ext.fw.screen.held && self.vm.host.ready() { return 0; }
         let (f, now) = (&self.vm.ext.files, self.vm.host.now());
         if f.stirred || f.watch.rang.get() { return 0; }
         self.vm.threads.iter().flatten().filter(|t| !t.dead && !t.held && !t.out && t.on == 0).fold(d, |d, t| d.min(if t.wait == Wait::None { 0 } else { t.wake_at.saturating_sub(now) }))
@@ -418,19 +419,23 @@ impl Machine {
     pub fn cooled(&self) -> u64 { self.keep.cold }
     pub fn kept(&mut self) -> (u32, u64, u64) { (self.keep.count, self.keep.ns, std::mem::take(&mut self.keep.peak)) }
     /// 0 down, 1 up, 2 move, 3 cancel. The hands of a person: those of a program are in robot.rs
-    pub fn touch(&mut self, action: i32, x: f32, y: f32) {
+    pub fn touch(&mut self, action: i32, x: f32, y: f32) { self.finger(action, 0, x, y); }
+    /// The same for a finger with a number of its own: keys of games start at 1, and a trackpad gesture uses two higher ones
+    pub fn finger(&mut self, action: i32, who: i32, x: f32, y: f32) {
         let now = self.vm.host.now();
         if action == 0 { wake(&mut self.vm, now); }
         self.vm.ext.fw.pulse.hand = now;
         // a finger on the status bar pulls down what is there, if there is something; the app hears nothing of it
-        if action == 0 { let u = &self.vm.ext.fw.ui; self.pull = u.bar != 0 && u.notes > 0 && y < crate::fw::sysui::bar_h(&self.vm) as f32; }
-        if self.pull { if action == 1 { self.tell("Ltinydroid/Notes;", "open(Ljava/lang/String;)V", ""); } return; }
-        if let Some(c) = &mut self.vm.ext.fw.pulse.cost { if c.touch == 0 { c.touch = now; } }
-        let ms = (now / 1_000_000) as i64;
-        // a screen of glass goes on saying where a finger is that rests, a mouse is silent: without a word the app would think that it is still under way
-        if action == 1 && self.went != 0 && ms >= self.went + 40 { crate::fw::input::inject(&mut self.vm, InputEv { action: 2, x, y, time: now as i64, key: 0, meta: 0 }); }
-        self.went = if action == 2 { ms } else { 0 };
-        crate::fw::input::inject(&mut self.vm, InputEv { action, x, y, time: now as i64, key: 0, meta: 0 });
+        if action == 0 && who == 0 { let u = &self.vm.ext.fw.ui; self.pull = u.bar != 0 && u.notes > 0 && y < crate::fw::sysui::bar_h(&self.vm) as f32; }
+        if self.pull { if action == 1 && who == 0 { self.tell("Ltinydroid/Notes;", "open(Ljava/lang/String;)V", ""); } return; }
+        if who == 0 {
+            if let Some(c) = &mut self.vm.ext.fw.pulse.cost { if c.touch == 0 { c.touch = now; } }
+            let ms = (now / 1_000_000) as i64;
+            // a screen of glass goes on saying where a finger is that rests, a mouse is silent: without a word the app would think that it is still under way
+            if action == 1 && self.went != 0 && ms >= self.went + 40 { crate::fw::input::inject(&mut self.vm, InputEv { action: 2, x, y, time: now as i64, key: 0, meta: 0 }); }
+            self.went = if action == 2 { ms } else { 0 };
+        }
+        crate::fw::input::inject(&mut self.vm, InputEv { action, x, y, time: now as i64, key: 0, meta: who });
     }
     /// The wheel of a mouse was turned over this point, or two fingers moved on a touchpad: go on by so much. `notch`: it comes in big steps.
     pub fn wheel(&mut self, x: f32, y: f32, dx: f32, dy: f32, notch: bool) {
@@ -472,6 +477,11 @@ impl Machine {
     /// Hold the device another way: 0 to 3 quarters of a turn; "" for the other one of upright and lying. It counts for apps that do not ask for
     /// one of them.
     pub fn turn(&mut self, how: &str) { self.tell("Ltinydroid/Wm;", "user(Ljava/lang/String;)V", how) }
+    /// The panel with what one changes often opens above the app in front, or closes. It is as big as other things on that monitor: `inch`, so many of its pixels are an inch there (0: nobody
+    /// knows), and `zoom`, so many are as wide as a pixel of the device.
+    pub fn quick(&mut self, inch: i32, zoom: f32) { self.look = (inch, zoom); self.tell("Ltinydroid/Quick;", "toggle(Ljava/lang/String;)V", &format!("{inch} {zoom}")) }
+    /// The picture may have another size than before. This costs nothing as long as it has not.
+    pub fn spread(&mut self, inch: i32, zoom: f32) { if self.look.0 != 0 && self.look != (inch, zoom) { self.look = (inch, zoom); self.tell("Ltinydroid/Quick;", "spread(Ljava/lang/String;)V", &format!("{inch} {zoom}")) } }
     /// Who draws OpenGL from the next app on: "gpu", "cpu", or "auto" as it fits
     pub fn gl(&mut self, how: &str) { self.tell("Ltinydroid/Prefs;", "gl(Ljava/lang/String;)V", how) }
     /// May native code use several processors, from the next app on: "auto", or "1" for one only
@@ -509,5 +519,24 @@ mod tests {
         let mut c = Config::default();
         c.here("de-AT,de-AT".into(), "+60".into(), None, "fps=30\nzone=Asia/Tokyo\n");
         assert_eq!((c.locale.as_str(), c.tz.as_str()), ("de-AT", "Asia/Tokyo"));
+    }
+    struct Window(std::rc::Rc<std::cell::Cell<bool>>);
+    impl Host for Window {
+        fn now(&self) -> u64 { 0 }
+        fn wall_ms(&self) -> i64 { 0 }
+        fn log(&mut self, _: i32, _: &str, _: &str) {}
+        fn random(&mut self, _: &mut [u8]) {}
+        fn ready(&mut self) -> bool { self.0.get() }
+    }
+    #[test]
+    fn a_window_that_wants_a_picture_wakes_the_device() {
+        let wants = std::rc::Rc::new(std::cell::Cell::new(false));
+        let mut m = Machine { vm: Vm::new(Box::new(Window(wants.clone()))), went: 0, pull: false, look: (0, 0.), keep: Keeper::default(), _only: Only };
+        m.vm.ext.fw.screen.held = true;
+        assert_eq!(m.rest(1000 * MS), 1000 * MS, "the window takes no picture yet");
+        wants.set(true);
+        assert_eq!(m.rest(1000 * MS), 0, "the window waits for the picture that was held");
+        m.vm.ext.fw.screen.held = false;
+        assert_eq!(m.rest(1000 * MS), 1000 * MS, "there is no new picture");
     }
 }

@@ -66,19 +66,19 @@ impl Tune {
 struct Packets { d: Kind, out: Vec<i16>, rate: u32, ch: u32 }
 enum Kind { Raw, Mp3(Option<mp3::Mp3>), Vorbis(vorbis::Vorbis), Flac(flac::Flac), Opus(Box<opus::Opus>), Aac(Option<super::media::Aac>) }
 impl Packets {
-    fn new(mime: &str, rate: u32, ch: u32, a: &[u8], b: &[u8]) -> Option<Packets> {
+    fn new(host: &mut dyn crate::vm::Host, mime: &str, rate: u32, ch: u32, a: &[u8], b: &[u8]) -> Option<Packets> {
         let d = match mime {
             "audio/raw" => Kind::Raw,
             "audio/mpeg" => Kind::Mp3(None),
             "audio/vorbis" => Kind::Vorbis(vorbis::Vorbis::new(a, b)?),
             "audio/opus" => Kind::Opus(Box::new(if a.is_empty() { opus::Opus::plain(ch as usize) } else { opus::Opus::new(a)? })),
             "audio/flac" => Kind::Flac(flac::Flac::new(a)?),
-            "audio/mp4a-latm" => Kind::Aac(if a.is_empty() { None } else { Some(super::media::Aac::new(a)?) }),
+            "audio/mp4a-latm" => Kind::Aac(if a.is_empty() { None } else { Some(super::media::Aac::new(host, a)?) }),
             _ => return None,
         };
         Some(Packets { d, out: vec![], rate, ch })
     }
-    fn packet(&mut self, mut p: &[u8]) {
+    fn packet(&mut self, host: &mut dyn crate::vm::Host, mut p: &[u8]) {
         self.out.clear();
         match &mut self.d {
             Kind::Raw => self.out.extend(p.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]))),
@@ -100,19 +100,19 @@ impl Packets {
                     let mut n = p.len();
                     if p[0] == 0xff && p[1] & 0xf6 == 0xf0 && p.len() > 9 {
                         n = ((p[3] as usize & 3) << 11 | (p[4] as usize) << 3 | p[5] as usize >> 5).clamp(7, p.len());
-                        if d.is_none() { let (o, i, c) = ((p[2] >> 6) + 1, p[2] >> 2 & 15, (p[2] & 1) << 2 | p[3] >> 6); *d = super::media::Aac::new(&[o << 3 | i >> 1, i << 7 | c << 3]); }
+                        if d.is_none() { let (o, i, c) = ((p[2] >> 6) + 1, p[2] >> 2 & 15, (p[2] & 1) << 2 | p[3] >> 6); *d = super::media::Aac::new(host, &[o << 3 | i >> 1, i << 7 | c << 3]); }
                         let head = if p[1] & 1 == 0 { 9 } else { 7 };
                         if let Some(d) = d { aac(d, &p[head.min(n)..n], &mut self.out); }
                     } else if let Some(d) = d { aac(d, p, &mut self.out); }
                     p = &p[n..];
                 }
-                if let Some(d) = d { (self.rate, self.ch) = (d.rate, d.ch); }
+                if let Some(d) = d { (self.rate, self.ch) = (d.rate, d.ch); if let Some(w) = d.why() { host.log(5, "Sound", &w); } }
             }
         }
     }
     fn reset(&mut self) { self.out.clear(); match &mut self.d { Kind::Raw | Kind::Flac(_) => {} Kind::Opus(o) => o.reset(), Kind::Mp3(m) => { if let Some(m) = m { m.reset(); } } Kind::Vorbis(v) => v.reset(), Kind::Aac(d) => { if let Some(d) = d { d.reset(); } } } }
 }
-fn aac(d: &mut super::media::Aac, p: &[u8], out: &mut Vec<i16>) { let n = out.len(); out.resize(n + 4096, 0); let k = d.decode(p, &mut out[n..]); out.truncate(n + k); }
+fn aac(d: &mut super::media::Aac, p: &[u8], out: &mut Vec<i16>) { let n = out.len(); out.resize(n + 16384, 0); let k = d.decode(p, &mut out[n..]); out.truncate(n + k); }
 fn packets(h: i64) -> &'static mut Packets { unsafe { &mut *(h as usize as *mut Packets) } }
 fn tune(h: i64) -> &'static mut Tune { unsafe { &mut *(h as usize as *mut Tune) } }
 
@@ -202,9 +202,10 @@ pub fn register(n: &mut Nats) {
     n.n("start", |vm, a| {
         let mime = vm.str_get(a.r(0));
         let b = |r: Ref| if r == 0 { vec![] } else { vm.heap.bytes(r).to_vec() };
-        Ok(Packets::new(&mime, a.u(1), a.u(2), &b(a.r(3)), &b(a.r(4))).map_or(0, crate::handle))
+        let (c, d) = (b(a.r(3)), b(a.r(4)));
+        Ok(Packets::new(&mut *vm.host, &mime, a.u(1), a.u(2), &c, &d).map_or(0, crate::handle))
     });
-    n.n("packet", |_, a| { let p = packets(a.j(0)); p.packet(unsafe { std::slice::from_raw_parts(a.j(2) as usize as *const u8, a.u(4) as usize) }); Ok(p.out.len() as u64 * 2) });
+    n.n("packet", |vm, a| { let p = packets(a.j(0)); p.packet(&mut *vm.host, unsafe { std::slice::from_raw_parts(a.j(2) as usize as *const u8, a.u(4) as usize) }); Ok(p.out.len() as u64 * 2) });
     n.n("take", |_, a| { let p = packets(a.j(0)); unsafe { std::ptr::copy_nonoverlapping(p.out.as_ptr() as *const u8, a.j(2) as usize as *mut u8, p.out.len() * 2); } Ok(0) });
     n.n("rate", |_, a| Ok(packets(a.j(0)).rate as u64));
     n.n("channels", |_, a| Ok(packets(a.j(0)).ch as u64));

@@ -12,12 +12,13 @@ impl Adb {
     pub fn new(port: u16, m: &mut Machine) -> Result<Adb, String> {
         let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("adb: port {port}: {e}"))?;
         let _ = l.set_nonblocking(true);
+        crate::net::listens(&l);
         on(m);
         Ok(Adb { l, c: vec![], buf: vec![] })
     }
     /// An adb server looks for emulators when it starts; one that runs already wants to be told.
     pub fn hello(port: u16) {
-        let to = std::env::var("ANDROID_ADB_SERVER_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(5037u16);
+        let to = crate::net::adb_server();
         if !(5555..=5585).contains(&port) || port % 2 == 0 { return; }
         if let Ok(mut s) = TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, to)), std::time::Duration::from_millis(50)) { use std::io::Write; let m = format!("host:emulator:{port}"); let _ = s.write_all(format!("{:04x}{m}", m.len()).as_bytes()); }
     }
@@ -69,6 +70,7 @@ impl Adb {
         let mut v = k.split(',');
         let l: TcpListener = unsafe { back(v.next()?)? };
         let _ = l.set_nonblocking(true);
+        crate::net::listens(&l);
         sock::alone(raw(&l));
         on(m);
         Some(Adb { l, c: v.filter_map(|x| { let (f, s) = x.split_once(':')?; let f = unsafe { back(f)? }; quick(&f); let mut c = Conn::resume(s)?; c.listen(m); Some((f, c)) }).collect(), buf: vec![] })
