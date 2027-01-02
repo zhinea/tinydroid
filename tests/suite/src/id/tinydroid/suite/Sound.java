@@ -64,7 +64,7 @@ class Sound {
                 Thread.sleep(100); if (k == 0) e.flush();
             }
             eq(e.dequeueOutputBuffer(b, 1000000), MediaCodec.INFO_OUTPUT_FORMAT_CHANGED); eq(e.getOutputFormat().getInteger(MediaFormat.KEY_SAMPLE_RATE), 44100); eq(e.dequeueOutputBuffer(b, 1000000) >= 0, true); e.release();
-            Set<String> l = new TreeSet<>(); for (MediaCodecInfo i : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) l.addAll(Arrays.asList(i.getSupportedTypes())); for (String t : new String[] { "audio/mp4a-latm", "audio/mpeg", "audio/raw", "audio/vorbis", "audio/flac", "audio/opus", "video/avc" }) eq(l.contains(t), true);
+            Set<String> l = new TreeSet<>(); for (MediaCodecInfo i : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) l.addAll(Arrays.asList(i.getSupportedTypes())); for (String t : new String[] { "audio/mp4a-latm", "audio/mpeg", "audio/raw", "audio/vorbis", "audio/flac", "audio/opus", "video/avc", "video/x-vnd.on2.vp9" }) eq(l.contains(t), true);
             eq(new MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(MediaFormat.createAudioFormat("audio/mp4a-latm", 48000, 2)) != null, true);
         });
         s.test("extractor", () -> {
@@ -244,6 +244,31 @@ class Sound {
             // ten bits for a sample: an app has to hear that this does not work, and then it takes its own decoder
             MediaCodec t = MediaCodec.createDecoderByType("video/hevc"); MediaFormat m = MediaFormat.createVideoFormat("video/hevc", 64, 48); m.setByteBuffer("csd-0", java.nio.ByteBuffer.wrap(android.util.Base64.decode("AAAAAUABDAH//wIgAAADAJAAAAMAAAMAHpWYCQAAAAFCAQECIAAAAwCQAAADAAADAB6gIIMTZZWaryvAWgIAAAMAAgAAAwAUEAAAAAFEAcFz0Yk=", 0))); boolean no = false;
             try { t.configure(m, null, null, 0); t.start(); } catch (IllegalStateException x) { no = true; } eq(no, true); t.release();
+        });
+        s.test("VP9", () -> {
+            // a solid frame in three packets, all 86/156/103: one key frame and two inter frames
+            MediaCodecInfo info = null; for (MediaCodecInfo i : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) if (Arrays.asList(i.getSupportedTypes()).contains("video/x-vnd.on2.vp9")) info = i;
+            eq(info != null, true);
+            MediaCodecInfo.CodecCapabilities p = info.getCapabilitiesForType("video/x-vnd.on2.vp9"); eq(p.profileLevels.length + " " + p.profileLevels[0].profile, "1 " + MediaCodecInfo.CodecProfileLevel.VP9Profile0);
+            eq(new MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(MediaFormat.createVideoFormat("video/x-vnd.on2.vp9", 1920, 1080)), info.getName());
+            byte[][] packets = { { (byte) 130, 73, (byte) 131, 66, 0, 3, (byte) 240, 3, (byte) 246, 0, 56, 36, 28, 24, 0, 0, 0, 32, 0, 0, 120, (byte) 185, (byte) 255, (byte) 255, (byte) 251, (byte) 250, 32, 6, 63, (byte) 255, (byte) 255, (byte) 252, 24, (byte) 225, (byte) 195, (byte) 255, (byte) 255, (byte) 254, (byte) 220, 80, 102, 107, 16, (byte) 144, 0 }, { (byte) 134, 0, 64, (byte) 146, (byte) 156, 0, 64, 0, 0, 2, 0, 0, 84, 112 } };
+            MediaCodec c = MediaCodec.createDecoderByType("video/x-vnd.on2.vp9"); c.configure(MediaFormat.createVideoFormat("video/x-vnd.on2.vp9", 64, 64), null, null, 0); c.start();
+            MediaCodec.BufferInfo b = new MediaCodec.BufferInfo(); StringBuilder o = new StringBuilder(); int sent = 0, got = 0; boolean eos = false;
+            for (long till = System.nanoTime() + 5_000_000_000L; System.nanoTime() < till && got < 3; ) {
+                int i = c.dequeueInputBuffer(1000);
+                if (i >= 0) {
+                    if (sent < 3) { byte[] d = packets[Math.min(sent, 1)]; c.getInputBuffer(i).put(d); c.queueInputBuffer(i, 0, d.length, sent++ * 100000L, 0); }
+                    else if (!eos) { eos = true; c.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM); }
+                }
+                int k = c.dequeueOutputBuffer(b, 1000);
+                if (k >= 0) {
+                    if (b.size > 0) { java.nio.ByteBuffer y = c.getOutputBuffer(k); o.append(y.get(0) & 255).append('/').append(y.get(4096) & 255).append('/').append(y.get(4096 + 1024) & 255).append(' '); got++; }
+                    c.releaseOutputBuffer(k, false);
+                }
+            }
+            eq(o.toString(), "86/156/103 86/156/103 86/156/103 ");
+            eq(c.getOutputFormat().getInteger(MediaFormat.KEY_WIDTH) + "x" + c.getOutputFormat().getInteger(MediaFormat.KEY_HEIGHT), "64x64");
+            c.release();
         });
         s.test("a codec that is flushed while somebody waits for it", () -> {
             MediaCodec c = MediaCodec.createDecoderByType("video/avc"); c.configure(MediaFormat.createVideoFormat("video/avc", 64, 48), null, null, 0); c.start();

@@ -237,7 +237,8 @@ pub struct Core {
     /// pictures in other hands that are not decoded yet; nobody brings more input
     owed: usize, closed: bool,
 }
-pub struct Decoder { c: Rc<RefCell<Core>> }
+pub struct Decoder { inner: Inner }
+enum Inner { Core(Rc<RefCell<Core>>), Vp9(crate::vp9::Vp9) }
 
 impl Drop for Decoder { fn drop(&mut self) { self.close(); } }
 impl Decoder {
@@ -245,21 +246,24 @@ impl Decoder {
     pub fn new() -> Decoder { Decoder::with(crate::h264::reader()) }
     /// H.265
     pub fn hevc() -> Decoder { Decoder::with(crate::h265::reader()) }
+    /// VP9
+    pub fn vp9() -> Decoder { Decoder { inner: Inner::Vp9(crate::vp9::Vp9::new()) } }
     fn with(r: Box<dyn Reader>) -> Decoder {
-        Decoder { c: Rc::new_cyclic(|w| {
+        Decoder { inner: Inner::Core(Rc::new_cyclic(|w| {
             let mut plan = r.fresh(true);
             plan.told().job = Job::Plan;
             plan.told().core = w.clone();
             RefCell::new(Core { plan, real: r, todo: VecDeque::new(), n: 0, shown: -1, wanted: -1, owed: 0, closed: false })
-        }) }
+        })) }
     }
-    fn close(&mut self) { let mut c = self.c.borrow_mut(); c.closed = true; c.plan = c.plan.fresh(false); c.rest(); }
+    fn close(&mut self) { if let Inner::Core(c) = &self.inner { let mut c = c.borrow_mut(); c.closed = true; c.plan = c.plan.fresh(false); c.rest(); } }
     /// One access unit with start codes. Parameter sets alone are fine too.
     pub fn push(&mut self, d: &[u8], pts: i64) {
+        let c = match &mut self.inner { Inner::Core(c) => c, Inner::Vp9(v) => return v.push(d, pts) };
         let mut at = vec![];
         let mut i = 0;
         while i + 3 <= d.len() { if d[i + 2] > 1 { i += 3; } else if d[i] == 0 && d[i + 1] == 0 && d[i + 2] == 1 { at.push(i + 3); i += 3; } else { i += 1; } }
-        let mut c = self.c.borrow_mut();
+        let mut c = c.borrow_mut();
         for (k, s) in at.iter().enumerate() {
             let mut e = if k + 1 < at.len() { at[k + 1] - 3 } else { d.len() };
             while e > *s && d[e - 1] == 0 { e -= 1; }
@@ -272,22 +276,33 @@ impl Decoder {
         c.order();
     }
     /// Size of the pictures to come: whole, and the part to show.
-    pub fn size(&self) -> Option<(usize, usize, [usize; 4])> { self.c.borrow().plan.size() }
+    pub fn size(&self) -> Option<(usize, usize, [usize; 4])> {
+        match &self.inner { Inner::Core(c) => c.borrow().plan.size(), Inner::Vp9(v) => v.size() }
+    }
     /// The next picture in the order of display, or the promise of it
     pub fn frame(&mut self) -> Option<Rc<Shot>> {
-        let f = self.c.borrow_mut().plan.told().out.pop_front()?;
-        Some(f.shot())
+        match &mut self.inner {
+            Inner::Core(c) => { let f = c.borrow_mut().plan.told().out.pop_front()?; Some(f.shot()) }
+            Inner::Vp9(v) => v.frame(),
+        }
     }
     /// Units that could not be decoded
-    pub fn bad(&self) -> u32 { self.c.borrow().real.heard().bad }
+    pub fn bad(&self) -> u32 { match &self.inner { Inner::Core(c) => c.borrow().real.heard().bad, Inner::Vp9(v) => v.bad() } }
     /// Forget everything but the parameter sets (a jump in the stream). Pictures in other hands stay what they are.
-    pub fn flush(&mut self) { let n = Decoder::with(self.c.borrow().plan.fresh(true)); *self = n; }
+    pub fn flush(&mut self) {
+        if let Inner::Vp9(v) = &mut self.inner { v.flush(); } else if let Inner::Core(c) = &self.inner { let n = Decoder::with(c.borrow().plan.fresh(true)); *self = n; }
+    }
     /// No more input: show what is left.
-    pub fn drain(&mut self) { let mut c = self.c.borrow_mut(); c.plan.finish(); c.plan.told().show(0); c.order(); }
+    pub fn drain(&mut self) {
+        match &mut self.inner {
+            Inner::Core(c) => { let mut c = c.borrow_mut(); c.plan.finish(); c.plan.told().show(0); c.order(); }
+            Inner::Vp9(v) => v.drain(),
+        }
+    }
     /// Is there something that `work` should do now?
-    pub fn due(&self) -> bool { self.c.borrow().next(None) }
+    pub fn due(&self) -> bool { match &self.inner { Inner::Core(c) => c.borrow().next(None), Inner::Vp9(v) => v.due() } }
     /// Decode up to `n` macroblocks of what is due. True when that is done.
-    pub fn work(&mut self, n: usize) -> bool { self.c.borrow_mut().turn(n, None) }
+    pub fn work(&mut self, n: usize) -> bool { match &mut self.inner { Inner::Core(c) => c.borrow_mut().turn(n, None), Inner::Vp9(v) => v.work(n) } }
 }
 impl Core {
     /// Hand on what the headers have told.

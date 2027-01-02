@@ -22,14 +22,14 @@ import java.util.Map;
 
 /**
  * MediaCodec and MediaCodecList. Their native methods end up here, in static methods of
- * the same name: there are two decoders for pictures, for H.264 and H.265, and they are part of the runtime. Each
+ * the same name: there are three decoders for pictures, for H.264, H.265 and VP9, and they are part of the runtime. Each
  * MediaCodec has a thread that feeds it, a few macroblocks at a time, and that hands
  * pictures to the surface when their time has come. Those for sound go from packet to packet.
  */
 public final class Codec implements Runnable {
     /** All decoders: the first ones are for pictures, the others for sound (Tune). */
-    private static final int FILMS = 2;
-    private static final String[] NAMES = { "OMX.tinydroid.avc.decoder", "OMX.tinydroid.hevc.decoder", "OMX.tinydroid.aac.decoder", "OMX.tinydroid.mp3.decoder", "OMX.tinydroid.vorbis.decoder", "OMX.tinydroid.raw.decoder", "OMX.tinydroid.flac.decoder", "OMX.tinydroid.opus.decoder" }, MIMES = { MediaFormat.MIMETYPE_VIDEO_AVC, MediaFormat.MIMETYPE_VIDEO_HEVC, MediaFormat.MIMETYPE_AUDIO_AAC, MediaFormat.MIMETYPE_AUDIO_MPEG, MediaFormat.MIMETYPE_AUDIO_VORBIS, MediaFormat.MIMETYPE_AUDIO_RAW, MediaFormat.MIMETYPE_AUDIO_FLAC, MediaFormat.MIMETYPE_AUDIO_OPUS };
+    private static final int FILMS = 3;
+    private static final String[] NAMES = { "OMX.tinydroid.avc.decoder", "OMX.tinydroid.hevc.decoder", "OMX.tinydroid.vp9.decoder", "OMX.tinydroid.aac.decoder", "OMX.tinydroid.mp3.decoder", "OMX.tinydroid.vorbis.decoder", "OMX.tinydroid.raw.decoder", "OMX.tinydroid.flac.decoder", "OMX.tinydroid.opus.decoder" }, MIMES = { MediaFormat.MIMETYPE_VIDEO_AVC, MediaFormat.MIMETYPE_VIDEO_HEVC, MediaFormat.MIMETYPE_VIDEO_VP9, MediaFormat.MIMETYPE_AUDIO_AAC, MediaFormat.MIMETYPE_AUDIO_MPEG, MediaFormat.MIMETYPE_AUDIO_VORBIS, MediaFormat.MIMETYPE_AUDIO_RAW, MediaFormat.MIMETYPE_AUDIO_FLAC, MediaFormat.MIMETYPE_AUDIO_OPUS };
     private static int find(String[] l, String s) { for (int i = 0; i < l.length; i++) if (l[i].equalsIgnoreCase(s)) return i; return -1; }
     /** Pictures ready for the app before it takes them; the decoder makes them when they are about to be shown. */
     private static final int AHEAD = 2;
@@ -43,7 +43,7 @@ public final class Codec implements Runnable {
     private static void log(MediaCodec c, String s) { android.util.Log.d("Codec", System.identityHashCode(c) % 1000 + " " + Thread.currentThread().getName() + ": " + s); }
 
     // ---- the decoder: core/src/fw/codec.rs ----
-    /** 0: H.264, 1: H.265 */
+    /** 0: H.264, 1: H.265, 2: VP9 */
     static native long open(int kind);
     /** Were there parameter sets, and does it know everything that they ask for? 0: there were none, 1: yes, -1: no */
     static native int fits(long d);
@@ -131,8 +131,10 @@ public final class Codec implements Runnable {
         if (gone) throw new IllegalStateException("codec is released already");
         if (kind >= FILMS) { if (ear == 0) ear = Tune.start(MIMES[kind], num(MediaFormat.KEY_SAMPLE_RATE, 44100), num(MediaFormat.KEY_CHANNEL_COUNT, 2), csd(0), csd(1)); if (ear == 0) throw new IllegalStateException("start failed"); }
         else if (dec == 0) {
+            if (kind == 2 && num(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.VP9Profile0) != MediaCodecInfo.CodecProfileLevel.VP9Profile0) throw new IllegalStateException("start failed: " + MIMES[kind] + " of a kind that this decoder does not know");
             dec = open(kind);
-            for (int i = 0; i < 3; i++) { Object o = format.get("csd-" + i); if (o instanceof ByteBuffer) { byte[] b = new byte[((ByteBuffer) o).remaining()]; ((ByteBuffer) o).duplicate().get(b); long p = mem.allocateMemory(b.length + 1); for (int k = 0; k < b.length; k++) mem.putByte(p + k, b[k]); push(dec, p, b.length, 0); mem.freeMemory(p); } }
+            // VP9 has no parameter sets; anything in csd is a codec config record, which the decoder does not take
+            if (kind != 2) for (int i = 0; i < 3; i++) { Object o = format.get("csd-" + i); if (o instanceof ByteBuffer) { byte[] b = new byte[((ByteBuffer) o).remaining()]; ((ByteBuffer) o).duplicate().get(b); long p = mem.allocateMemory(b.length + 1); for (int k = 0; k < b.length; k++) mem.putByte(p + k, b[k]); push(dec, p, b.length, 0); mem.freeMemory(p); } }
             work(dec, 1);
             // ten bits for a sample, for example: the app has to know now that it needs something else
             if (fits(dec) < 0) { close(dec); dec = 0; throw new IllegalStateException("start failed: " + MIMES[kind] + " of a kind that this decoder does not know"); }
@@ -244,7 +246,7 @@ public final class Codec implements Runnable {
                 d = dec;
                 decoding = true;
             }
-            if (i != null && i.size > 0) push(d, in + (long) each * i.i + i.off, i.size, i.time);
+            if (i != null && i.size > 0 && !(kind == 2 && (i.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0)) push(d, in + (long) each * i.i + i.off, i.size, i.time);
             boolean last = i != null && (i.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
             if (last) drain(d);
             while (!work(d, 300)) { if (!shows.isEmpty()) synchronized (this) { long now = System.nanoTime(); while (!shows.isEmpty() && shows.peek().at <= now + 1000000) show(shows.poll(), now); } Thread.yield(); }
@@ -453,9 +455,9 @@ public final class Codec implements Runnable {
             return caps(l, new int[0], f, c);
         }
         // ten bits are not among them: apps have their own ways for that
-        int[] p = i == 1 ? new int[] { MediaCodecInfo.CodecProfileLevel.HEVCProfileMain } : new int[] { MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline, MediaCodecInfo.CodecProfileLevel.AVCProfileMain, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh, 0x10000, 0x80000 };
+        int[] p = i == 1 ? new int[] { MediaCodecInfo.CodecProfileLevel.HEVCProfileMain } : i == 2 ? new int[] { MediaCodecInfo.CodecProfileLevel.VP9Profile0 } : new int[] { MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline, MediaCodecInfo.CodecProfileLevel.AVCProfileMain, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh, 0x10000, 0x80000 };
         MediaCodecInfo.CodecProfileLevel[] l = new MediaCodecInfo.CodecProfileLevel[p.length];
-        for (int k = 0; k < p.length; k++) { l[k] = new MediaCodecInfo.CodecProfileLevel(); l[k].profile = p[k]; l[k].level = i == 1 ? MediaCodecInfo.CodecProfileLevel.HEVCMainTierLevel41 : MediaCodecInfo.CodecProfileLevel.AVCLevel41; }
+        for (int k = 0; k < p.length; k++) { l[k] = new MediaCodecInfo.CodecProfileLevel(); l[k].profile = p[k]; l[k].level = i == 1 ? MediaCodecInfo.CodecProfileLevel.HEVCMainTierLevel41 : i == 2 ? MediaCodecInfo.CodecProfileLevel.VP9Level62 : MediaCodecInfo.CodecProfileLevel.AVCLevel41; }
         int[] colors = { MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar };
         Map<String, Object> f = new HashMap<>(), c = new HashMap<>();
         f.put(MediaFormat.KEY_MIME, MIMES[i]);

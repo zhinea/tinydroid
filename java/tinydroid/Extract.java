@@ -50,14 +50,18 @@ final class Extract {
                 wide = 0; format.put(MediaFormat.KEY_MIME, mime);
                 if (video) { format.put(MediaFormat.KEY_WIDTH, v[2]); format.put(MediaFormat.KEY_HEIGHT, v[3]); if (v[4] != 0) format.put(MediaFormat.KEY_ROTATION, v[4]); } else { format.put(MediaFormat.KEY_SAMPLE_RATE, v[6]); format.put(MediaFormat.KEY_CHANNEL_COUNT, v[7]); }
             } else if (video) {
-                boolean hevc = Player.sort(m, t) == 1;
-                format.put(MediaFormat.KEY_MIME, hevc ? MediaFormat.MIMETYPE_VIDEO_HEVC : MediaFormat.MIMETYPE_VIDEO_AVC); format.put(MediaFormat.KEY_WIDTH, v[2]); format.put(MediaFormat.KEY_HEIGHT, v[3]);
+                int kind = Player.sort(m, t);
+                format.put(MediaFormat.KEY_MIME, kind == 1 ? MediaFormat.MIMETYPE_VIDEO_HEVC : kind == 2 ? MediaFormat.MIMETYPE_VIDEO_VP9 : MediaFormat.MIMETYPE_VIDEO_AVC); format.put(MediaFormat.KEY_WIDTH, v[2]); format.put(MediaFormat.KEY_HEIGHT, v[3]);
                 if (v[4] != 0) format.put(MediaFormat.KEY_ROTATION, v[4]);
-                wide = (c[hevc ? 21 : 4] & 3) + 1;
-                // sets of parameters, each with a start code in front
-                int at = 5;
-                if (hevc) format.put("csd-0", ByteBuffer.wrap(Player.sets(m, t)));
-                else for (int k = 0; k < 2; k++) { java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); for (int left = c[at++] & (k == 0 ? 31 : 255); left > 0; left--) { int l = (c[at] & 255) << 8 | c[at + 1] & 255; o.write(0); o.write(0); o.write(0); o.write(1); o.write(c, at + 2, l); at += 2 + l; } format.put("csd-" + k, ByteBuffer.wrap(o.toByteArray())); }
+                if (kind == 2) wide = 0;
+                else {
+                    boolean hevc = kind == 1;
+                    wide = (c[hevc ? 21 : 4] & 3) + 1;
+                    // sets of parameters, each with a start code in front
+                    int at = 5;
+                    if (hevc) format.put("csd-0", ByteBuffer.wrap(Player.sets(m, t)));
+                    else for (int k = 0; k < 2; k++) { java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); for (int left = c[at++] & (k == 0 ? 31 : 255); left > 0; left--) { int l = (c[at] & 255) << 8 | c[at + 1] & 255; o.write(0); o.write(0); o.write(0); o.write(1); o.write(c, at + 2, l); at += 2 + l; } format.put("csd-" + k, ByteBuffer.wrap(o.toByteArray())); }
+                }
             } else { wide = 0; format.put(MediaFormat.KEY_MIME, MediaFormat.MIMETYPE_AUDIO_AAC); format.put(MediaFormat.KEY_SAMPLE_RATE, v[6]); format.put(MediaFormat.KEY_CHANNEL_COUNT, v[7]); format.put("csd-0", ByteBuffer.wrap(c)); }
             int most = 0;
             for (int k = 0; k < n; k++) { Player.sample(m, t, k, q); if (fits()) most = Math.max(most, (int) q[1]); }

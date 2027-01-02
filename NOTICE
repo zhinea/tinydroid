@@ -58,6 +58,10 @@ The program is the file tinydroid (Linux), the file whose name begins with tinyd
       By the image-rs developers; the package names no holder.
     Licence: MIT or Apache-2.0; used under [Apache-2.0]
 
+  rusty_vp9 0.4.0, https://crates.io/crates/rusty_vp9/0.4.0
+      Copyright 2026 Mata Network
+    Licence: [Apache-2.0]
+
   byteorder-lite 0.1.0, https://github.com/image-rs/byteorder-lite
       Copyright (c) 2015 Andrew Gallant
     Licence: Unlicense or MIT; used under [MIT]

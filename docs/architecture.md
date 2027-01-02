@@ -295,7 +295,7 @@ Games may use the graphics card of the PC: `--gl gpu`, or the settings. Without 
 
 ## Video and sound
 
-H.264 and H.265 (8 bits, progressive) are decoded in `core/src/h264` and `core/src/h265`, with common parts in `video.rs`. They are announced as codecs of the device (`Codec.java`). For AV1 and VP9, apps have to bring a decoder of their own, which runs through the translator. Video with 10 bits is refused when the codec starts, so that the app can choose another decoder.
+H.264 and H.265 (8 bits, progressive) are decoded in `core/src/h264` and `core/src/h265`; VP9 (8 bits, 4:2:0) in `core/src/vp9`, through the pure-Rust crate `rusty_vp9`. They share `video.rs` and are announced as codecs of the device (`Codec.java`). For AV1, apps have to bring a decoder of their own, which runs through the translator. Video with 10 bits is refused when the codec starts, so that the app can choose another decoder.
 
 A frame is a promise. The decoder first reads only the headers, to know which frames there are and in what order, and makes the contents just before somebody looks. A player that asks for eleven frames in advance gets eleven promises, not nine megabytes.
 
