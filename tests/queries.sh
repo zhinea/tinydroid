@@ -14,7 +14,7 @@ part() { echo "<$1 android:name=\"$2\" $3>${4:+<intent-filter>$4</intent-filter>
 opens="$(part activity x.Opens 'android:exported="true"' "<action ${A}VIEW\" /><category android:name=\"android.intent.category.DEFAULT\" /><category android:name=\"android.intent.category.BROWSABLE\" /><data android:scheme=\"tiny\" android:host=\"droid\" android:pathPrefix=\"/in\" />")"
 wide="$(part activity x.Wide 'android:exported="true"' "<action ${A}VIEW\" /><category android:name=\"android.intent.category.DEFAULT\" /><data android:scheme=\"wide\" />")"
 other() { apk id.tinydroid.other.$1 30 ${3:-1} "" "$2"; }
-other plain
+apk id.tinydroid.other.plain 30 1 '<uses-feature android:name="id.tinydroid.plugin" />' '<meta-data android:name="id.tinydroid.plugin.name" android:value="demo" />'
 other opens "$opens$wide$(part activity x.Takes 'android:exported="true"' "<action ${A}SEND\" /><category android:name=\"android.intent.category.DEFAULT\" /><data android:mimeType=\"image/png\" />")"
 other holds "$(part provider x.Holds 'android:exported="true" android:authorities="tiny.first;tiny.second"')$(part service x.Works 'android:exported="true"' "<action ${a}WORK\" />")$(part service x.Off 'android:exported="true" android:enabled="false"' "<action ${a}OFF\" />")$(part receiver x.Hears 'android:exported="true"' "<action ${A}BOOT_COMPLETED\" /><action ${a}NEWS\" />")$(part provider x.Files 'android:exported="true" android:authorities="tiny.files"' "<action ${a}FILES\" />")"
 other hides "$(part provider x.Holds 'android:exported="false" android:authorities="tiny.hidden"')$(part service x.Works 'android:exported="false"' "<action ${a}HIDDEN\" />")"
@@ -136,5 +136,7 @@ ok "to be rid of an app says nothing about whether it is there" '[ "$(said none 
 tells open plain; for k in $(seq 40); do [ "$(a shell pidof id.tinydroid.other.plain)" = 4321 ] && break; sleep 0.2; done
 ok "one that is not seen opens all the same" '[ "$(a shell pidof id.tinydroid.other.plain)" = 4321 ]'
 ok "an app sees the tests that run in it" 'a shell am instrument -w id.tinydroid.ask.tests/id.tinydroid.queries.Tests | tee -a $T/log | grep -q "seen=true true"'
+again every; tell every meta id.tinydroid.other.plain
+W1="every meta"; ok "getInstalledPackages and getInstalledApplications include features and meta-data" "heard 'queries: every meta id.tinydroid.other.plain feat=true val=demo aval=demo'"
 $ADB kill-server; kill $M; wait $M 2> /dev/null; [ -z "$LOGTO" ] || cat $T/first $T/log > $LOGTO
 rm -rf $T; echo "$N ok, $F failed"; [ $F = 0 ]

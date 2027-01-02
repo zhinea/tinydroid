@@ -214,14 +214,16 @@ public abstract class Pm extends IPackageManager.Stub {
         PackageParser.Package p = pkg(n);
         return p == null ? null : PackageParser.generateApplicationInfo(p, flags | 0x2000 /* disabled until used */, st, 0);
     }
-    public PackageInfo getPackageInfo(String n, int flags, int user) {
-        PackageParser.Package p = pkg(n);
-        if (p == null) return null;
+    private PackageInfo info(PackageParser.Package p, int flags, long time) {
         ArraySet<String> g = new ArraySet<>();
-        if ((flags & 0x1000) != 0) for (String s : p.requestedPermissions) if (perm(s, n) == 0) g.add(s);
+        if ((flags & 0x1000) != 0) for (String s : p.requestedPermissions) if (perm(s, p.packageName) == 0) g.add(s);
         // as long as nobody says so, it does not matter whether a component could run before the user unlocks the phone
         if ((flags & (PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE)) == 0) flags |= PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE;
-        return PackageParser.generatePackageInfo(p, null, flags, installed, installed, g, st, 0);
+        return PackageParser.generatePackageInfo(p, null, flags, time, time, g, st, 0);
+    }
+    public PackageInfo getPackageInfo(String n, int flags, int user) {
+        PackageParser.Package p = pkg(n);
+        return p == null ? null : info(p, flags, installed);
     }
     public PackageInfo getPackageInfoVersioned(VersionedPackage v, int flags, int user) { return getPackageInfo(v.getPackageName(), flags, user); }
     /** The groups of Linux that come with permissions: the one that may open sockets (AID_INET) */
@@ -267,8 +269,28 @@ public abstract class Pm extends IPackageManager.Stub {
         }
         return p;
     }
-    public ParceledListSlice getInstalledPackages(int flags, int user) { ArrayList<PackageInfo> l = new ArrayList<>(); if (app != null) l.add(getPackageInfo(app.packageName, flags, 0)); for (Apps.App a : seen()) l.add(brief(a, flags)); l.add(getPackageInfo("android", flags, 0)); return new ParceledListSlice<>(l); }
-    public ParceledListSlice getInstalledApplications(int flags, int user) { ArrayList<ApplicationInfo> l = new ArrayList<>(); if (app != null) l.add(getApplicationInfo(app.packageName, flags, 0)); for (Apps.App a : seen()) l.add(Apps.info(a).applicationInfo); l.add(getApplicationInfo("android", flags, 0)); return new ParceledListSlice<>(l); }
+    /** Flags that need the APK's manifest, not just the cached summary in `Apps.App`. */
+    private static final int FULL = PackageManager.GET_ACTIVITIES | PackageManager.GET_RECEIVERS | PackageManager.GET_SERVICES | PackageManager.GET_PROVIDERS | PackageManager.GET_INSTRUMENTATION | PackageManager.GET_META_DATA | PackageManager.GET_SHARED_LIBRARY_FILES | PackageManager.GET_PERMISSIONS | PackageManager.GET_CONFIGURATIONS;
+    public ParceledListSlice getInstalledPackages(int flags, int user) {
+        ArrayList<PackageInfo> l = new ArrayList<>();
+        if (app != null) l.add(getPackageInfo(app.packageName, flags, 0));
+        for (Apps.App a : seen()) {
+            PackageParser.Package p = (flags & FULL) != 0 ? pkg(a) : null;
+            l.add(p != null ? info(p, flags, a.time) : brief(a, flags));
+        }
+        l.add(getPackageInfo("android", flags, 0));
+        return new ParceledListSlice<>(l);
+    }
+    public ParceledListSlice getInstalledApplications(int flags, int user) {
+        ArrayList<ApplicationInfo> l = new ArrayList<>();
+        if (app != null) l.add(getApplicationInfo(app.packageName, flags, 0));
+        for (Apps.App a : seen()) {
+            PackageParser.Package p = (flags & (PackageManager.GET_META_DATA | PackageManager.GET_SHARED_LIBRARY_FILES)) != 0 ? pkg(a) : null;
+            l.add(p != null ? PackageParser.generateApplicationInfo(p, flags | 0x2000 /* disabled until used */, st, 0) : Apps.info(a).applicationInfo);
+        }
+        l.add(getApplicationInfo("android", flags, 0));
+        return new ParceledListSlice<>(l);
+    }
     /** With a SIM card this is a phone, without one a tablet: apps that want a number ask for it. */
     private static final String[] PHONE = { "android.hardware.telephony", "android.hardware.telephony.gsm" };
     private static boolean phone() { return "READY".equals(android.os.SystemProperties.get("gsm.sim.state")); }

@@ -76,7 +76,20 @@ public class Queries extends Activity {
     private void find(Intent i) { say("finds " + getPackageManager().queryIntentActivities(i, 0).stream().map(Queries::name).sorted().collect(Collectors.joining(" ")) + ", best " + name(getPackageManager().resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY))); }
     /** queries.sh wants to know once more, or who takes something, or that another one opens, or goes */
     @Override protected void onNewIntent(Intent i) {
-        String open = i.getStringExtra("open"), away = i.getStringExtra("away"), find = i.getStringExtra("find"), start = i.getStringExtra("start");
+        String open = i.getStringExtra("open"), away = i.getStringExtra("away"), find = i.getStringExtra("find"), start = i.getStringExtra("start"), meta = i.getStringExtra("meta");
+        if (meta != null) {
+            PackageManager m = getPackageManager();
+            boolean feat = false; String val = null, aval = null;
+            for (PackageInfo p : m.getInstalledPackages(PackageManager.GET_CONFIGURATIONS | PackageManager.GET_META_DATA | PackageManager.GET_SIGNING_CERTIFICATES)) {
+                if (!p.packageName.equals(meta)) continue;
+                if (p.reqFeatures != null) for (FeatureInfo f : p.reqFeatures) if ("id.tinydroid.plugin".equals(f.name)) feat = true;
+                if (p.applicationInfo != null && p.applicationInfo.metaData != null) val = p.applicationInfo.metaData.getString("id.tinydroid.plugin.name");
+            }
+            for (ApplicationInfo a : m.getInstalledApplications(PackageManager.GET_META_DATA))
+                if (a.packageName.equals(meta) && a.metaData != null) aval = a.metaData.getString("id.tinydroid.plugin.name");
+            say("meta " + meta + " feat=" + feat + " val=" + val + " aval=" + aval);
+            return;
+        }
         try {
             if (find != null) { find(Intent.parseUri(find, 0)); return; }
             if (start != null) { startActivity(Intent.parseUri(start, 0)); return; }
