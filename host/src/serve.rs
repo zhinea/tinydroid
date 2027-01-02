@@ -42,16 +42,13 @@ pub trait Front {
     fn title(&mut self, _t: &str) {}
     /// Ask somebody for a file. False: there is no way to
     fn pick(&mut self) -> bool { false }
-    /// Has somebody switched the network there? The app starts again with it, or without.
-    fn network(&mut self) -> bool { false }
     /// Has somebody closed it?
     fn closing(&mut self) -> bool { false }
     /// It is not there any more, and will not come back.
     fn gone(&self) -> bool { false }
 }
 /// `data`: the storage folder, for files that are dropped on the page. `open`: an app that came that way.
-/// `net`: whether apps may use the network, if that can be switched here; `asked`: somebody wants it the other way; `close`: the window is to go
-pub struct Serve { l: TcpListener, c: Option<Client>, pub net: Option<bool>, asked: bool, close: bool, pub data: String, pub open: Option<String>, pub size: (i32, i32) }
+pub struct Serve { l: TcpListener, c: Option<Client>, pub data: String, pub open: Option<String>, pub size: (i32, i32) }
 /// A file on its way in: what is there so far, where it goes, and how many bytes are missing
 struct Gift { f: std::fs::File, part: String, dir: String, name: String, left: u64 }
 /// `busy`: so many parts of the picture are on their way to the window; `new`: it has not got any yet; `held`: the keys that are down there;
@@ -64,8 +61,6 @@ fn b64(d: &[u8]) -> String { let a = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmno
 impl Client {
     fn new(s: TcpStream, up: bool) -> Client { let _ = s.set_nonblocking(true); let _ = s.set_nodelay(true); Client { #[cfg(target_os = "macos")] frame: None, literal: std::env::var_os("TINYDROID_LITERAL_ROWS").is_some(), long: (0, vec![]), gift: None, s, up, sound: false, inp: vec![], out: vec![], busy: 0, new: true, held: vec![] } }
     fn send(&mut self, op: u8, d: &[u8]) { self.piece(op, d, true) }
-    /// Is it the window of a Mac, and no page?
-    fn window(&self) -> bool { #[cfg(target_os = "macos")] { self.frame.is_some() } #[cfg(not(target_os = "macos"))] { false } }
     /// A message can come in pieces: the first one says what it is, the others are 0.
     fn piece(&mut self, op: u8, d: &[u8], last: bool) {
         self.out.push(if last { 0x80 } else { 0 } | op);
@@ -158,8 +153,8 @@ pub fn take(data: &str, path: &str) -> Option<(String, bool)> {
     g.done()
 }
 impl Serve {
-    pub fn new(port: u16) -> Result<Serve, String> { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("port {port}: {e}"))?; let _ = l.set_nonblocking(true); Ok(Serve { l, c: None, net: None, asked: false, close: false, data: String::new(), open: None, size: (0, 0) }) }
-    pub fn resume(s: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::os::sock::alone(raw(&l)); Some(Serve { net: None, asked: false, close: false, data: String::new(), open: None, size: (0, 0), l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); c.sound = v.get(2) == Some(&"1"); #[cfg(target_os = "macos")] if v.get(3) == Some(&"shm") { c.frame = crate::os::frame::Frame::open(); } c }) }) } }
+    pub fn new(port: u16) -> Result<Serve, String> { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("port {port}: {e}"))?; let _ = l.set_nonblocking(true); Ok(Serve { l, c: None, data: String::new(), open: None, size: (0, 0) }) }
+    pub fn resume(s: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::os::sock::alone(raw(&l)); Some(Serve { data: String::new(), open: None, size: (0, 0), l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); c.sound = v.get(2) == Some(&"1"); #[cfg(target_os = "macos")] if v.get(3) == Some(&"shm") { c.frame = crate::os::frame::Frame::open(); } c }) }) } }
     /// The page is gone, or another one takes its place: nobody says any more that a key comes up there.
     fn part(&mut self, m: &mut Machine) {
         if let Some(c) = self.c.take() {
@@ -174,10 +169,10 @@ impl Front for Serve {
     fn opened(&mut self) -> Option<String> { self.open.take() }
     /// The window of a Mac has a dialog for files, and sends what somebody chooses there as the page sends what is dropped on it. A page may open none without a click of its own.
     fn pick(&mut self) -> bool {
-        self.c.as_mut().filter(|c| c.up && c.window()).is_some_and(|c| { c.send(1, b"pick"); c.flow() })
+        #[cfg(target_os = "macos")]
+        if let Some(c) = self.c.as_mut().filter(|c| c.up && c.frame.is_some()) { c.send(1, b"pick"); return c.flow(); }
+        false
     }
-    fn network(&mut self) -> bool { std::mem::take(&mut self.asked) }
-    fn closing(&mut self) -> bool { std::mem::take(&mut self.close) }
     fn turned(&mut self, w: i32, h: i32) { self.size = (w, h); }
     /// Sleep until something happens on a socket, at most `ns`.
     fn sleep(&self, ns: u64, more: Vec<(crate::os::sock::Sock, bool)>) {
@@ -204,7 +199,7 @@ impl Front for Serve {
         }
         let c = match &mut self.c { Some(c) => c, None => return };
         // (it may know from an app that was there before that somebody writes)
-        if std::mem::take(&mut c.new) { c.send(1, format!("fps {}", m.vm.ext.fw.pulse.rate).as_bytes()); c.send(1, format!("typing {}", m.vm.ext.fw.keymap.typing as i32).as_bytes()); if let Some(n) = self.net { c.send(1, format!("net {}", n as i32).as_bytes()); } m.expose(IRect::new(0, 0, i32::MAX >> 1, i32::MAX >> 1)); }
+        if std::mem::take(&mut c.new) { c.send(1, format!("fps {}", m.vm.ext.fw.pulse.rate).as_bytes()); c.send(1, format!("typing {}", m.vm.ext.fw.keymap.typing as i32).as_bytes()); m.expose(IRect::new(0, 0, i32::MAX >> 1, i32::MAX >> 1)); }
         let mut ok = c.flow();
         while let Some((op, d)) = c.next() {
             if op == 8 { ok = false; break; }
@@ -221,12 +216,7 @@ impl Front for Serve {
             match (w[0], v.len()) {
                 ("file", _) => { let (n, name) = w.get(1).and_then(|x| x.split_once(' ')).unwrap_or(("", "")); c.gift = n.parse().ok().and_then(|n| Gift::new(&self.data, n, name)); }
                 ("done", _) => { let r = c.gift.take().and_then(|g| g.done()); match r { Some((n, true)) => self.open = Some(format!("/data/app/{n}")), r => { tinydroid_core::fw::sysui::toast(&mut m.vm, &r.map_or(tr!("The file can't be copied").into(), |x| tr!("Copied to Downloads: {0}", x.0)), 5000); } } }
-                // what only a window has
-                ("full", 1) => m.tell("Ltinydroid/Prefs;", "full(Ljava/lang/String;)V", if v[0] != 0. { "1" } else { "0" }),
-                ("game", _) => if let Some(how) = w.get(1).filter(|x| ["auto", "on", "off"].contains(*x)) { m.game(how) },
-                ("net", _) => self.asked = self.net.is_some(),
-                ("close", _) => self.close = c.window(),
-                ("ok", _) => c.busy = c.busy.saturating_sub(1), ("sound", _) => c.sound = true, ("turn", _) => m.turn(""), ("meter", _) => m.tell("Ltinydroid/Prefs;", "meter(Ljava/lang/String;)V", ""), ("fps", 1) => m.fps(v[0] as u32), ("t", 3) => m.touch(v[0] as i32, v[1], v[2]), ("w", 5) => m.wheel(v[0], v[1], v[2], v[3], v[4] != 0.), ("k", 3) => { let k = v[1] as i32; if !tinydroid_core::keymap::PAD.contains(&k) { c.held.retain(|h| *h != k); if v[0] == 0. { c.held.push(k); } } m.key(v[0] as i32, k, v[2] as i32); } ("x", _) => m.text(w.get(1).unwrap_or(&"")), ("c", _) => m.compose(w.get(1).unwrap_or(&"")), _ => {} }
+                ("ok", _) => c.busy = c.busy.saturating_sub(1), ("sound", _) => c.sound = true, ("turn", _) => m.turn(""), ("quick", _) => m.quick(), ("meter", _) => m.tell("Ltinydroid/Prefs;", "meter(Ljava/lang/String;)V", ""), ("fps", 1) => m.fps(v[0] as u32), ("t", 3) => m.touch(v[0] as i32, v[1], v[2]), ("w", 5) => m.wheel(v[0], v[1], v[2], v[3], v[4] != 0.), ("k", 3) => { let k = v[1] as i32; if !tinydroid_core::keymap::PAD.contains(&k) { c.held.retain(|h| *h != k); if v[0] == 0. { c.held.push(k); } } m.key(v[0] as i32, k, v[2] as i32); } ("x", _) => m.text(w.get(1).unwrap_or(&"")), ("c", _) => m.compose(w.get(1).unwrap_or(&"")), _ => {} }
         }
         if !ok { self.part(m); }
     }
@@ -309,13 +299,6 @@ mod tests {
         page.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
         page.read_exact(&mut b).unwrap();
         assert_eq!(&b, b"\x81\x04pick");
-        // and only the window can close the device
-        assert!(s.c.as_ref().unwrap().window());
-        s.c.as_mut().unwrap().frame = None;
-        assert!(!s.c.as_ref().unwrap().window());
-        // what somebody asked for is done once
-        (s.asked, s.close) = (true, true);
-        assert!(s.network() && s.closing() && !s.network() && !s.closing());
     }
     /// A piece of a message as a browser sends it
     fn piece(op: u8, last: bool, d: &[u8]) -> Vec<u8> {

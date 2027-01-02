@@ -372,7 +372,7 @@ impl Tour {
         if !there { match Adb::new(self.port) { Some(a) => { self.a = a; r.note("adb can be connected again"); } None => { r.note("adb cannot be connected again"); return false; } } }
         true
     }
-    fn button(&self, i: i32) { let mut c = Rect::default(); unsafe { GetClientRect(self.w, &mut c); let at = ((c.b - 20) << 16 | (c.r * super::window::middle(i) / 100) & 0xffff) as isize; PostMessageW(self.w, 0x201, 1, at); PostMessageW(self.w, 0x202, 0, at); } }
+    fn button(&self, i: i32) { let mut c = Rect::default(); unsafe { GetClientRect(self.w, &mut c); let (l, r) = crate::bar::place(i, c.r, 44 * super::window::dpi() / 96); let at = ((c.b - 20) << 16 | (l + r) / 2 & 0xffff) as isize; PostMessageW(self.w, 0x201, 1, at); PostMessageW(self.w, 0x202, 0, at); } }
     /// Nothing happens on the screen: how much does the processor have to do?
     fn calm(&self, r: &mut Report, what: &str) {
         let work = || { let mut t = [Time::default(); 4]; let ok = unsafe { let p = t.as_mut_ptr(); GetProcessTimes(self.old, p, p.add(1), p.add(2), p.add(3)) } != 0; let f = |t: Time| ((t.hi as u64) << 32 | t.lo as u64) as f64 / 1e4; ok.then(|| f(t[2]) + f(t[3])) };
@@ -451,9 +451,15 @@ fn turns(r: &mut Report, a: &All) {
     let _ = c.wait();
 }
 /// Do the pictures come as evenly as somebody has chosen? The screen for settings has something that moves all the time.
-fn rates(r: &mut Report, a: &mut Adb) {
-    a.shell("am start -n id.tinydroid.home/.Settings");
+fn rates(r: &mut Report, t: &mut Tour) {
+    t.button(crate::bar::MORE);
     rest(1500);
+    let a = &mut t.a;
+    // the last line of the panel leads to the settings
+    a.shell("input keyevent 20 20 20 20 20 20 20 20 66");
+    rest(1500);
+    // what moves stands below the rates: a line further down gets the focus, and then one sees it
+    a.shell("input keyevent 20 20 20 20 20 20 20 20 20 20");
     let mut l = vec![];
     let mut fine = true;
     // more than the monitor shows are not drawn, and those that are fit its own beat
@@ -493,20 +499,20 @@ fn tour(r: &mut Report, a: &All) {
         let mut t = match c { Some(a) => Tour { log: log.clone(), port: at, a, w, pid, old: unsafe { OpenProcess(0x10_1000, 0, pid) } }, None => return false };
         t.memory(r, "on the home screen");
         t.calm(r, "the home screen at rest");
-        rates(r, &mut t.a);
+        rates(r, &mut t);
         let open = |c: &str| { let c = c.to_string(); move |t: &mut Tour| { t.a.shell(&format!("am start -n {c}")); } };
         let suite = "id.tinydroid.suite/.Suite";
-        if !(t.go(r, "from the home screen to an app", "id.tinydroid.hello", open("id.tinydroid.hello/.MainActivity")) && t.go(r, "back with the Home button", "id.tinydroid.home", |t| t.button(1)) && t.go(r, "to another app", "id.tinydroid.suite", open(suite))) { return false; }
+        if !(t.go(r, "from the home screen to an app", "id.tinydroid.hello", open("id.tinydroid.hello/.MainActivity")) && t.go(r, "back with the Home button", "id.tinydroid.home", |t| t.button(crate::bar::HOME)) && t.go(r, "to another app", "id.tinydroid.suite", open(suite))) { return false; }
         let e = Instant::now() + Duration::from_secs(300);
         // (without an answer the app has ended in the middle of it)
         let done = loop { match t.a.shell("logcat -d -v raw -s Suite:I") { Some(x) if x.lines().any(|l| l.trim() == "done") => break true, None => { r.note("adb lost its connection: the app stopped halfway"); break false } _ => {} } if Instant::now() > e || !rest(500) { break false; } };
         r.is(done, "the test app runs in the window");
         t.memory(r, "in the test app");
-        if !(t.go(r, "straight from one app to another", "id.tinydroid.hello", open("id.tinydroid.hello/.MainActivity")) && t.go(r, "to the home screen again", "id.tinydroid.home", |t| t.button(1)) && t.go(r, "to the app once more", "id.tinydroid.hello", open("id.tinydroid.hello/.MainActivity"))) { return false; }
+        if !(t.go(r, "straight from one app to another", "id.tinydroid.hello", open("id.tinydroid.hello/.MainActivity")) && t.go(r, "to the home screen again", "id.tinydroid.home", |t| t.button(crate::bar::HOME)) && t.go(r, "to the app once more", "id.tinydroid.hello", open("id.tinydroid.hello/.MainActivity"))) { return false; }
         // the same way there and back some more times: it once took a second now and then, because the window waited for a picture that nobody had to paint
         let mut ways = [vec![], vec![]];
         for k in 0..12 {
-            let w = if k % 2 == 0 { t.way("id.tinydroid.home", |t| t.button(1)) } else { t.way("id.tinydroid.hello", open("id.tinydroid.hello/.MainActivity")) };
+            let w = if k % 2 == 0 { t.way("id.tinydroid.home", |t| t.button(crate::bar::HOME)) } else { t.way("id.tinydroid.hello", open("id.tinydroid.hello/.MainActivity")) };
             match w { Some((ms, true, true)) => ways[k % 2].push(ms.to_string()), _ => break }
         }
         r.is(ways[1].len() == 6, &format!("six times there and back: to the home screen {} ms, to the app {} ms", ways[0].join(" "), ways[1].join(" ")));

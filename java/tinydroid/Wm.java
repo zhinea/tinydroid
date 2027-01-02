@@ -458,7 +458,7 @@ public abstract class Wm extends IWindowManager.Stub {
         }
         return null;
     }
-    private static void home(int action) { if (action != 1) return; if (Pm.get().home()) Atm.get().home(); else Atm.get().leave("home"); }
+    private static void home(int action) { if (action != 1) return; Quick.shut(); if (Pm.get().home()) Atm.get().home(); else Atm.get().leave("home"); }
     /** With the key Meta held down, Enter goes home and Backspace goes back; the key comes up as what it went down. */
     private int shortcut, shortcutFor;
     private int shortcut(int action, int key, int meta) {

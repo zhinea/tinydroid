@@ -35,7 +35,7 @@ public final class Prefs {
         try { return Integer.parseInt(s.isEmpty() ? get("fps", "0") : s); } catch (NumberFormatException e) { return 0; }
     }
     public static void fps(int n) { android.os.SystemProperties.set("tinydroid.fps", ""); put("fps", "" + n); apply(); decide(); }
-    /** From the host: its menu, its console */
+    /** From the host: its console */
     static void fps(String n) { fps(Integer.parseInt(n)); }
     /** Does the status bar say how many pictures there were? */
     public static boolean meter() { return get("meter", "0").equals("1"); }
@@ -117,6 +117,10 @@ public final class Prefs {
     public static String gl() { return get("gl", "auto"); }
     public static void gl(String v) { put("gl", v.equals("auto") ? null : v); }
     /** Do pictures that the graphics card has drawn go into the window by themselves? */
+    /** May apps use the network? The host reads it when the next app starts. */
+    public static boolean net() { return !get("net", "").equals("0"); }
+    public static void net(boolean on) { put("net", on ? null : "0"); }
+
     public static boolean straight() { return !get("straight", "1").equals("0"); }
     public static void straight(boolean on) { put("straight", on ? null : "0"); }
 
@@ -154,7 +158,6 @@ public final class Prefs {
     static void look(String s) { if (!looks && Pm.get().app.applicationInfo.category == android.content.pm.ApplicationInfo.CATEGORY_UNDEFINED && !Pm.get().toolkit() && Look.alone()) { looks = true; decide(); } }
     private static void decide() {
         String g = game();
-        Sys.host("chosen " + g);
         boolean on = !Pm.get().home() && (g.equals("on") || !g.equals("off") && (looks || Pm.get().game()));
         if (on == playing) return;
         playing = on;

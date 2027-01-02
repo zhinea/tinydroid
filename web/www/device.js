@@ -204,6 +204,7 @@ const on = {
   key(m) { if (running) { ex.key(m.a, m.code, m.meta || 0); loop(); } },
   text(m) { if (running) { ex.text(...put(m.s)); loop(); } },
   compose(m) { if (running) { ex.compose(...put(m.s)); loop(); } },
+  quick() { if (running) { ex.quick(); loop(); } },
   save() { if (running) save(); },
   sound() { heard = true; if (running) ex.sound(); },
 };

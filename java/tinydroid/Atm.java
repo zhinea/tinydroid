@@ -307,7 +307,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
     }
     private void save(java.io.File f) {
         ArrayList<Act> l = new ArrayList<>();
-        for (Act a : stack) if (!a.finishing) l.add(a);
+        for (Act a : stack) if (!a.finishing && !Setup.own(a.info.name)) l.add(a);
         again = 0;
         save(f, l);
     }

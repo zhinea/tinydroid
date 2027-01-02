@@ -38,10 +38,10 @@ button,.file{font:inherit;font-weight:600;min-height:44px;padding:9px 18px;borde
 .wait span{font-size:15px;color:#c3c9d6}
 .wait .bar{width:70%;background:#39414f}
 .wait .bar i{background:#fff}
-.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding-top:6px}
-.keys button{background:none;border:0;padding:0}
+.keys{display:flex;padding-top:6px}#set{margin-left:auto}/* whoever has a keyboard does not need the button that brings one */#kb{display:none}@media(pointer:coarse){#kb{display:inline-flex}}
+.keys button{background:none;border:0;padding:0;width:64px;min-height:40px;border-radius:20px}
 .keys button:hover{background:#262d3b}
-.keys svg{width:22px;height:22px;fill:none;stroke:#e4e8f0;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.keys svg{width:24px;height:24px;fill:none;stroke:#e4e8f0;stroke-width:1.9;stroke-linejoin:round}.keys .dots{stroke-width:4;stroke-linecap:round}
 #type{position:fixed;left:0;bottom:0;width:240px;height:44px;opacity:0;pointer-events:none;border:0;padding:0;font-size:16px}
 .phone:fullscreen{--w:min(100vw,calc((100vh - 76px)*.5625));display:grid;place-content:center;border-radius:0;width:100vw;height:100vh}
 .phone.lie:fullscreen{--w:min(100vw,calc((100vh - 76px)*1.7778))}.phone:fullscreen .glass{border-radius:0}
@@ -62,6 +62,7 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
     <div class="act">
       <label class="file" for="apk"><input type="file" id="apk" accept=".apk,application/vnd.android.package-archive">Open an APK</label>
       <button id="full">Full screen</button>
+      <button id="kb">Keyboard</button>
     </div>
     <p>The file is read on this computer and is not sent anywhere. The first start of a large app can take half a minute. Apps and their data stay in the storage of this browser.</p>
     <div class="ram" aria-live="off">
@@ -90,9 +91,9 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
       <div class="note" id="note" hidden></div>
     </div>
     <div class="keys">
-      <button data-k="4" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M17 4 6 12l11 8z"/></svg></button>
-      <button data-k="3" aria-label="Home"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/></svg></button>
-      <button id="kb" aria-label="Keyboard"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M12 10h.01M17 10h.01M8 14h8"/></svg></button>
+      <button data-k="4" aria-label="Back" title="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 4 6 12l11 8z"/></svg></button>
+      <button data-k="3" aria-label="Home" title="Home"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/></svg></button>
+      <button id="set" aria-label="Quick settings" title="Quick settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="dots" d="M12 5.5v.01M12 12v.01M12 18.5v.01"/></svg></button>
     </div>
   </div>
 </main>
@@ -127,6 +128,7 @@ const event = (e, m) => {
   else if (k === 'drawn') { drawn = true; $('wait').hidden = true; }
   else if (k === 'keyboard') { if (v === '1') { $('type').value = last = ''; $('type').focus({ preventScroll: true }); } else if (!typing && document.activeElement === $('type')) screen_.focus({ preventScroll: true }); }
   else if (k === 'pick') $('apk').click();
+  else if (k === 'window' && v === 'full') full();
   else if (k === 'url') { if (/^https?:/.test(v)) tell(`The app wants to open <a href="${esc(v)}" target="_blank" rel="noopener">${esc(v.slice(0, 90))}</a>`); }
   else if (k === 'crash') { tell(`The app has stopped: ${esc(v.split('\n')[0].slice(0, 160))}`); }
   else if (k === 'full') tell('The storage of the browser is full. The latest data was not saved.');
@@ -225,7 +227,9 @@ const add = f => { if (!f) return; if (!/\.(apk|xapk|apkm)$/i.test(f.name) || /\
 $('apk').onchange = e => { add(e.target.files[0]); e.target.value = ''; };
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { e.preventDefault(); add(e.dataTransfer.files[0]); });
-$('full').onclick = () => $('phone').requestFullscreen?.().catch(() => tell('Full screen is not allowed here.'));
+const full = () => document.fullscreenElement ? document.exitFullscreen() : $('phone').requestFullscreen?.().catch(() => tell('Full screen is not allowed here.'));
+$('full').onclick = full;
+$('set').onclick = () => { send({ t: 'quick' }); screen_.focus({ preventScroll: true }); };
 $('wipe').onclick = () => { send({ t: 'wipe' }); };
 document.addEventListener('visibilitychange', () => { if (document.hidden && ready) send({ t: 'save' }); });
 window.send = send; window.lines = lines;

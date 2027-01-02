@@ -64,6 +64,9 @@ Open APK
 Settings
 设置
 
+Quick settings
+快捷设置
+
 # (the app that shows files)
 Files
 文件
@@ -111,6 +114,33 @@ Off
 
 Applies from the next app you open.
 从下次打开应用时起生效。
+
+Window
+窗口
+
+Full screen
+全屏
+
+The picture fills the whole monitor.
+画面占满整个显示器。
+
+Key: {0}
+按键：{0}
+
+Rotate screen
+旋转屏幕
+
+Turns the device on its side and back, if the app allows it.
+将设备横放或竖放（需应用支持）。
+
+Network
+网络
+
+Apps may use the network
+允许应用使用网络
+
+Turn this off and no app reaches the internet. Applies from the next app you open.
+关闭后，所有应用都无法访问互联网。从下一个打开的应用开始生效。
 
 Frames per second (FPS)
 帧率 (FPS)
@@ -900,40 +930,6 @@ Back
 Home
 主屏幕
 
-Network on
-网络已开启
-
-Network off
-网络已关闭
-
-Dynamic FPS
-动态帧率
-
-# (a button that leaves the full screen)
-Window
-窗口
-
-Full screen
-全屏
-
-Exit full screen
-退出全屏
-
-Dynamic (follows the monitor, as needed)
-动态（按需与显示器刷新率同步）
-
-Game mode: automatic
-游戏模式：自动
-
-Game mode: on
-游戏模式：开启
-
-Game mode: off
-游戏模式：关闭
-
-Rotate screen
-旋转屏幕
-
 # (in the title of the window)
 game mode
 游戏模式
@@ -975,12 +971,6 @@ The file can't be copied to {0}
 # (a button that brings the keyboard)
 Keyboard
 键盘
-
-Rotate
-旋转
-
-Frames per second
-帧率
 
 Connecting
 正在连接

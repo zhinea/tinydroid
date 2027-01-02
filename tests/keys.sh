@@ -34,10 +34,17 @@ ok "ten fingers, and no more" "[ \$(came | grep -o pointer_down | wc -l) = 9 ] &
 mv $T/map $K; echo off >> $K; run "board 0 51; board 1 51"
 ok "a map that is off" "[ \"\$(came)\" = 'key 51 down|key 51 up' ]"
 
-# the layer in which a map is made: it is above the app, which hears nothing of what is pressed and clicked there
-has() { [ "$(paste -sd'|' $K)" = "$1" ]; }
 # the middle of what says this on the screen
 spot() { grep -a "W views: .* \"$1\" size" $T/log | tail -1 | sed -E 's/.* ([0-9]+),([0-9]+) ([0-9]+)x([0-9]+) .*/\1 \2 \3 \4/' | { read x y w h && echo "$((x + w / 2)) $((y + h / 2))"; }; }
+# the panel behind the three dots below the picture (Quick.java): what is chosen there counts, Back and a click beside it close it, and the app hears of none of that
+run "quick; views"; A=$(spot "Show FPS"); R=$(spot 90); P=$T/d/data/system/prefs
+ok "the quick settings" "[ -n \"$A\" ] && [ -n \"$R\" ] && [ -n \"$(spot 'Open APK')\" ] && [ -n \"$(spot 'Settings')\" ]"
+run "quick; tap $A; tap $R; key 4; wait 200; tap 360 900; quick; tap 360 100; wait 200; tap 360 800"
+ok "what is chosen there counts, and the app goes on" "grep -qx meter=1 $P && grep -qx fps=90 $P && [ \"\$(came)\" = 'down 0: 0@360,900|up 0: 0@360,900|down 0: 0@360,800|up 0: 0@360,800' ]"
+sed -i '/^meter=/d; /^fps=/d' $P
+
+# the layer in which a map is made: it is above the app, which hears nothing of what is pressed and clicked there
+has() { [ "$(paste -sd'|' $K)" = "$1" ]; }
 rm $K; run "$E; views; board 0 35; board 1 35; tap 360 900; board 0 33; board 1 33; swipe 360 500 600 500 200; $E; board 0 35; wait 60; board 1 35; wait 100"
 ok "a place and a swipe are made in the app" "has 'tap 35 0.5000 0.7031|swipe 33 0.5000 0.3906 0.8333 0.3906' && [ \"\$(came)\" = 'down 0: 0@360,900|up 0: 0@360,900' ]"
 S=$(spot Stick); A=$(spot "Another key"); run "$E; tap $S; tap 180 1000; tap $A; board 0 38; board 1 38; board 0 66; board 1 66; $E"
@@ -56,8 +63,8 @@ run "$E; tap 100 400; wait 200; views; tap $R; $E"
 ok "a circle that is clicked can be deleted" "grep -q 'Delete G?' $T/log && ! grep -q ' 35 ' $K && [ \$(wc -l < $K) = 3 ]"
 # the page in the settings: it shows the app, its map is switched off and on again there, and from there the app opens with the layer above it. It counts what counts:
 printf 'tap 820 0 0\nkey 42 800\ntap 40 0.5 NaN\ntap 41 1.5 0.5\nkey 42 1000\ntap 3 0.5 0.5\nswipe 4 0 0 1 1\n' >> $K
-# (its line is the ninth that can be chosen in the settings)
-page() { $B --sys $I --data $T/d --log 4 --locale en-US --open '/system/app/home.apk intent:#Intent;component=id.tinydroid.home/.Settings;end' --script "until Settings 20000; wait 300; $(printf 'key %d; ' 20 20 20 20 20 20 20 20 20 66) wait 700; $1" > $T/log 2>&1; }
+# (its line is the eleventh that can be chosen in the settings)
+page() { $B --sys $I --data $T/d --log 4 --locale en-US --open '/system/app/home.apk intent:#Intent;component=android/tinydroid.Setup;end' --script "until Setup 20000; wait 300; $(printf 'key %d; ' 20 20 20 20 20 20 20 20 20 20 20 66) wait 700; $1" > $T/log 2>&1; }
 page views; C=$(grep -a 'W views: .*CheckBox' $T/log | tail -1 | sed -E 's/.* ([0-9]+),([0-9]+) ([0-9]+)x([0-9]+) .*/\1 \2 \3 \4/' | { read x y w h && echo "$((x + w / 2)) $((y + h / 2))"; }); P=$(spot "6 keys")
 ok "the page in the settings" "grep -q '\"Suite\" size' $T/log && [ -n \"$C\" ] && [ -n \"$P\" ]"
 page "tap $C; views"; ok "a map is switched off" "grep -qx off $K && grep -q '\"Off\" size' $T/log"
@@ -205,8 +212,8 @@ window() {
   for i in $(seq 50); do at 274 408; grep -aq 'touches: up' $G && break; done; sleep 1; n=$(wc -l < $G)
   # a key of the number pad (83) is another one when it comes up with Shift
   x key Num_Lock; for i in 'down 83' 'down Shift_L' 'up 83' 'up Shift_L' 'down Shift_L' 'down Shift_R' 'up Shift_L' 'up Shift_R'; do x key$i; done
-  # a menu keeps it for itself that W comes up
-  x keydown w; at 390 25; x keyup w; x key Escape
+  # a click on the bar, between its buttons, is none on the device, and W goes on
+  x keydown w; at 390 25; x keyup w
   # from a field for text, F9 comes up before the layer is there. If the layer closes again after that, the app gets the last click
   at 274 88; x key --delay 0 ctrl+shift+F9; sleep .7; x key ctrl+shift+F9; sleep .7; at 274 408
   xdotool key alt+F4; wait $M 2> /dev/null; kill $X; wait $X 2> /dev/null; tail -n +$((n + 1)) $G | tr -d '\r' > $T/log

@@ -178,17 +178,21 @@ public final class Store {
     // ---- screens of the system, which run in the process of the app ----
     static boolean ours(String cls) { return cls.startsWith("tinydroid."); }
     /** Those that can be asked for by name */
-    private static final List<String> SCREENS = Arrays.asList("tinydroid.Pick", "tinydroid.Downloads", "tinydroid.Paper", "tinydroid.Share", "tinydroid.Allow", "tinydroid.Ask", "tinydroid.Crop", "tinydroid.Whom", "tinydroid.Install", Place.PAGE, KeyPage.PAGE);
+    private static final List<String> SCREENS = Arrays.asList("tinydroid.Pick", "tinydroid.Downloads", "tinydroid.Paper", "tinydroid.Share", "tinydroid.Allow", "tinydroid.Ask", "tinydroid.Crop", "tinydroid.Whom", "tinydroid.Install", Place.PAGE, KeyPage.PAGE, Setup.PAGE);
     static ActivityInfo screen(String cls) {
         ActivityInfo a = new ActivityInfo();
         ApplicationInfo p = a.applicationInfo = new ApplicationInfo();
         // without a source of its own it gets the resources of the framework and nothing else
         p.packageName = a.packageName = "android"; p.processName = a.processName = Pm.get().app.applicationInfo.processName; p.uid = Pm.UID; p.targetSdkVersion = 30; p.minSdkVersion = 30; p.dataDir = p.credentialProtectedDataDir = p.deviceProtectedDataDir = "/data/system"; p.enabled = true; p.flags = ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_INSTALLED | ApplicationInfo.FLAG_HAS_CODE | ApplicationInfo.FLAG_SUPPORTS_RTL;
         a.name = cls; a.enabled = a.exported = true; a.nonLocalizedLabel = p.nonLocalizedLabel = tr("Files");
-        a.theme = !cls.equals("tinydroid.Pick") && !cls.equals("tinydroid.Downloads") && !cls.equals("tinydroid.Crop") && !cls.equals(Place.PAGE) && !cls.equals(KeyPage.PAGE) ? android.R.style.Theme_Translucent_NoTitleBar : android.R.style.Theme_Material_Light_NoActionBar;
+        a.theme = !cls.equals("tinydroid.Pick") && !cls.equals("tinydroid.Downloads") && !cls.equals("tinydroid.Crop") && !Setup.own(cls) ? android.R.style.Theme_Translucent_NoTitleBar : android.R.style.Theme_Material_Light_NoActionBar;
+        // as every app has it that says nothing about it. Without it each picture is painted into memory of its own first, and only every second one is seen
+        a.flags = ActivityInfo.FLAG_HARDWARE_ACCELERATED;
         a.softInputMode = android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN;
+        // a game that lies on its side stays like that when the settings open above it
+        if (Setup.own(cls)) a.screenOrientation = ActivityInfo.SCREEN_ORIENTATION_BEHIND;
         // where the language is chosen everything is written anew in it
-        a.configChanges = cls.equals(Place.PAGE) ? ~(ActivityInfo.CONFIG_LOCALE | ActivityInfo.CONFIG_LAYOUT_DIRECTION) : -1;
+        a.configChanges = cls.equals(Place.PAGE) || cls.equals(Setup.PAGE) ? ~(ActivityInfo.CONFIG_LOCALE | ActivityInfo.CONFIG_LAYOUT_DIRECTION) : -1;
         return a;
     }
     /** The screen of the system that answers an intent, or null. */

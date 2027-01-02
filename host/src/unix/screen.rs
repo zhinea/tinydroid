@@ -28,6 +28,7 @@ impl Front for Screen {
         match s.split_once(' ') {
             Some(("typing", v)) => self.w.typing(v == "1"),
             Some(("full", v)) => self.w.full(v == "1"),
+            Some(("window", "full")) => self.w.toggle(),
             Some(("url", u)) if u.starts_with("http") => self.w.page(u),
             Some(("reveal", p)) => window::show_outside(p),
             _ => {}
@@ -44,11 +45,11 @@ impl Front for Screen {
                 In::Wheel(x, y, dx, dy) => m.wheel(x, y, dx, dy, true),
                 In::Key(a, k, s) => m.key(a, k, s),
                 In::Text(t) => m.text(&t),
+                In::Quick => m.quick(),
                 In::Turn => m.turn(""),
                 In::Meter => m.tell("Ltinydroid/Prefs;", "meter(Ljava/lang/String;)V", ""),
                 In::Full(on) => m.tell("Ltinydroid/Prefs;", "full(Ljava/lang/String;)V", if on { "1" } else { "0" }),
                 In::Lost(r) => m.expose(r),
-                In::Pick => { self.pick(); }
                 In::Close => self.close = true,
                 In::File(p) => match serve::take(&self.data, &p) {
                     Some((n, true)) => self.open = Some(format!("/data/app/{n}")),

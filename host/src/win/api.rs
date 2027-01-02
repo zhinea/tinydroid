@@ -165,10 +165,6 @@ extern "system" {
     pub fn IsIconic(w: H) -> i32;
     pub fn IsZoomed(w: H) -> i32;
     pub fn IsWindow(w: H) -> i32;
-    pub fn CreatePopupMenu() -> H;
-    pub fn AppendMenuW(m: H, f: u32, id: usize, s: *const u16) -> i32;
-    pub fn TrackPopupMenu(m: H, f: u32, x: i32, y: i32, z: i32, w: H, r: usize) -> i32;
-    pub fn DestroyMenu(m: H) -> i32;
     pub fn MonitorFromWindow(w: H, f: u32) -> H;
     pub fn GetMonitorInfoW(m: H, i: *mut i32) -> i32;
     pub fn SetWindowLongPtrW(w: H, i: i32, v: isize) -> isize;
@@ -182,6 +178,7 @@ extern "system" {
     pub fn DeleteDC(dc: H) -> i32;
     pub fn CreateDIBSection(dc: H, i: *const Bmi, use_: u32, px: *mut usize, section: H, at: u32) -> H;
     pub fn BitBlt(dc: H, x: i32, y: i32, w: i32, h: i32, from: H, sx: i32, sy: i32, op: u32) -> i32;
+    pub fn SetDIBitsToDevice(dc: H, x: i32, y: i32, w: u32, h: u32, sx: i32, sy: i32, first: u32, rows: u32, px: *const u32, i: *const Bmi, use_: u32) -> i32;
     pub fn GdiFlush() -> i32;
     pub fn CreateSolidBrush(c: u32) -> H;
     pub fn DeleteObject(o: H) -> i32;

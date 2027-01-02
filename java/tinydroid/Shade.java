@@ -25,7 +25,7 @@ final class Shade {
     };
     private int dp(float v) { return Math.round(v * c.getResources().getDisplayMetrics().density); }
 
-    static void open() { if (now != null) { shut(); return; } if (Notes.shown().isEmpty()) return; now = new Shade(); }
+    static void open() { if (now != null) { shut(); return; } if (Notes.shown().isEmpty()) return; Quick.shut(); now = new Shade(); }
     static void shut() { Shade s = now; now = null; if (s != null) s.w.removeView(s.all); }
     /** Some have come or gone */
     static void changed() { if (now == null) return; if (Notes.shown().isEmpty()) shut(); else now.fill(); }

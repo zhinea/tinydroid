@@ -64,6 +64,9 @@ Buka APK
 Settings
 Setelan
 
+Quick settings
+Setelan cepat
+
 # (the app that shows files)
 Files
 Berkas
@@ -111,6 +114,33 @@ Mati
 
 Applies from the next app you open.
 Berlaku mulai aplikasi berikutnya yang dibuka.
+
+Window
+Jendela
+
+Full screen
+Layar penuh
+
+The picture fills the whole monitor.
+Gambar memenuhi seluruh monitor.
+
+Key: {0}
+Tombol: {0}
+
+Rotate screen
+Putar layar
+
+Turns the device on its side and back, if the app allows it.
+Memutar perangkat ke samping dan kembali, kalau aplikasinya mengizinkan.
+
+Network
+Jaringan
+
+Apps may use the network
+Aplikasi boleh memakai jaringan
+
+Turn this off and no app reaches the internet. Applies from the next app you open.
+Matikan supaya tidak ada aplikasi yang terhubung ke internet. Berlaku mulai aplikasi berikutnya yang dibuka.
 
 Frames per second (FPS)
 Gambar per detik (FPS)
@@ -900,40 +930,6 @@ Kembali
 Home
 Beranda
 
-Network on
-Jaringan nyala
-
-Network off
-Jaringan mati
-
-Dynamic FPS
-FPS dinamis
-
-# (a button that leaves the full screen)
-Window
-Jendela
-
-Full screen
-Layar penuh
-
-Exit full screen
-Kembali ke jendela
-
-Dynamic (follows the monitor, as needed)
-Dinamis (mengikuti monitor, seperlunya)
-
-Game mode: automatic
-Mode game otomatis
-
-Game mode: on
-Mode game nyala
-
-Game mode: off
-Mode game mati
-
-Rotate screen
-Putar layar
-
 # (in the title of the window)
 game mode
 mode game
@@ -975,12 +971,6 @@ Berkas tidak bisa disalin ke {0}
 # (a button that brings the keyboard)
 Keyboard
 Papan ketik
-
-Rotate
-Putar
-
-Frames per second
-Gambar per detik
 
 Connecting
 Menghubungkan

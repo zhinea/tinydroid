@@ -1,6 +1,7 @@
-package id.tinydroid.home;
+package tinydroid;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.*;
 import android.graphics.drawable.*;
@@ -8,21 +9,30 @@ import android.os.Bundle;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
-import tinydroid.Browse;
-import tinydroid.Prefs;
-import tinydroid.Stats;
 
 import static tinydroid.Sys.tr;
 
-/** What can be chosen: how many pictures a second, whether games may take what they want, and whether the status bar counts pictures. */
-public class Settings extends Activity {
+/**
+ * What can be chosen: full screen, the network, how many pictures a second, whether games may take what they want, and more. A screen of the system, so that it opens above any app.
+ */
+public final class Setup extends Activity {
+    static final String PAGE = "tinydroid.Setup";
+    /** From the panel (Quick): the app in front stays as it is, and Back leads to it again. */
+    static void open(String s) {
+        Atm m = Atm.get();
+        Atm.Act t = m.top();
+        if (t != null && !m.going() && !own(t.info.name)) m.start(new Intent().setClassName("android", PAGE), null, t.token, -1);
+    }
+    /** This page, or one that it leads to: they lie above an app and are no part of it. */
+    static boolean own(String cls) { return cls.equals(PAGE) || cls.equals(Place.PAGE) || cls.equals(KeyPage.PAGE); }
+
     private final List<Runnable> marks = new ArrayList<>();
     private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
     private TextView text(String s, float sp, int color, String font) { TextView t = new TextView(this); t.setText(s); t.setTextSize(sp); t.setTextColor(color); t.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START); t.setTypeface(Typeface.create(font, 0)); return t; }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+        Browse.clear(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.WHITE);
@@ -33,9 +43,20 @@ public class Settings extends Activity {
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(0, dp(8), 0, dp(24));
         ScrollView s = new ScrollView(this);
+        // (with a keyboard it can have the focus before any line has it, and need not be grey for that)
+        s.setDefaultFocusHighlightEnabled(false);
         s.addView(l);
         root.addView(s, new LinearLayout.LayoutParams(-1, 0, 1));
 
+        // what the host says about its window: "" if it has none of its own, "net" if apps may use the network there
+        String window = android.os.SystemProperties.get("tinydroid.window", "");
+        section(l, tr("Window"));
+        row(l, tr("Full screen"), tr("The picture fills the whole monitor.") + (window.isEmpty() ? "" : " " + tr("Key: {0}", "F11")), false, null, () -> Sys.host("window full"));
+        row(l, tr("Rotate screen"), tr("Turns the device on its side and back, if the app allows it.") + (window.isEmpty() ? "" : " " + tr("Key: {0}", "Ctrl+R")), false, null, () -> Wm.user(""));
+        if (window.equals("net")) {
+            section(l, tr("Network"));
+            row(l, tr("Apps may use the network"), tr("Turn this off and no app reaches the internet. Applies from the next app you open."), false, Prefs::net, () -> Prefs.net(!Prefs.net()));
+        }
         section(l, tr("Frames per second (FPS)"));
         String[] what = { tr("Only draws when something has changed, in step with the monitor (about 60). Uses the least power."), tr("Less smooth, easiest on the CPU."), tr("Right for most monitors."), tr("For monitors with 90 Hz or more."), tr("For monitors with 120 Hz or more. Uses the most power.") };
         for (int i = 0; i < Prefs.FPS.length; i++) {
@@ -52,7 +73,7 @@ public class Settings extends Activity {
         t = text(tr("In game mode RAM has no limit, and there are 60 frames per second unless something else is chosen above. All of this ends when the game is closed."), 13, 0xff5b6b8a, "sans-serif");
         t.setPadding(dp(20), 0, dp(20), dp(8));
         l.addView(t);
-        row(l, tr("Keys for games"), tr("What the keys of the keyboard touch in a game, for each app."), false, null, () -> startActivity(new android.content.Intent().setClassName("android", "tinydroid.KeyPage")));
+        row(l, tr("Keys for games"), tr("What the keys of the keyboard touch in a game, for each app."), false, null, () -> startActivity(new Intent().setClassName("android", KeyPage.PAGE)));
         section(l, tr("Processor"));
         row(l, tr("Several cores at once"), tr("Apps that have a lot to compute use up to four cores and are done sooner. Turn this off if an app has problems with it. Applies from the next app you open."), false, Prefs::many, () -> Prefs.many(!Prefs.many()));
         section(l, tr("Game graphics (OpenGL)"));
@@ -69,13 +90,13 @@ public class Settings extends Activity {
         t.setPadding(dp(20), 0, dp(20), dp(8));
         l.addView(t);
         section(l, tr("Device"));
-        row(l, tr("Language and time"), tr("Language, region, time zone and clock. Until you choose something, they are the same as on this computer."), false, null, () -> startActivity(new android.content.Intent().setClassName("android", "tinydroid.Place")));
+        row(l, tr("Language and time"), tr("Language, region, time zone and clock. Until you choose something, they are the same as on this computer."), false, null, () -> startActivity(new Intent().setClassName("android", Place.PAGE)));
         section(l, tr("Status bar"));
         row(l, tr("Show FPS"), tr("How many frames were really shown in the last second."), false, Prefs::meter, () -> Prefs.meter(!Prefs.meter()));
         if (Stats.can()) {
             section(l, tr("Statistics"));
             row(l, tr("Send statistics"), tr("Once a day: how well Tinydroid ran, which apps crashed, and what kind of computer it runs on."), false, Stats::on, () -> Stats.on(!Stats.on()));
-            cur.addView(Home.more(this, 20));
+            cur.addView(more(this, 20));
         }
         // a device in a browser has no disk
         long[] w = Prefs.written();
@@ -87,6 +108,16 @@ public class Settings extends Activity {
             l.addView(n);
         }
         setContentView(root);
+    }
+    /** The page about that, for the browser of this computer. Whoever opens it has not answered the notice, which is still there when they come back. `side`: how far from the edges it stands */
+    public static TextView more(Activity a, int side) {
+        float k = a.getResources().getDisplayMetrics().density;
+        TextView t = new TextView(a);
+        t.setText(tr("What is sent, and how to turn it off")); t.setTextSize(15); t.setTextColor(Browse.BLUE); t.setPaintFlags(t.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
+        t.setGravity(Gravity.CENTER_VERTICAL); t.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START); t.setMinHeight(Math.round(48 * k)); t.setPadding(Math.round(side * k), 0, Math.round(side * k), 0);
+        t.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x1f1f57c3), null, new ColorDrawable(-1)));
+        t.setOnClickListener(v -> Sys.host("url " + Stats.PAGE));
+        return t;
     }
     private static String size(long n) { return String.format(Locale.getDefault(), n < 10 << 20 ? "%.1f MB" : "%.0f MB", n / 1048576f); }
     /** Material 3 style: a label, then one rounded card holding the rows below it. */
@@ -133,7 +164,7 @@ public class Settings extends Activity {
     private class Track extends View implements Choreographer.FrameCallback {
         final Paint p = new Paint(1);
         long at;
-        Track() { super(Settings.this); }
+        Track() { super(Setup.this); }
         @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); Choreographer.getInstance().postFrameCallback(this); }
         @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); Choreographer.getInstance().removeFrameCallback(this); }
         @Override protected void onWindowVisibilityChanged(int v) { super.onWindowVisibilityChanged(v); Choreographer.getInstance().removeFrameCallback(this); if (v == VISIBLE) Choreographer.getInstance().postFrameCallback(this); }

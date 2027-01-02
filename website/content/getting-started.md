@@ -22,7 +22,7 @@ You need 64-bit Windows 10 (1803) or newer on a real computer. Tinydroid does no
 
 The program is not signed. Windows may show "Windows protected your PC" the first time, and Windows Defender may flag the download. [Why that is, and how to check](../../docs/usage.md#a-virus-warning).
 
-Apps may use the network. A button below the screen blocks it.
+The buttons below the screen are Back, Home and, on the right, three dots with the quick settings. Apps may use the network, unless you turn that off there.
 
 ## Linux
 

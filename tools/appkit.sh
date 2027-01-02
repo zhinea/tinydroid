@@ -6,10 +6,6 @@ test -x "$bin/tinydroid" && test -x "$bin/TinyDroidWindow" || {
     echo "Build both executables first. See docs/building.md." >&2
     exit 1
 }
-if "$bin/TinyDroidWindow" --front; then echo "Tinydroid is open already." >&2; exit 0; fi
-# the shape of a phone, as sharp as a window on most screens can show it
-case " $* " in *" --size "*|*" --tv "*) ;; *) set -- --size 720x1600 --dpi 280 "$@";; esac
-export TINYDROID_ICON="$PWD/assets/mascot.svg"
 umask 077
 TINYDROID_FRAME=$(mktemp "${TMPDIR:-/tmp}/tinydroid.XXXXXXXX")
 export TINYDROID_FRAME

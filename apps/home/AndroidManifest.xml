@@ -10,7 +10,6 @@
             </intent-filter>
         </activity>
         <activity android:name=".Files" android:theme="@style/Files" android:launchMode="singleTop" />
-        <activity android:name=".Settings" android:theme="@style/Files" />
         <activity android:name=".Viewer" android:theme="@style/Files" />
     </application>
 </manifest>

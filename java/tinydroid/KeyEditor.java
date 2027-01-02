@@ -19,12 +19,14 @@ final class KeyEditor {
     private static KeyEditor now;
     /** Ctrl+Shift+F9: it opens, or it is done. Called by the runtime. */
     static void toggle(String s) {
+        Quick.shut();
         if (now != null) now.done();
         else if (Pm.get().home()) Sys.host("toast 5000 " + tr("Open a game first, then press Ctrl+Shift+F9."));
         // (an app that has just begun may have nothing yet above which it could lie)
         else if (Wm.get().focus == null) soon(100);
         else now = new KeyEditor();
     }
+    static void shut() { if (now != null) now.done(); }
     /** A key, while it is open. Called by the runtime. */
     static void pressed(String k) { if (now != null) now.key(Integer.parseInt(k)); }
     /** As soon as the app has a window; it is asked so many times */

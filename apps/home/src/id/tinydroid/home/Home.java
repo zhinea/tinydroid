@@ -13,6 +13,7 @@ import android.widget.*;
 import java.util.*;
 import tinydroid.Apps;
 import tinydroid.Browse;
+import tinydroid.Setup;
 import tinydroid.Stats;
 import tinydroid.Sys;
 
@@ -108,32 +109,22 @@ public class Home extends Activity {
         if (!Stats.untold()) { Stats.send(); return; }
         if (notice != null && notice.isShowing()) return;
         notice = new AlertDialog.Builder(this).setTitle(tr("Tinydroid sends statistics"))
-            .setMessage(tr("Once a day Tinydroid reports how well it ran, which apps crashed, and what kind of computer it runs on. This helps us fix problems.")).setView(more(this, 24))
+            .setMessage(tr("Once a day Tinydroid reports how well it ran, which apps crashed, and what kind of computer it runs on. This helps us fix problems.")).setView(Setup.more(this, 24))
             .setPositiveButton(android.R.string.ok, null).setOnDismissListener(d -> Stats.on(true)).show();
         // Enter is for the button, although the link stands before it
         Button ok = notice.getButton(AlertDialog.BUTTON_POSITIVE);
         ok.setFocusedByDefault(true); ok.requestFocus();
     };
-    /** The page about that, for the browser of this computer. Whoever opens it has not answered the notice, which is still there when they come back. `side`: how far from the edges it stands */
-    static TextView more(Activity a, int side) {
-        float k = a.getResources().getDisplayMetrics().density;
-        TextView t = new TextView(a);
-        t.setText(tr("What is sent, and how to turn it off")); t.setTextSize(15); t.setTextColor(Browse.BLUE); t.setPaintFlags(t.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
-        t.setGravity(Gravity.CENTER_VERTICAL); t.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START); t.setMinHeight(Math.round(48 * k)); t.setPadding(Math.round(side * k), 0, Math.round(side * k), 0);
-        t.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x1f1f57c3), null, new ColorDrawable(-1)));
-        t.setOnClickListener(v -> Sys.host("url " + Stats.PAGE));
-        return t;
-    }
 
     /** Show what is known, then look into new files one at a time. */
     void reload() {
         apps.clear();
         seen = Apps.turn;
         for (Apps.App a : Apps.list()) if (!a.home && !a.main.isEmpty()) apps.add(a);
-        // the file manager and the settings are parts of this app
-        for (String[] x : new String[][] { { "/files", "Files", tr("Files") }, { "/settings", "Settings", tr("Settings") } }) {
+        // the file manager is a part of this app, and the settings are one of the system
+        for (String[] x : new String[][] { { "/files", getPackageName(), "id.tinydroid.home.Files", tr("Files") }, { "/settings", "android", "tinydroid.Setup", tr("Settings") } }) {
             Apps.App f = new Apps.App();
-            f.file = x[0]; f.pkg = getPackageName(); f.main = "id.tinydroid.home." + x[1]; f.label = x[2]; f.version = "";
+            f.file = x[0]; f.pkg = x[1]; f.main = x[2]; f.label = x[3]; f.version = "";
             apps.add(f);
         }
         apps.sort((x, y) -> x.label.compareToIgnoreCase(y.label));

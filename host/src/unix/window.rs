@@ -1,4 +1,4 @@
-//! The window on Linux: a picture and a bar with five buttons, drawn by the X server (x11.rs). It takes a few hundred kilobytes here, because there is no toolkit in it, no driver of a graphics
+//! The window on Linux: a picture and a bar with three buttons (crate::bar), spoken to the X server (x11.rs). It takes a few hundred kilobytes here, because there is no toolkit in it, no driver of a graphics
 //! card and no process of its own. The picture lies in memory that the server reads as well (MIT-SHM), and only while there is something to show: a second later its pages go back.
 //!
 //! The window outlives the change to another app: the next process gets the connection and the number of the window (`keep`, `resume`).
@@ -6,13 +6,11 @@ use super::x11::{self, two, u16_at, u32_at, Board, Link};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::time::{Duration, Instant};
 use tinydroid_core::gfx::geom::IRect;
+use crate::bar::{self, DARK};
 
-const DARK: u32 = 0x0a0f1c;
-const LIT: u32 = 0x182443;
-const LIGHT: u32 = 0xdbe7ff;
 /// What somebody did in the window. Places are those of the device
 #[derive(Debug, PartialEq)]
-pub enum In { Touch(i32, f32, f32), Wheel(f32, f32, f32, f32), Key(i32, i32, i32), Text(String), Turn, Meter, Full(bool), File(String), Pick, Close, /* this part has to be drawn again */ Lost(IRect) }
+pub enum In { Touch(i32, f32, f32), Wheel(f32, f32, f32, f32), Key(i32, i32, i32), Text(String), Quick, Turn, Meter, Full(bool), File(String), Close, /* this part has to be drawn again */ Lost(IRect) }
 /// Names that both sides know, in the order of `NAMES`
 #[derive(Clone, Copy)]
 enum N { Protocols, Delete, Ping, Pid, Name, Utf8, State, Full, Wide, High, Area, Clipboard, Theme, Icon, Aware, Position, Status, Drop, Finished, Selection, Copy, Uris, Got, Leave }
@@ -21,7 +19,6 @@ const NAMES: [&str; 24] = ["WM_PROTOCOLS", "WM_DELETE_WINDOW", "_NET_WM_PING", "
 // numbers of what is ours in the server, behind `base`
 const WND: u32 = 1; const GC: u32 = 2; const MAP: u32 = 3; const FROM: u32 = 4; const TO: u32 = 5; const SEG: u32 = 6; const COLOURS: u32 = 7;
 const EVENTS: u32 = 1 | 2 | 4 | 8 | 0x20 | 0x40 | 0x8000 | 0x2_0000 | 0x20_0000;
-const BUTTONS: i32 = 5;
 
 /// Memory for the picture that the server can open
 struct Frame { f: OwnedFd, at: *mut u8, len: usize, /* the server has it, too */ lent: bool, /* something is in it */ full: bool }
@@ -209,22 +206,23 @@ impl Window {
         for r in [IRect::new(0, 0, w, a.t), IRect::new(0, a.b, w, top), IRect::new(0, a.t, a.l, a.b), IRect::new(a.r, a.t, w, a.b)] { self.fill_in(self.id(WND), r, c); }
         self.draw_bar();
     }
-    fn draw_bar(&mut self) { if !self.big || self.up { for i in 0..BUTTONS { self.button(i); } } }
-    /// Back, home, open a file, turn, full screen: as lines, since letters would need a font
+    fn draw_bar(&mut self) {
+        if self.big && !self.up { return; }
+        let (w, h) = (self.size.0, self.bar);
+        let free = IRect::new(bar::place(bar::HOME, w, h).1, self.bar_top(), bar::place(bar::MORE, w, h).0, self.size.1);
+        self.fill_in(self.id(WND), free, DARK);
+        for i in 0..bar::BUTTONS { self.button(i); }
+    }
+    /// One of them (crate::bar). It goes over the connection, in pieces that are not too long for the server
     fn button(&mut self, i: i32) {
-        let (wnd, gc, top) = (self.id(WND), self.id(GC), self.bar_top());
-        let r = IRect::new(self.size.0 * i / BUTTONS, top, self.size.0 * (i + 1) / BUTTONS, self.size.1);
-        self.fill_in(wnd, r, if self.hover == i { LIT } else { DARK });
-        let (x, y, k) = ((r.l + r.r) / 2, (r.t + r.b) / 2, self.bar * 8 / 44);
-        // (two dots wide on a usual screen, with round ends)
-        self.l.ask(56, 0, &[gc, 4 | 16 | 64 | 128, 0xff00_0000 | LIGHT, (self.dots / 48).max(1) as u32, 2, 1]);
-        let mut lines = |v: &[(i32, i32)]| { let mut w = vec![wnd, gc]; w.extend(v.iter().map(|p| two(x + p.0 * k / 8, y + p.1 * k / 8))); self.l.ask(65, 0, &w); };
-        match i {
-            0 => lines(&[(4, -8), (-5, 0), (4, 8)]),
-            1 => lines(&[(-9, 0), (0, -8), (9, 0), (6, 0), (6, 8), (-6, 8), (-6, 0), (-9, 0)]),
-            2 => { lines(&[(0, -8), (0, 8)]); lines(&[(-8, 0), (8, 0)]); }
-            3 => { lines(&[(-3, -9), (-9, -3), (3, 9), (9, 3), (-3, -9)]); lines(&[(3, -9), (9, -9), (9, -3)]); }
-            _ => for (a, b) in [(-1, -1), (1, -1), (1, 1), (-1, 1)] { lines(&[(a * 3, b * 8), (a * 8, b * 8), (a * 8, b * 3)]); },
+        let (wnd, gc, top, h) = (self.id(WND), self.id(GC), self.bar_top(), self.bar);
+        let (l, r) = bar::place(i, self.size.0, h);
+        let n = r - l;
+        let px = bar::draw(i, n, h, self.hover == i);
+        let many = (128 << 10) / (n * 4);
+        for (k, d) in px.chunks((many * n) as usize).enumerate() {
+            let d: Vec<u8> = d.iter().flat_map(|c| (0xff00_0000 | c).to_le_bytes()).collect();
+            self.l.ask_with(72, 2, &[wnd, gc, two(n, d.len() as i32 / 4 / n), two(l, top + k as i32 * many), self.l.on.depth << 8], &d);
         }
     }
     fn point(&self, x: i32, y: i32) -> (f32, f32) { let a = self.at; ((x - a.l) as f32 * self.dev.0 as f32 / a.w().max(1) as f32, (y - a.t) as f32 * self.dev.1 as f32 / a.h().max(1) as f32) }
@@ -366,7 +364,7 @@ impl Window {
         let (p, far) = (self.point(x, y), self.dev.0.min(self.dev.1) as f32 * 0.2);
         let inside = p.0 >= 0. && p.1 >= 0. && p.0 < self.dev.0 as f32 && p.1 < self.dev.1 as f32;
         match b {
-            1 if y >= self.bar_top() => match x * BUTTONS / self.size.0.max(1) { 0 => self.stroke(4), 1 => self.stroke(3), 2 => self.inputs.push(In::Pick), 3 => self.inputs.push(In::Turn), _ => self.fill(!self.big) },
+            1 if y >= self.bar_top() => match bar::at(x, self.size.0, self.bar) { bar::BACK => self.stroke(4), bar::HOME => self.stroke(3), bar::MORE => self.inputs.push(In::Quick), _ => {} },
             1 if inside => { self.down = true; self.inputs.push(In::Touch(0, p.0, p.1)); }
             3 | 8 => self.stroke(4),
             4..=7 if inside => {
@@ -379,13 +377,14 @@ impl Window {
     fn moved(&mut self, x: i32, y: i32) {
         if self.down { let p = self.point(x, y); if let Some(In::Touch(2, a, b)) = self.inputs.last_mut() { (*a, *b) = p; } else { self.inputs.push(In::Touch(2, p.0, p.1)); } return; }
         if self.big { if y >= self.size.1 - 3 { self.raise(true); } else if y < self.size.1 - self.bar { self.raise(false); } }
-        self.point_at(if y >= self.bar_top() { (x * BUTTONS / self.size.0.max(1)).clamp(0, BUTTONS - 1) } else { -1 });
+        self.point_at(if y >= self.bar_top() { bar::at(x, self.size.0, self.bar) } else { -1 });
     }
     fn point_at(&mut self, i: i32) { let old = std::mem::replace(&mut self.hover, i); if old != i && (!self.big || self.up) { for k in [old, i] { if k >= 0 { self.button(k); } } } }
     /// The bar above a picture that fills the screen
     fn raise(&mut self, up: bool) { if std::mem::replace(&mut self.up, up) != up { self.hover = -1; let (w, h) = self.size; if up { self.draw_bar(); } else { self.exposed(IRect::new(0, h - self.bar, w, h)); } } }
     /// Full screen or not. The desktop decides, and we hear of it by the new size.
     fn fill(&mut self, on: bool) { let (root, wnd) = (self.l.on.root, self.id(WND)); self.l.send(root, 0x18_0000, wnd, self.n(N::State), [on as u32, self.n(N::Full), 0, 1, 0]); }
+    pub fn toggle(&mut self) { self.fill(!self.big); }
     pub fn full(&mut self, on: bool) { self.wish = on; if self.shown && self.big != on { self.fill(on); } }
     fn stroke(&mut self, c: i32) { for a in [0, 1] { self.inputs.push(In::Key(a, c, 0)); } }
     /// Somebody else gets the keys: nobody says any more that one comes up.
