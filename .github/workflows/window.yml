@@ -9,10 +9,17 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: |
-          set +e; A=$(uname -m); sw_vers; xcrun swiftc --version
-          xcrun swiftc -O tools/TinyDroidWindow.swift -o plain & xcrun swiftc -O -target $A-apple-macos11.0 tools/TinyDroidWindow.swift -o old & wait
-          codesign --force -s - old
-          for i in 1 2 3 4 5 6 7 8; do for p in plain old; do s=$(date +%s); ./$p --test > out 2>&1; echo "$p $i: $? after $(($(date +%s)-s)) s: $(grep -E 'FAILED|OK|rror' out | head -3)"; done; done
-          # and with a busy computer
-          for k in 1 2 3 4 5 6; do yes > /dev/null & done
-          for i in 1 2 3; do for p in plain old; do ./$p --test > out 2>&1; echo "busy $p $i: $? $(grep -E 'FAILED|OK|rror' out | head -3)"; done; done; kill $(jobs -p)
+          set +e; xcrun swiftc -O -g tools/TinyDroidWindow.swift -o plain; n=0
+          for i in $(seq 1 30); do ./plain --test > out 2>&1; r=$?; echo "plain $i: $r"; [ $r = 0 ] || n=$((n+1)); [ $n -ge 4 ] && break; done; sleep 15
+          cat > r.py <<'P'
+          import glob, json, os
+          for f in sorted(glob.glob(os.path.expanduser('~/Library/Logs/DiagnosticReports/*.ips')))[:4]:
+              h, b = open(f).read().split('\n', 1); d = json.loads(b); im = d['usedImages']
+              print('REPORT', os.path.basename(f), d.get('exception'), d.get('termination'), d.get('asi'))
+              for k, t in enumerate(d['threads']):
+                  if t.get('triggered'):
+                      print('REPORT thread', k, t.get('queue'), t.get('name'))
+                      for x in t['frames'][:28]: print('REPORT   ', im[x['imageIndex']].get('name'), x.get('symbol'), '+', x.get('symbolLocation'), x.get('sourceFile', ''), x.get('sourceLine', ''), x['imageOffset'])
+          P
+          sed -i '' 's/^          //' r.py; python3 r.py
+          for i in $(seq 1 12); do lldb --batch -o run -k 'bt 30' -k quit -- ./plain --test > l 2>&1; grep -q 'stop reason' l && { sed 's/^/LLDB /' l | tail -45; break; }; done
