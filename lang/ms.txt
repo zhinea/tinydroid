@@ -1,0 +1,1148 @@
+# Malay
+#
+# Every text stands here in English first, and below it in this language.
+#
+# For another language, copy this file and name the copy after the language: de.txt, or pt-BR.txt for one country. Then write your words into the second line
+# of every pair. The first line stays as it is, because the program finds a text by it. What is missing here is shown in English.
+# "python3 tests/lang.py" tells what is missing, and what is not needed any more.
+#
+# {0} and {1} are places for a name or a number. They may stand in any order. {0|file|files} is the word that goes with the number {0}: the first one with 1,
+# the last one with all others. A language that has only one word for it just writes that. One that has more than two adds a pair with a rule, such as
+#   plurals
+#   *1 -*11 | *2 *3 *4 -*12 -*13 -*14
+# for Russian, and three words: {0|файл|файла|файлов}. *1 is every number that ends with 1, and 1 is only that one; - takes numbers out again.
+#
+# Lines that begin with # are notes like this one. Texts that Android has, too, are the ones that it has there (Android Open Source Project, see NOTICE).
+
+# ---- Used in many places ----
+
+Cancel
+Batal
+
+OK
+OK
+
+Done
+Selesai
+
+Close
+Tutup
+
+Open
+Buka
+
+Allow
+Benarkan
+
+Don't allow
+Jangan benarkan
+
+Install
+Pasang
+
+Installing
+Memasang
+
+Uninstall
+Nyahpasang
+
+Delete
+Padam
+
+This can't be undone.
+Tindakan ini tidak boleh dibuat asal.
+
+Share
+Kongsi
+
+Open with
+Buka dengan
+
+Open APK
+Buka APK
+
+Settings
+Tetapan
+
+# (the app that shows files)
+Files
+Fail
+
+{0} {0|file|files}
+{0} fail
+
+The file can't be read.
+Fail tidak dapat dibaca.
+
+# (how full the storage is, and the name of the topmost folder)
+Storage
+Storan
+
+The storage may be full.
+Storan mungkin penuh.
+
+# ---- Home screen ----
+
+Apps
+Apl
+
+RAM of the whole system, limit {0} MB
+RAM seluruh sistem, had {0} MB
+
+Clear data
+Kosongkan data
+
+Cleared the data of {0}
+Data {0} telah dikosongkan
+
+This APK can't be read
+APK ini tidak dapat dibaca
+
+# ---- Settings ----
+
+Automatic
+Automatik
+
+On
+Hidup
+
+Off
+Mati
+
+Applies from the next app you open.
+Berkuat kuasa mulai apl seterusnya yang anda buka.
+
+Frames per second (FPS)
+Bingkai sesaat (FPS)
+
+Dynamic
+Dinamik
+
+Only draws when something has changed, in step with the monitor (about 60). Uses the least power.
+Hanya melukis apabila ada perubahan, seiring dengan monitor (kira-kira 60). Paling jimat kuasa.
+
+Less smooth, easiest on the CPU.
+Kurang lancar, paling ringan untuk CPU.
+
+Right for most monitors.
+Sesuai untuk kebanyakan monitor.
+
+For monitors with 90 Hz or more.
+Untuk monitor 90 Hz atau lebih.
+
+For monitors with 120 Hz or more. Uses the most power.
+Untuk monitor 120 Hz atau lebih. Paling banyak menggunakan kuasa.
+
+This is how movement looks with the choice above. If an app can't keep up with it, the number is divided evenly, such as 120 to 60, so that nothing stutters. Games are not divided: every frame is shown as soon as it is ready, and Unity games that usually stop at 60 go up to 90 or 120, too. If a game runs too fast, choose 60.
+Beginilah rupa pergerakan dengan pilihan di atas. Jika sesebuah apl tidak dapat mengikutinya, bilangan itu dibahagi sama rata, misalnya 120 kepada 60, supaya tiada yang tersekat-sekat. Permainan tidak dibahagi: setiap bingkai dipaparkan sebaik sahaja siap, dan permainan Unity yang biasanya berhenti pada 60 turut naik ke 90 atau 120. Jika sesebuah permainan berjalan terlalu laju, pilih 60.
+
+Game mode
+Mod permainan
+
+Turns on by itself when a game is opened.
+Hidup dengan sendirinya apabila permainan dibuka.
+
+For all apps, not only games.
+Untuk semua apl, bukan permainan sahaja.
+
+Games use as little RAM as other apps.
+Permainan menggunakan RAM sesedikit apl lain.
+
+In game mode RAM has no limit, and there are 60 frames per second unless something else is chosen above. All of this ends when the game is closed.
+Dalam mod permainan, RAM tiada had, dan terdapat 60 bingkai sesaat melainkan pilihan lain dibuat di atas. Semua ini berakhir apabila permainan ditutup.
+
+# (of the computer)
+Processor
+Pemproses
+
+Several cores at once
+Beberapa teras serentak
+
+Apps that have a lot to compute use up to four cores and are done sooner. Turn this off if an app has problems with it. Applies from the next app you open.
+Apl yang perlu banyak mengira menggunakan sehingga empat teras dan siap lebih cepat. Matikan tetapan ini jika sesebuah apl bermasalah dengannya. Berkuat kuasa mulai apl seterusnya yang anda buka.
+
+Game graphics (OpenGL)
+Grafik permainan (OpenGL)
+
+Graphics card
+Kad grafik
+
+The graphics card for games, the processor for other apps.
+Kad grafik untuk permainan, pemproses untuk apl lain.
+
+For all apps. The driver alone can use hundreds of MB of RAM.
+Untuk semua apl. Pemacunya sahaja boleh menggunakan ratusan MB RAM.
+
+Uses the least RAM. Choose this if a game looks wrong.
+Paling jimat RAM. Pilih ini jika paparan sesebuah permainan tidak betul.
+
+Straight to the window
+Terus ke tetingkap
+
+What the graphics card draws is shown without being copied first, which is faster. Turn this off if a game stays blank or flickers.
+Lukisan kad grafik dipaparkan tanpa disalin dahulu, jadi lebih pantas. Matikan tetapan ini jika paparan permainan kekal kosong atau berkelip.
+
+Web pages
+Halaman web
+
+Chrome or Chromium of this computer runs without a window, and only while a web page can be seen in an app.
+Chrome atau Chromium pada komputer ini berjalan tanpa tetingkap, dan hanya semasa halaman web kelihatan dalam apl.
+
+Hidden ones, too
+Yang tersembunyi juga
+
+Also for apps that load pages in the background. Uses more RAM.
+Juga untuk apl yang memuatkan halaman di latar belakang. Menggunakan lebih banyak RAM.
+
+Apps only get a button that opens the page in the computer's browser.
+Apl hanya mendapat butang yang membuka halaman itu dalam penyemak imbas komputer.
+
+The number in the status bar does not include the RAM of this browser. It is shown separately, such as 38 MB + web 140 MB.
+Angka pada bar status tidak termasuk RAM penyemak imbas ini. RAM itu ditunjukkan berasingan, misalnya 38 MB + web 140 MB.
+
+Device
+Peranti
+
+Language and time
+Bahasa dan masa
+
+Language, region, time zone and clock. Until you choose something, they are the same as on this computer.
+Bahasa, rantau, zon waktu dan jam. Selagi anda belum memilih, semuanya sama seperti pada komputer ini.
+
+Status bar
+Bar status
+
+Show FPS
+Tunjukkan FPS
+
+How many frames were really shown in the last second.
+Bilangan bingkai yang benar-benar dipaparkan dalam saat terakhir.
+
+Statistics
+Statistik
+
+Send statistics
+Hantar statistik
+
+Once a day: how well Tinydroid ran, which apps crashed, and what kind of computer it runs on.
+Sekali sehari: sebaik mana Tinydroid berjalan, apl yang ranap, dan jenis komputer yang digunakan.
+
+Tinydroid sends statistics
+Tinydroid menghantar statistik
+
+Once a day Tinydroid reports how well it ran, which apps crashed, and what kind of computer it runs on. This helps us fix problems.
+Sekali sehari Tinydroid melaporkan sebaik mana ia berjalan, apl yang ranap, dan jenis komputer yang digunakan. Laporan ini membantu kami membetulkan masalah.
+
+What is sent, and how to turn it off
+Perkara yang dihantar, dan cara mematikannya
+
+Cache in RAM
+Cache dalam RAM
+
+Temporary videos and pictures of apps are not written to the SSD. Applies from the next app you open.
+Video dan gambar sementara apl tidak ditulis ke SSD. Berkuat kuasa mulai apl seterusnya yang anda buka.
+
+Since Tinydroid was opened: {0} written to the SSD, {1} kept in RAM.
+Sejak Tinydroid dibuka: {0} ditulis ke SSD, {1} disimpan dalam RAM.
+
+# ---- Settings: language and time ----
+
+Language and region
+Bahasa dan rantau
+
+Same as the computer
+Sama seperti komputer
+
+Same as the computer: {0}
+Sama seperti komputer: {0}
+
+Choose a language
+Pilih bahasa
+
+Search languages
+Cari bahasa
+
+Time zone
+Zon waktu
+
+Search cities
+Cari bandar
+
+24-hour format
+Format 24 jam
+
+# ---- Files, and choosing one for an app ----
+
+Menu
+Menu
+
+Downloads
+Muat turun
+
+Pictures
+Gambar
+
+Camera
+Kamera
+
+Videos
+Video
+
+Music
+Muzik
+
+Documents
+Dokumen
+
+# (the folder that the device has in common with the computer it runs on)
+Computer
+Komputer
+
+No files here yet
+Belum ada fail di sini
+
+This folder can't be read
+Folder ini tidak dapat dibaca
+
+# (a time)
+today {0}
+hari ini {0}
+
+{0} selected
+{0} dipilih
+
+Select
+Pilih
+
+Select all
+Pilih semua
+
+Sort by name
+Isih mengikut nama
+
+Newest first
+Terbaharu dahulu
+
+Largest first
+Terbesar dahulu
+
+New folder
+Folder baharu
+
+Folder name
+Nama folder
+
+Create
+Buat
+
+The folder can't be created
+Folder tidak dapat dibuat
+
+Rename
+Namakan semula
+
+That name can't be used
+Nama itu tidak boleh digunakan
+
+Copy
+Salin
+
+Copy here
+Salin ke sini
+
+Copied
+Disalin
+
+Move
+Alih
+
+Move here
+Alihkan ke sini
+
+Moved
+Dialihkan
+
+A folder can't be put inside itself
+Folder tidak boleh diletakkan di dalam dirinya sendiri
+
+Delete {0}?
+Padamkan {0}?
+
+Delete {0} {0|file|files}?
+Padamkan {0} fail?
+
+Deleted
+Dipadamkan
+
+Still busy with the last task
+Masih sibuk dengan tugas tadi
+
+Failed: {0}
+Gagal: {0}
+
+Folders can't be shared
+Folder tidak boleh dikongsi
+
+Open folder on the computer
+Buka folder pada komputer
+
+Details
+Butiran
+
+Location: {0}
+Lokasi: {0}
+
+Modified: {0}
+Diubah suai: {0}
+
+# (how many things are in a folder)
+Items: {0}
+Item: {0}
+
+Size: {0}
+Saiz: {0}
+
+Type: {0}
+Jenis: {0}
+
+Free space: {0}
+Ruang kosong: {0}
+
+This picture is too large or can't be read
+Gambar ini terlalu besar atau tidak dapat dibaca
+
+(Only the beginning is shown. The whole file has {0}.)
+(Hanya bahagian awal yang ditunjukkan. Saiz seluruh fail ialah {0}.)
+
+Choose a file
+Pilih fail
+
+Choose a folder
+Pilih folder
+
+Choose a picture
+Pilih gambar
+
+Choose a video
+Pilih video
+
+Choose audio
+Pilih audio
+
+# (how many have been marked)
+Choose {0}
+Pilih {0}
+
+No more than {0}
+Tidak lebih daripada {0}
+
+Use this folder
+Gunakan folder ini
+
+Save to
+Simpan ke
+
+Save
+Simpan
+
+File name
+Nama fail
+
+Enter a name first
+Masukkan nama dahulu
+
+Replace the file?
+Gantikan fail?
+
+{0} is already in this folder.
+{0} sudah ada dalam folder ini.
+
+Replace
+Ganti
+
+Keep both
+Simpan kedua-duanya
+
+Can't write to this folder
+Tidak dapat menulis ke folder ini
+
+Internal shared storage
+Storan kongsi dalaman
+
+# ---- Installing apps ----
+
+Version {0}, {1}
+Versi {0}, {1}
+
+Install {0}?
+Pasang {0}?
+
+The app is copied to Tinydroid and appears on the home screen.
+Apl disalin ke Tinydroid dan muncul pada skrin utama.
+
+Installed, see the home screen
+Dipasang, lihat skrin utama
+
+Install this app?
+Pasang apl ini?
+
+Update this app? Its data stays.
+Kemas kini apl ini? Datanya kekal.
+
+Update
+Kemas kini
+
+Uninstall this app and delete its data?
+Nyahpasang apl ini dan padamkan datanya?
+
+Reading the file
+Membaca fail
+
+Installing {0}: {1}%
+Memasang {0}: {1}%
+
+Installing game data: {0}%
+Memasang data permainan: {0}%
+
+Installed
+Dipasang
+
+This app can't be installed
+Apl ini tidak dapat dipasang
+
+# (a reason follows, one of those below)
+Not installed. {0}
+Tidak dipasang. {0}
+
+The file is damaged, or it is not an APK.
+Fail rosak, atau bukan APK.
+
+This app only has code for other processors, not for arm64-v8a.
+Apl ini hanya mempunyai kod untuk pemproses lain, bukan untuk arm64-v8a.
+
+Its signature doesn't match the {0} that is already installed.
+Tandatangannya tidak sepadan dengan {0} yang sudah dipasang.
+
+Uninstall the old one first if you still want to install this one.
+Nyahpasang yang lama dahulu jika anda masih mahu memasang yang ini.
+
+The file is incomplete, or it is not an app package.
+Fail tidak lengkap, atau bukan pakej apl.
+
+The list of its contents is damaged.
+Senarai kandungannya rosak.
+
+The package ends too early.
+Pakej berakhir terlalu awal.
+
+The package is incomplete or damaged.
+Pakej tidak lengkap atau rosak.
+
+{0} can't be read from the package.
+{0} tidak dapat dibaca daripada pakej.
+
+{0} is damaged.
+{0} rosak.
+
+There is no app in it.
+Tiada apl di dalamnya.
+
+This is only a part of the app. Use the whole package (.xapk, .apks, .apkm).
+Ini hanya sebahagian daripada apl. Gunakan pakej penuh (.xapk, .apks, .apkm).
+
+There isn't enough storage space: {0} needed, {1} free.
+Ruang storan tidak mencukupi: {0} diperlukan, {1} kosong.
+
+{0} is no longer in the storage folder. Install the app again.
+{0} tiada lagi dalam folder storage. Pasang apl itu semula.
+
+{0} can't be opened because the file is damaged. Install the app again.
+{0} tidak dapat dibuka kerana failnya rosak. Pasang apl itu semula.
+
+There is no Play Store here
+Tiada Gedung Play di sini
+
+This app is on Google Play, and Tinydroid has no Google Play. If it is open source, F-Droid may have it, too.
+Apl ini ada di Google Play, dan Tinydroid tidak mempunyai Google Play. Jika apl ini sumber terbuka, F-Droid mungkin turut mempunyainya.
+
+This page is on Google Play, and Tinydroid has no Google Play.
+Halaman ini ada di Google Play, dan Tinydroid tidak mempunyai Google Play.
+
+# (another app)
+Search in {0}
+Cari dalam {0}
+
+Search on the F-Droid site
+Cari di laman F-Droid
+
+Open in the computer's browser
+Buka dalam penyemak imbas komputer
+
+# ---- What an app may do ----
+
+Contacts
+Kenalan
+
+Calendar
+Kalendar
+
+SMS
+SMS
+
+Call logs
+Log panggilan
+
+Allow {0} to access your contacts?
+Benarkan {0} mengakses kenalan anda?
+
+Allow {0} to access your calendar?
+Benarkan {0} mengakses kalendar anda?
+
+Allow {0} to send and view SMS messages?
+Benarkan {0} menghantar dan melihat mesej SMS?
+
+Allow {0} to access your phone call logs?
+Benarkan {0} mengakses log panggilan telefon anda?
+
+Allow {0} to see which apps are used and when?
+Benarkan {0} melihat apl yang digunakan dan bila?
+
+Allow {0} to display over other apps?
+Benarkan {0} dipaparkan di atas apl lain?
+
+Allow {0} to change the settings of this device?
+Benarkan {0} mengubah tetapan peranti ini?
+
+Allow {0} to install other apps?
+Benarkan {0} memasang apl lain?
+
+Let {0} always run in the background?
+Benarkan {0} sentiasa berjalan di latar belakang?
+
+Always run in the background
+Sentiasa berjalan di latar belakang
+
+Set {0} as your default SMS app?
+Tetapkan {0} sebagai apl SMS lalai anda?
+
+Set {0} as your default phone app?
+Tetapkan {0} sebagai apl telefon lalai anda?
+
+This app will be able to use SMS, contacts and call logs on this device.
+Apl ini akan dapat menggunakan SMS, kenalan dan log panggilan pada peranti ini.
+
+Current default: {0}
+Lalai semasa: {0}
+
+Set as default
+Tetapkan sebagai lalai
+
+Allow {0} to modify this item?
+Benarkan {0} mengubah suai item ini?
+
+Allow {0} to modify {1} {1|item|items}?
+Benarkan {0} mengubah suai {1} item?
+
+Allow {0} to move this item to trash?
+Benarkan {0} mengalihkan item ini ke sampah?
+
+Allow {0} to move {1} {1|item|items} to trash?
+Benarkan {0} mengalihkan {1} item ke sampah?
+
+Items in the trash are deleted after 30 days.
+Item dalam sampah dipadamkan selepas 30 hari.
+
+Allow {0} to move this item out of trash?
+Benarkan {0} mengalihkan item ini keluar daripada sampah?
+
+Allow {0} to move {1} {1|item|items} out of trash?
+Benarkan {0} mengalihkan {1} item keluar daripada sampah?
+
+Allow {0} to delete this item?
+Benarkan {0} memadamkan item ini?
+
+Allow {0} to delete {1} {1|item|items}?
+Benarkan {0} memadamkan {1} item?
+
+Connection request
+Permintaan sambungan
+
+{0} wants to set up a VPN connection that allows it to monitor network traffic. Only accept if you trust the source.
+{0} ingin menyediakan sambungan VPN yang membenarkan apl memantau trafik rangkaian. Terima hanya jika anda mempercayai sumber.
+
+Can't record the screen
+Tidak dapat merakam skrin
+
+{0} wants to record or share the screen. This device can't do that yet.
+{0} ingin merakam atau berkongsi skrin. Peranti ini belum dapat melakukannya.
+
+# ---- What an app asks for ----
+
+Add account
+Tambah akaun
+
+# (what kind of account)
+Add account: {0}
+Tambah akaun: {0}
+
+Choose an account for {0}
+Pilih akaun untuk {0}
+
+No accounts
+Tiada akaun
+
+{0} wants to use an account of this device, but there is none that fits.
+{0} ingin menggunakan akaun pada peranti ini, tetapi tiada yang sesuai.
+
+No certificates
+Tiada sijil
+
+{0} asks for a certificate to sign in, but there is none on this device.
+{0} meminta sijil untuk log masuk, tetapi tiada sijil pada peranti ini.
+
+Certificates can't be installed on this device.
+Sijil tidak dapat dipasang pada peranti ini.
+
+Choose a contact
+Pilih kenalan
+
+There are no contacts on this device yet.
+Belum ada kenalan pada peranti ini.
+
+# (a list of sounds to choose from)
+Sounds
+Bunyi
+
+Default sound
+Bunyi lalai
+
+# (no sound at all)
+Silent
+Senyap
+
+Ringtone
+Nada dering
+
+Notification sound
+Bunyi pemberitahuan
+
+Alarm sound
+Bunyi penggera
+
+This picture can't be opened
+Gambar ini tidak dapat dibuka
+
+The picture can't be saved
+Gambar tidak dapat disimpan
+
+# ---- Sharing, printing, downloads ----
+
+Install the app
+Pasang apl
+
+It opens right after that
+Apl dibuka sejurus selepas itu
+
+Save to Files
+Simpan ke Fail
+
+In the Downloads folder
+Dalam folder Muat turun
+
+Copy text
+Salin teks
+
+Text copied
+Teks disalin
+
+Saved to Downloads: {0}
+Disimpan ke Muat turun: {0}
+
+{0} {0|file|files} saved to Downloads
+{0} fail disimpan ke Muat turun
+
+Print {0}
+Cetak {0}
+
+# (how the paper lies)
+Landscape
+Landskap
+
+Save as PDF
+Simpan sebagai PDF
+
+This can't be printed
+Ini tidak dapat dicetak
+
+Downloaded: {0}
+Dimuat turun: {0}
+
+Couldn't download {0}
+Tidak dapat memuat turun {0}
+
+# ---- Short messages ----
+
+# (a button that takes all notifications away)
+Clear all
+Kosongkan semua
+
+# (a button beside an answer to a notification)
+Send
+Hantar
+
+Volume {0}%
+Kelantangan {0}%
+
+# (a name in the list of apps that can open a page)
+Browser on the computer
+Penyemak imbas pada komputer
+
+No apps can perform this action.
+Tiada apl yang boleh menjalankan tindakan ini.
+
+{0} has no screen to open
+{0} tiada skrin untuk dibuka
+
+Tinydroid has no settings page for this
+Tinydroid tiada halaman tetapan untuk ini
+
+This device can't make phone calls
+Peranti ini tidak dapat membuat panggilan telefon
+
+This device has no camera
+Peranti ini tiada kamera
+
+There is no SMS app yet
+Belum ada apl SMS
+
+There is no email app yet
+Belum ada apl e-mel
+
+There is no clock app yet
+Belum ada apl jam
+
+There is no calendar app yet
+Belum ada apl kalendar
+
+This app only works in portrait
+Apl ini hanya berfungsi dalam potret
+
+This app only works in landscape
+Apl ini hanya berfungsi dalam landskap
+
+Web pages are turned off in the settings
+Halaman web dimatikan dalam tetapan
+
+Web pages can't be shown here
+Halaman web tidak dapat dipaparkan di sini
+
+This computer has no Chrome or Chromium
+Komputer ini tiada Chrome atau Chromium
+
+Full screen. F11 brings the window back, Esc is still the back button. The other buttons appear when the mouse touches the bottom edge.
+Skrin penuh. F11 mengembalikan tetingkap, Esc masih butang kembali. Butang lain muncul apabila tetikus menyentuh tepi bawah.
+
+The next time you open this game, its picture will be sharper.
+Kali seterusnya anda membuka permainan ini, gambarnya akan lebih tajam.
+
+The next time you open this game, its picture will be as sharp as the monitor. F11 brings the window back.
+Kali seterusnya anda membuka permainan ini, gambarnya akan setajam monitor. F11 mengembalikan tetingkap.
+
+The graphics card can't keep up. The next time you open this game, its picture will be a little less sharp, so that it runs smoothly.
+Kad grafik tidak cukup pantas. Kali seterusnya anda membuka permainan ini, gambarnya akan kurang tajam sedikit supaya berjalan lancar.
+
+The graphics card isn't used this time, because Tinydroid stopped unexpectedly last time.
+Kad grafik tidak digunakan kali ini kerana Tinydroid berhenti secara tidak dijangka pada kali terakhir.
+
+# ---- When an app has stopped ----
+
+# (an app, and why)
+{0} has stopped: {1}.
+{0} telah berhenti: {1}.
+
+{0} can't run here: it is protected by Google Play, and that protection does not work in Tinydroid.
+{0} tidak dapat berjalan di sini: apl ini dilindungi oleh Google Play, dan perlindungan itu tidak berfungsi dalam Tinydroid.
+
+# (such a why)
+it closed itself (code {0})
+menutup dirinya sendiri (kod {0})
+
+# (an app that has stopped)
+The home screen
+Skrin utama
+
+{0} didn't respond and was opened again.
+{0} tidak bertindak balas dan dibuka semula.
+
+The app stopped while opening (code {0}).
+Apl berhenti semasa dibuka (kod {0}).
+
+The app stopped because of an error.
+Apl berhenti kerana ralat.
+
+The app stopped because of an error and was opened again.
+Apl berhenti kerana ralat dan dibuka semula.
+
+The app got stuck.
+Apl tersekat.
+
+The app got stuck and was opened again.
+Apl tersekat dan dibuka semula.
+
+The details are in the storage folder, in the file tinydroid.log.
+Butirannya ada dalam folder storage, dalam fail tinydroid.log.
+
+# ---- The window on Windows, and the page of --serve ----
+
+Back
+Kembali
+
+Home
+Skrin utama
+
+Network on
+Rangkaian hidup
+
+Network off
+Rangkaian mati
+
+Dynamic FPS
+FPS dinamik
+
+# (a button that leaves the full screen)
+Window
+Tetingkap
+
+Full screen
+Skrin penuh
+
+Exit full screen
+Keluar skrin penuh
+
+Dynamic (follows the monitor, as needed)
+Dinamik (mengikuti monitor, mengikut keperluan)
+
+Game mode: automatic
+Mod permainan: automatik
+
+Game mode: on
+Mod permainan: hidup
+
+Game mode: off
+Mod permainan: mati
+
+Rotate screen
+Putar skrin
+
+# (in the title of the window)
+game mode
+mod permainan
+
+Tinydroid, opening...
+Tinydroid, sedang dibuka...
+
+An app wants to open this page in the browser:
+Sebuah apl mahu membuka halaman ini dalam penyemak imbas:
+
+Android apps
+Apl Android
+
+All files
+Semua fail
+
+Too many files at once. Drag in a few at a time, or the folder they are in.
+Terlalu banyak fail serentak. Seret masuk beberapa fail pada satu masa, atau folder yang mengandunginya.
+
+The file can't be opened.
+Fail tidak dapat dibuka.
+
+Copied to Downloads: {0}
+Disalin ke Muat turun: {0}
+
+{0} {0|file|files} copied to Downloads
+{0} fail disalin ke Muat turun
+
+{0} can't be copied: {1}
+{0} tidak dapat disalin: {1}
+
+The file can't be copied
+Fail tidak dapat disalin
+
+# (a folder)
+The file can't be copied to {0}
+Fail tidak dapat disalin ke {0}
+
+# (a button that brings the keyboard)
+Keyboard
+Papan kekunci
+
+Rotate
+Putar
+
+Frames per second
+Bingkai sesaat
+
+Connecting
+Menyambung
+
+Disconnected, trying again
+Terputus, mencuba lagi
+
+Copying {0}
+Menyalin {0}
+
+{0} MB RAM, {1} MB of it can't be released
+{0} MB RAM, {1} MB daripadanya tidak dapat dilepaskan
+
+browser for web pages: {0} MB
+penyemak imbas untuk halaman web: {0} MB
+
+Put the .apk file into {0}/data/app
+Letakkan fail .apk ke dalam {0}/data/app
+
+# ---- Starting ----
+
+Tinydroid is already running on this computer. A computer can only run one.
+Tinydroid sudah berjalan pada komputer ini. Sebuah komputer hanya boleh menjalankan satu.
+
+Tinydroid is already running on this computer, as administrator. A computer can only run one.
+Tinydroid sudah berjalan pada komputer ini, sebagai pentadbir. Sebuah komputer hanya boleh menjalankan satu.
+
+Tinydroid is already running on this computer: without a window, for another user or in a sandbox. A computer can only run one.
+Tinydroid sudah berjalan pada komputer ini: tanpa tetingkap, untuk pengguna lain atau dalam kotak pasir. Sebuah komputer hanya boleh menjalankan satu.
+
+Tinydroid can't make sure that it is the only one on this computer: {0}
+Tinydroid tidak dapat memastikan bahawa ia satu-satunya pada komputer ini: {0}
+
+Tinydroid doesn't run in a virtual machine, an emulator or a container. Start it on the computer itself. ({0})
+Tinydroid tidak berjalan dalam mesin maya, emulator atau kontena. Mulakannya pada komputer itu sendiri. ({0})
+
+Close that one first, then check again.
+Tutup yang itu dahulu, kemudian semak semula.
+
+The Tinydroid that is open can't take files right now. Try again later.
+Tinydroid yang sedang terbuka tidak dapat menerima fail sekarang. Cuba lagi nanti.
+
+The Tinydroid that was opened before is stuck.
+Tinydroid yang dibuka sebelum ini tersekat.
+
+End it and start again?
+Tamatkannya dan mulakan semula?
+
+The other Tinydroid doesn't close. End it in the Task Manager, then try again.
+Tinydroid yang satu lagi tidak dapat ditutup. Tamatkannya dalam Task Manager, kemudian cuba lagi.
+
+# (a version)
+Tinydroid {0} is still open.
+Tinydroid {0} masih terbuka.
+
+Another version of Tinydroid is still open.
+Versi lain Tinydroid masih terbuka.
+
+Close it and open Tinydroid {0}?
+Tutup yang itu dan buka Tinydroid {0}?
+
+The self-check needs two small test apps. Get {0} from the page where you got Tinydroid, unpack it into the folder of the program and try again.
+Semakan kendiri memerlukan dua apl ujian kecil. Dapatkan {0} dari halaman tempat anda mendapatkan Tinydroid, ekstrak ke dalam folder program dan cuba lagi.
+
+Tinydroid can't start.
+Tinydroid tidak dapat dimulakan.
+
+There is no file {0}.
+Tiada fail {0}.
+
+The folder "image" is missing. It belongs next to {0}.
+Folder "image" tiada. Tempatnya di sebelah {0}.
+
+Extract the whole ZIP file to a folder first, then start {0} from there.
+Ekstrak seluruh fail ZIP ke dalam satu folder dahulu, kemudian mulakan {0} dari situ.
+
+The folder "image" is from another version of Tinydroid and can't be adapted:
+Folder "image" datang daripada versi Tinydroid yang lain dan tidak dapat disesuaikan:
+
+Extract the ZIP of this version into a new, empty folder, and move only the folder "storage" there.
+Ekstrak ZIP versi ini ke dalam folder baharu yang kosong, dan alihkan folder "storage" sahaja ke situ.
+
+Tinydroid can't start itself again: {0}
+Tinydroid tidak dapat memulakan dirinya semula: {0}
+
+Tinydroid stopped because of an error.
+Tinydroid berhenti kerana ralat.
+
+Tinydroid got stuck while starting.
+Tinydroid tersekat semasa bermula.
+
+Close Tinydroid?
+Tutup Tinydroid?
+
+This app isn't responding.
+Apl ini tidak bertindak balas.
+
+Open it again? If not, Tinydroid keeps waiting.
+Buka semula? Jika tidak, Tinydroid terus menunggu.
+
+This app got stuck while opening.
+Apl ini tersekat semasa dibuka.
+
+Go back to the home screen?
+Kembali ke skrin utama?
+
+Keys for games
+Kekunci untuk permainan
+
+What the keys of the keyboard touch in a game, for each app.
+Perkara yang disentuh oleh kekunci papan kekunci dalam permainan, bagi setiap apl.
+
+In a game that is made for fingers, a key can touch a place, swipe, move a stick or be another key. Ctrl+Shift+F9 in the game shows what the keys do there, and lets you change it.
+Dalam permainan yang dibuat untuk jari, satu kekunci boleh menyentuh satu tempat, meleret, menggerakkan kayu ria atau menjadi kekunci lain. Ctrl+Shift+F9 dalam permainan menunjukkan fungsi kekunci di situ, dan membolehkan anda mengubahnya.
+
+Set up keys for another app
+Sediakan kekunci untuk apl lain
+
+{0} {0|key|keys}
+{0} kekunci
+
+Edit
+Edit
+
+Copy to another app
+Salin ke apl lain
+
+Delete the keys of {0}?
+Padamkan kekunci {0}?
+
+{0} has keys already. Replace them?
+{0} sudah mempunyai kekunci. Gantikannya?
+
+Open a game first, then press Ctrl+Shift+F9.
+Buka permainan dahulu, kemudian tekan Ctrl+Shift+F9.
+
+Press a key or a gamepad button.
+Tekan kekunci atau butang gamepad.
+
+Press a key or a gamepad button, or click a circle to delete it.
+Tekan kekunci atau butang gamepad, atau klik bulatan untuk memadamkannya.
+
+{0}: click the place that it touches, or drag for a swipe.
+{0}: klik tempat yang disentuhnya, atau seret untuk leretan.
+
+Stick
+Kayu ria
+
+{0}: click the center of the stick, or drag from there to its edge. For other keys, press the ones for up, left, down and right.
+{0}: klik bahagian tengah kayu ria, atau seret dari situ ke tepinya. Untuk kekunci lain, tekan kekunci untuk atas, kiri, bawah dan kanan.
+
+Another key
+Kekunci lain
+
+Press the key that is to be another one.
+Tekan kekunci yang akan menjadi kekunci lain.
+
+{0}: press the key that the app gets instead.
+{0}: tekan kekunci yang diterima oleh apl sebagai gantinya.
+
+{0} is used already. Replace it?
+{0} sudah digunakan. Gantikannya?
+
+Space
+Space
