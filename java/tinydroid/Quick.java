@@ -17,7 +17,7 @@ import static tinydroid.Sys.tr;
  */
 final class Quick {
     private static Quick now;
-    private static final int FILE = 0, FULL = 1, TURN = 2, NET = 3, METER = 4, KEYS = 5;
+    private static final int FILE = 0, FULL = 1, TURN = 2, NET = 3, METER = 4, KEYS = 5, SHOT = 6;
     private final Context c = new ContextThemeWrapper(Boot.thread.getApplication(), android.R.style.Theme_DeviceDefault_Light);
     private final WindowManager w = c.getSystemService(WindowManager.class);
     private final List<Runnable> marks = new ArrayList<>();
@@ -72,7 +72,7 @@ final class Quick {
         what.put(FILE, tr("Open APK")); what.put(FULL, tr("Full screen")); what.put(TURN, tr("Rotate screen"));
         // (only a window of its own can keep the apps off the network)
         if (SystemProperties.get("tinydroid.window", "").equals("net")) what.put(NET, tr("Network"));
-        what.put(METER, tr("Show FPS")); what.put(KEYS, tr("Keys for games"));
+        what.put(METER, tr("Show FPS")); what.put(KEYS, tr("Keys for games")); what.put(SHOT, tr("Screenshot"));
         LinearLayout r = null;
         int n = 0, many = lies ? what.size() : 3;
         for (Map.Entry<Integer, String> e : what.entrySet()) {
@@ -143,7 +143,7 @@ final class Quick {
         else if (i == METER) Prefs.meter(!Prefs.meter());
         else {
             shut();
-            if (i == FILE) Sys.host("pick"); else if (i == FULL) Sys.host("window full"); else if (i == TURN) Wm.user(""); else KeyEditor.toggle("");
+            if (i == FILE) Sys.host("pick"); else if (i == SHOT) Sys.host("shot"); else if (i == FULL) Sys.host("window full"); else if (i == TURN) Wm.user(""); else KeyEditor.toggle("");
         }
         for (Runnable q : marks) q.run();
     }
@@ -189,6 +189,11 @@ final class Quick {
             if (!on) { a.moveTo(3.5f, 3.5f); a.lineTo(20.5f, 20.5f); }
         } else if (i == METER) {
             a.addArc(3.5f, 5, 20.5f, 22, 180, 180); a.moveTo(12, 13.5f); a.lineTo(16, 9.5f); a.moveTo(3.5f, 17); a.lineTo(20.5f, 17); a.moveTo(3.5f, 13.5f); a.lineTo(3.5f, 17); a.moveTo(20.5f, 13.5f); a.lineTo(20.5f, 17);
+        } else if (i == SHOT) {
+            // a camera: the body, the bump on top and the lens
+            a.addRoundRect(3, 7, 21, 19, 2, 2, Path.Direction.CW);
+            a.moveTo(8.5f, 7); a.lineTo(10, 4.5f); a.lineTo(14, 4.5f); a.lineTo(15.5f, 7);
+            a.addCircle(12, 13, 3.5f, Path.Direction.CW);
         } else {
             a.addRoundRect(2.5f, 6, 21.5f, 18, 2.5f, 2.5f, Path.Direction.CW);
             for (float x : new float[] { 6.5f, 10.2f, 13.8f, 17.5f }) { a.moveTo(x, 10); a.lineTo(x + .01f, 10); }

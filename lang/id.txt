@@ -1171,3 +1171,15 @@ Tekan tombol yang akan menjadi tombol lain.
 
 Space
 Spasi
+
+Screenshot
+Tangkapan layar
+
+Screenshot saved: {0}
+Tangkapan layar tersimpan: {0}
+
+The screenshot could not be saved in {0}.
+Tangkapan layar tidak bisa disimpan di {0}.
+
+There is no picture of the screen yet. Try again in a moment.
+Belum ada gambar layar. Coba lagi sebentar lagi.

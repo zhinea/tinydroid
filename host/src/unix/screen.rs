@@ -7,13 +7,13 @@ use tinydroid_core::gfx::geom::IRect;
 use tinydroid_core::machine::*;
 use tinydroid_core::tr;
 
-pub struct Screen { w: Window, s: Speaker, data: String, open: Option<String>, close: bool }
+pub struct Screen { w: Window, s: Speaker, data: String, open: Option<String>, close: bool, shot_until: Option<std::time::Instant> }
 /// Is there a display that a window can be on?
 pub fn there() -> bool { std::env::var("DISPLAY").is_ok_and(|d| !d.is_empty()) }
 impl Screen {
     pub fn new() -> Result<Screen, String> { Window::new(&std::env::var("DISPLAY").unwrap_or_default()).map(Screen::of) }
     pub fn resume(s: &str) -> Option<Screen> { Window::resume(s).map(Screen::of) }
-    fn of(w: Window) -> Screen { Screen { w, s: Speaker::default(), data: String::new(), open: None, close: false } }
+    fn of(w: Window) -> Screen { Screen { w, s: Speaker::default(), data: String::new(), open: None, close: false, shot_until: None } }
     pub fn fit(&mut self) -> (i32, i32, i32) { self.w.fit() }
     /// The device behind it has this size, and its files lie there.
     pub fn begin(&mut self, new: bool, w: i32, h: i32, data: &str) { self.data = data.into(); if new { self.w.open(w, h); } else { self.w.become_(w, h); } }
@@ -49,6 +49,7 @@ impl Front for Screen {
                 In::Text(t) => m.text(&t),
                 In::Quick => { let (i, z) = self.w.inch(); m.quick(i, z) }
                 In::Turn => m.turn(""),
+                In::Shot => self.shot_until = crate::ask_shot(),
                 In::Meter => m.tell("Ltinydroid/Prefs;", "meter(Ljava/lang/String;)V", ""),
                 In::Full(on) => m.tell("Ltinydroid/Prefs;", "full(Ljava/lang/String;)V", if on { "1" } else { "0" }),
                 In::Lost(r) => m.expose(r),
@@ -59,6 +60,7 @@ impl Front for Screen {
                 },
             }
         }
+        crate::shot(m, &mut self.shot_until);
         if let Some(t) = self.w.say.take() { tinydroid_core::fw::sysui::toast(&mut m.vm, &t, 8000); }
     }
     fn opened(&mut self) -> Option<String> { self.open.take() }

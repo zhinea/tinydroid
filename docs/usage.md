@@ -18,7 +18,7 @@
 - [Limitations](#limitations)
 - [Patents](#patents)
 
-Most settings are in Settings, on the home screen. What you change often is behind the three dots below the picture, above any app: open an APK, full screen, rotate, the network, FPS, game mode and the keys for games. Settings opens from there as well. They are kept in the folder `storage`, together with the apps and their data. Language, region, time zone and the way of counting hours are those of the computer until you choose others there.
+Most settings are in Settings, on the home screen. What you change often is behind the three dots below the picture, above any app: open an APK, full screen, rotate, the network, FPS, game mode, the keys for games and a screenshot. Settings opens from there as well. They are kept in the folder `storage`, together with the apps and their data. Language, region, time zone and the way of counting hours are those of the computer until you choose others there.
 
 ## Windows
 
@@ -157,6 +157,7 @@ The device turns when an app asks for it. Rotation and full screen are remembere
 | F11, Alt+Enter | full screen; the buttons appear when the mouse touches the lower edge |
 | Ctrl+R | turn the device |
 | F10 | show the frame rate |
+| Ctrl+Shift+S | save a screenshot: a PNG of the device screen, in the Pictures folder. It is behind the three dots as well. A window that forbids pictures stays black in it, as on a phone |
 | Ctrl+V | paste text |
 | Ctrl+Shift+F9 | what the keys do in this game (see below) |
 | Esc, right mouse button | Back |

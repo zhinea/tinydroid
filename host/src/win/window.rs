@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 /// What the window wants from the program
 #[derive(Debug, Clone, PartialEq)]
-pub enum Ask { Install(String), Say(String), /* an address from the browser */ Link(String), /* the panel above the three dots */ Quick, /* hold it another way */ Turn, /* count pictures */ Meter, /* fill the monitor */ Full(bool), Close }
+pub enum Ask { Install(String), Say(String), /* an address from the browser */ Link(String), /* the panel above the three dots */ Quick, /* hold it another way */ Turn, /* a picture of the screen, saved as a file */ Shot, /* count pictures */ Meter, /* fill the monitor */ Full(bool), Close }
 enum In { Touch(i32, f32, f32), /* where the mouse is, how far to go, whether that is a notch of a wheel */ Wheel(f32, f32, f32, f32, bool), /* down or up, code, shift and the like */ Key(bool, i32, i32), Text(String), /* what an input method is working on */ Half(String) }
 struct State {
     wnd: H, tick: H, dev: (i32, i32), dots: i32, bar: i32, client: (i32, i32), at: Rect,
@@ -559,6 +559,7 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
             if a == 0x56 && ctrl && !alt { paste(); return 0; }
             // what is for the window and not for the device
             if a == 0x52 && ctrl && !alt { if !again { t.asks.push(Ask::Turn); } t.mute = true; return 0; }
+            if a == 0x53 && ctrl && !alt && GetKeyState(0x10) < 0 { if !again { t.asks.push(Ask::Shot); } t.mute = true; return 0; }
             if a == 0x7a || a == 13 && alt { if !again { toggle(); } return 0; }
             if a == 0x79 { if !again { t.asks.push(Ask::Meter); } return 0; }
             // (Ctrl+Shift+F9 is for the keys of a game and never a text: core/src/keymap.rs)

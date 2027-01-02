@@ -494,6 +494,47 @@ impl Machine {
     pub fn expose(&mut self, r: IRect) { let s = &mut self.vm.ext.fw.screen; s.damage = s.damage.union(&r.sect(&IRect::new(0, 0, s.w, s.h))); crate::fw::view::rt_schedule(&mut self.vm); }
     /// All pixels of the screen as 0xAABBGGRR. Asks for them the first time; they come with the next picture.
     pub fn grab(&mut self) -> Option<Vec<u32>> { crate::fw::view::grab(&mut self.vm) }
+        /// The whole screen as a PNG, at the size of the device. Windows that forbid pictures stay black in it, as
+        /// with screencap, because it is made from the same pixels. None while the first picture is still on its
+        /// way; ask again with the next one.
+        pub fn shot(&mut self) -> Option<Vec<u8>> {
+            use miniz_oxide::deflate::{core::{create_comp_flags_from_zip_params, CompressorOxide}, stream::deflate};
+            use miniz_oxide::MZFlush;
+            let px = self.grab()?;
+            let (w, h) = self.size();
+            if px.len() < (w * h) as usize { return None; }
+            fn crc(b: &[u8]) -> u32 { let mut c = !0u32; for x in b { c ^= *x as u32; for _ in 0..8 { c = c >> 1 ^ if c & 1 != 0 { 0xedb8_8320 } else { 0 }; } } !c }
+            fn chunk(out: &mut Vec<u8>, k: &[u8; 4], d: &[u8]) { out.extend((d.len() as u32).to_be_bytes()); let at = out.len(); out.extend(k); out.extend(d); let c = crc(&out[at..]); out.extend(c.to_be_bytes()); }
+            let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+            let mut i = (w as u32).to_be_bytes().to_vec();
+            i.extend((h as u32).to_be_bytes());
+            i.extend([8, 2, 0, 0, 0]);
+            chunk(&mut out, b"IHDR", &i);
+            // each line as the difference to the one above, as screencap makes its PNG: mostly nothing
+            let mut raw = Vec::with_capacity((w as usize * 3 + 1) * h as usize);
+            let mut above = vec![0u8; w as usize * 3];
+            for y in 0..h {
+                let mut line: Vec<u8> = Vec::with_capacity(w as usize * 3);
+                for p in &px[(y * w) as usize..][..w as usize] { line.extend(&p.to_le_bytes()[..3]); }
+                raw.push(2);
+                raw.extend(line.iter().zip(&above).map(|(a, b)| a.wrapping_sub(*b)));
+                above = line;
+            }
+            let mut z = Box::new(CompressorOxide::new(create_comp_flags_from_zip_params(3, 15, 0)));
+            let mut buf = vec![0u8; raw.len() / 2 + 65536];
+            let (mut at, mut have) = (0, 0);
+            loop {
+                let r = deflate(&mut z, &raw[at..], &mut buf[have..], MZFlush::Finish);
+                at += r.bytes_consumed;
+                have += r.bytes_written;
+                if matches!(r.status, Ok(miniz_oxide::MZStatus::StreamEnd)) { break; }
+                if have == buf.len() { buf.resize(buf.len() * 2, 0); }
+                if r.bytes_consumed == 0 && r.bytes_written == 0 { return None; }
+            }
+            chunk(&mut out, b"IDAT", &buf[..have]);
+            chunk(&mut out, b"IEND", &[]);
+            Some(out)
+        }
     /// Why a window is black there, if one is
     pub fn veiled(&self) -> Option<String> { crate::fw::view::veiled(&self.vm) }
     pub fn events(&mut self) -> Vec<Event> {

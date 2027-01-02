@@ -11,7 +11,7 @@ use crate::bar::{self, DARK};
 
 /// What somebody did in the window. Places are those of the device
 #[derive(Debug, PartialEq)]
-pub enum In { Touch(i32, f32, f32), Wheel(f32, f32, f32, f32), Key(i32, i32, i32), Text(String), Quick, Turn, Meter, Full(bool), File(String), Close, /* this part has to be drawn again */ Lost(IRect) }
+pub enum In { Touch(i32, f32, f32), Wheel(f32, f32, f32, f32), Key(i32, i32, i32), Text(String), Quick, Turn, Shot, Meter, Full(bool), File(String), Close, /* this part has to be drawn again */ Lost(IRect) }
 /// Names that both sides know, in the order of `NAMES`
 #[derive(Clone, Copy)]
 enum N { Protocols, Delete, Ping, Pid, Name, Utf8, State, Full, Wide, High, Area, Clipboard, Theme, Icon, Aware, Position, Status, Drop, Finished, Selection, Copy, Uris, Got, Leave }
@@ -441,6 +441,7 @@ impl Window {
         let l = letter_of(on, k);
         if ctrl && !alt && l == Some('v') { let (wnd, c, u, g) = (self.id(WND), self.n(N::Clipboard), self.n(N::Utf8), self.n(N::Got)); self.l.ask(24, 0, &[wnd, c, u, g, time]); return; }
         if ctrl && !alt && l == Some('r') { self.inputs.push(In::Turn); return; }
+        if ctrl && shift && !alt && l == Some('s') { self.inputs.push(In::Shot); return; }
         match on { 0xffc8 => { self.fill(!self.big); return; } 0xff0d if alt => { self.fill(!self.big); return; } 0xffc7 => { self.inputs.push(In::Meter); return; } _ => {} }
         let c = again.unwrap_or_else(|| code(on, l, self.typing && !(on == 0xffc6 && ctrl && shift)));
         if c != 0 && !alt && !desk { self.accent = 0; if again.is_none() { self.held.push((k, c)); } self.inputs.push(In::Key(0, c, meta(state))); return; }
