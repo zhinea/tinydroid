@@ -38,5 +38,13 @@ int Java_id_tinydroid_suite_Read_calls(void **env, void *cls, void *dir) {
     }
     // a child may do such things before it has a program
     int w = 0, pid = fork(); if (pid == 0) _exit(mkdir(a, 0700) == 0 && rmdir(a) == 0 && chmod(b, 0600) == 0 ? 7 : 8); OK(waitpid(pid, &w, 0) == pid && w == 7 << 8);
+    // the cores a thread may run on: asked for, read back, and refused when none is left
+    unsigned long mask = 0; OK(syscall(123, 0, 8, &mask) == 8 && mask != 0);
+    unsigned long one = mask & -mask; OK(syscall(122, 0, 8, &one) == 0);
+    mask = 0; OK(syscall(123, 0, 8, &mask) == 8 && mask == one);
+    unsigned long none = 0; OK(syscall(122, 0, 8, &none) == -1 && *__errno() == 22);
+    mask = 0; OK(syscall(123, 0, 8, &mask) == 8 && mask == one);
+    OK(syscall(122, 999999, 8, &one) == -1 && *__errno() == 3);
+    OK(syscall(123, 999999, 8, &mask) == -1 && *__errno() == 3);
     unlink(b); return 0;
 }

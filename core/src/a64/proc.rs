@@ -1503,7 +1503,7 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
         233 => { if a[2] == 4 { super::jit::invalidate(a[0], a[1]); } vm.ext.files.fs.madvise(a[0], a[1] as usize, a[2] as i32); 0 }
         227 => { vm.ext.files.fs.msync(a[0], a[1] as usize); 0 }
         82 | 83 => match crate::fw::proxy::sync(vm, fd, c.pend == Pend::None) { Ok(Some(_)) => 0, Ok(None) => return block_fd(vm, c, u64::MAX, &[fd]), Err(x) => -(x as i64) },
-        228 | 229 | 230 | 231 | 223 | 81 | 54 | 55 | 99 | 118 | 119 | 122 | 164 | 283 | 91 | 143..=147 | 149 | 159 | 213 | 267 => 0,
+        228 | 229 | 230 | 231 | 223 | 81 | 54 | 55 | 99 | 118 | 119 | 164 | 283 | 91 | 143..=147 | 149 | 159 | 213 | 267 => 0,
         148 | 150 => { for p in &a[..3] { w32(*p, uid); } 0 }
         88 => {
             // (no name: the file is open)
@@ -1528,7 +1528,9 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
             return Err(Trap::Block(Wait::Sleep));
         }
         124 => { if c.pend == Pend::None { c.pend = Pend::Until(0); vm.t().wake_at = 0; return Err(Trap::Block(Wait::Sleep)); } 0 }
-        123 => { let n = crate::fw::os::cores(vm); sl(a[2], a[1].min(8)).fill(0); sl(a[2], 1)[0] = (1u8 << n) - 1; 8 }
+        // the cores a thread may run on: what it asked for, or every core there is
+        122 => { let all = (1u64 << crate::fw::os::cores(vm)) - 1; let want = if a[1] == 0 { 0 } else { r64(a[2]) & all }; if a[1] == 0 || want == 0 { -22 } else if let Some(t) = vm.by_tid(a[0] as i32) { t.cores = want; 0 } else { -3 } }
+        123 => { let all = (1u64 << crate::fw::os::cores(vm)) - 1; match vm.by_tid(a[0] as i32) { Some(t) => { let m = if t.cores == 0 { all } else { t.cores & all }; sl(a[2], a[1].min(8)).fill(0); if a[1] > 0 { sl(a[2], 1)[0] = m as u8; } 8 } None => -3 } }
         120 => 0, 121 => { w32(a[1], 0); 0 } 125 | 126 => 0,
         // the numbers of setpriority and getpriority: how nice a thread is to others
         140 => { if a[0] == 0 { if let Some(t) = vm.by_tid(a[1] as i32) { t.nice = (a[2] as i32).clamp(-20, 19); } } 0 }
