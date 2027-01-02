@@ -59,7 +59,7 @@ class Platform {
             java.util.List<android.content.pm.ResolveInfo> l = s.getPackageManager().queryIntentActivities(web, android.content.pm.PackageManager.GET_RESOLVED_FILTER | android.content.pm.PackageManager.MATCH_ALL); eq(l.size(), 1);
             eq(l.get(0).filter.hasAction("android.intent.action.VIEW") && l.get(0).filter.hasCategory("android.intent.category.BROWSABLE") && l.get(0).filter.hasDataScheme("https") && l.get(0).filter.hasDataScheme("http") && l.get(0).filter.countDataAuthorities() == 0, true);
             eq(s.getPackageManager().getPackageInfo(l.get(0).activityInfo.packageName, android.content.pm.PackageManager.GET_SIGNATURES).signatures.length, 1);
-            eq(p.activities[0].name, Suite.class.getName()); eq(p.activities.length, 30); eq(Arrays.asList(p.requestedPermissions).contains("android.permission.INTERNET"), true);
+            eq(p.activities[0].name, Suite.class.getName()); eq(p.activities.length, 31); eq(Arrays.asList(p.requestedPermissions).contains("android.permission.INTERNET"), true);
         });
         s.test("names of resources, and the number of the device", () -> {
             android.content.res.Resources r = s.getResources(); String p = s.getPackageName(); int k = R.drawable.mark;

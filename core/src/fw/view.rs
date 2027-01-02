@@ -804,7 +804,46 @@ fn rop(a: &[IRect], b: &[IRect], op: i32) -> Vec<IRect> {
 }
 fn rb(v: &[IRect]) -> IRect { v.iter().fold(IRect::default(), |a, b| a.union(b)) }
 
+/// Somebody wants to be drawn again while the window is being drawn. Is his turn still to come in this picture, so that it shows already what has changed? That is so if a view above
+/// him has changed him in its `onDraw`: its children follow after that, and all of a window is drawn each time. This is about windows that the graphics card does not draw, which
+/// browsers ask for where there is little memory. In the others such a view is not asked again for what has changed below it, and some toolbars rely on that without knowing: they set the
+/// same things again each time, and would be drawn for ever.
+/// Whoever wants that for himself, or for somebody who has had his turn, gets the next picture.
+fn follows(vm: &mut Vm, root: Ref) -> bool {
+    if vm.get_field(root, "mIsDrawing") == 0 { return false; }
+    let view = vm.boot("Landroid/view/View;");
+    let (asks, draw) = (vm.method(view, "invalidateInternal", "(IIIIZZ)V"), vm.method(view, "draw", "(Landroid/graphics/Canvas;)V"));
+    let t = vm.t();
+    // an argument of the method of this frame, if it is still an object
+    let arg = |vm: &mut Vm, fp: u32, k: u32| -> Ref {
+        let (m, pc) = (*t.w(fp + F_METHOD), *t.w(fp + F_PC));
+        let i = vm.regs(m) - vm.mth(m).ins() + k;
+        if crate::regmap::get(vm, m, pc)[i as usize / 32] >> (i % 32) & 1 == 0 { 0 } else { *t.w(fp + HDR + i) }
+    };
+    let (mut fp, mut who, mut inner) = (t.fp, 0, None);
+    loop {
+        if *t.w(fp + F_FLAGS) & FK_MASK == FK_BASE { return false; }
+        let m = *t.w(fp + F_METHOD);
+        if m == asks && who == 0 { who = arg(vm, fp, 0); if who == 0 { return false; } }
+        if m == draw { break; }
+        inner = Some(m);
+        fp -= *t.w(fp + F_PREV);
+    }
+    if who == 0 || inner.is_none_or(|m| vm.mname(m) != b"onDraw") { return false; }
+    // (it may also be drawing itself into a picture of its own)
+    let (above, canvas, surface) = (arg(vm, fp, 0), arg(vm, fp, 1), vm.get_field(root, "mSurface") as Ref);
+    if above == 0 || canvas == 0 || surface == 0 || vm.get_field(surface, "mCanvas") as Ref != canvas { return false; }
+    loop {
+        who = vm.get_field(who, "mParent") as Ref;
+        if who == above { return true; }
+        if who == 0 || { let c = vm.heap.class_of(who); !vm.instance_of(c, view) } { return false; }
+    }
+}
+
 pub fn register(n: &mut Nats) {
+    n.class("Landroid/view/ViewRootImpl;");
+    // (a method that does nothing goes in its place)
+    n.hook("invalidateRectOnScreen(Landroid/graphics/Rect;)V", |vm, a| { let r = a.r(0); if !follows(vm, r) { return Ok(0); } let c = vm.boot("Landroid/view/ViewRootImpl;"); let m = vm.method(c, "onStopNestedScroll", "(Landroid/view/View;)V"); Err(Trap::call(m, &[r, 0])) });
     // Room for the shadow around a window: none is drawn here. But with room for one a window is not opaque any more, whatever its background says (ViewRootImpl.setView,
     // WindowStateAnimator): one that has a shadow and is still fading in shows what is below it, not black.
     n.class("Landroid/view/WindowManager$LayoutParams;");

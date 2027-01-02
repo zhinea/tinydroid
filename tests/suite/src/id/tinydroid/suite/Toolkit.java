@@ -3,6 +3,7 @@ package id.tinydroid.suite;
 import android.graphics.*;
 import android.os.*;
 import android.view.*;
+import android.widget.FrameLayout;
 import java.util.*;
 import java.util.concurrent.*;
 
@@ -22,6 +23,9 @@ class Toolkit {
     }
     static void gone(Suite s, View v) throws Exception { main(s, () -> ((ViewGroup) v.getParent()).removeView(v)); }
 
+    /** A page whose window the graphics card does not draw: a browser asks for that where there is little memory */
+    public static class Soft extends android.app.Activity { static volatile Soft me; @Override protected void onCreate(Bundle b) { super.onCreate(b); me = this; } }
+
     /** In a window that never gets the focus */
     static void press(Suite s, String t) throws Exception {
         boolean[] hit = { false };
@@ -31,6 +35,34 @@ class Toolkit {
 
     static void all(Suite s) {
         Handler h = new Handler(Looper.getMainLooper());
+        s.test("who is drawn again", () -> {
+            int[] n = new int[6]; View[] v = { null }; Soft.me = null; s.startActivity(new android.content.Intent(s, Soft.class)); Phonebook.until(s, () -> Soft.me != null && Soft.me.hasWindowFocus()); Soft w = Soft.me;
+            main(s, () -> {
+                // it changes what is below it each time that it draws, as some toolbars do: that is in the same picture, and then there is rest
+                View child = new View(w) { @Override protected void onDraw(Canvas c) { n[1] = n[0]; } };
+                FrameLayout in = new FrameLayout(w), bar = new FrameLayout(w) { @Override protected void onDraw(Canvas c) { n[0]++; child.setBackground(new android.graphics.drawable.ColorDrawable(0xff000000 | n[0])); child.invalidate(); } };
+                bar.setWillNotDraw(false); in.addView(child, 20, 20); bar.addView(in); v[0] = bar; w.addContentView(bar, new ViewGroup.LayoutParams(40, 40));
+            });
+            for (int i = 0; i < 200 && n[0] == 0; i++) Thread.sleep(10);
+            Thread.sleep(500); int was = n[0]; Thread.sleep(300); eq(v[0].isHardwareAccelerated(), false); eq(n[0] > 0, true); eq(n[0], was); eq(n[1], was);
+            main(s, () -> v[0].invalidate()); for (int i = 0; i < 200 && n[0] == was; i++) Thread.sleep(10); Thread.sleep(200); eq(n[0] > was && n[0] < was + 5, true); eq(n[1], n[0]); gone(s, v[0]);
+            // whoever wants it for himself is drawn again and again: in his own onDraw, while he scrolls, and somebody whose turn is over
+            main(s, () -> {
+                View late = new View(w) { @Override protected void onDraw(Canvas c) { n[4]++; } };
+                FrameLayout all = new FrameLayout(w) { @Override protected void dispatchDraw(Canvas c) { super.dispatchDraw(c); if (n[4] < 10) late.invalidate(); } };
+                all.addView(new View(w) { @Override protected void onDraw(Canvas c) { if (++n[2] < 10) invalidate(); } }, 9, 9);
+                all.addView(new View(w) { @Override public void computeScroll() { if (++n[3] < 10) invalidate(); } @Override protected void onDraw(Canvas c) { } }, 9, 9);
+                all.addView(late, 9, 9); v[0] = all; w.addContentView(all, new ViewGroup.LayoutParams(40, 40));
+            });
+            for (int i = 0; i < 300 && (n[2] < 10 || n[3] < 10 || n[4] < 10); i++) Thread.sleep(10); eq(n[2] >= 10 && n[3] >= 10 && n[4] >= 10, true); gone(s, v[0]);
+            // a picture of it that the app makes meanwhile is not that of the window: there is one more for that
+            main(s, () -> {
+                View child = new View(w) { @Override protected void onDraw(Canvas c) { if (!(c.getClass() == Canvas.class)) n[5]++; } }; Bitmap b = Bitmap.createBitmap(9, 9, Bitmap.Config.ARGB_8888);
+                FrameLayout f = new FrameLayout(w) { @Override protected void onDraw(Canvas c) { if (c.getClass() == Canvas.class) child.invalidate(); } }; f.setWillNotDraw(false); f.addView(child, 9, 9);
+                v[0] = new View(w) { @Override protected void onDraw(Canvas c) { if (n[5] < 5) f.draw(new Canvas(b)); } }; FrameLayout all = new FrameLayout(w); all.addView(f, 9, 9); all.addView(v[0], 9, 9); v[0] = all; w.addContentView(all, new ViewGroup.LayoutParams(40, 40));
+            });
+            for (int i = 0; i < 300 && n[5] < 5; i++) Thread.sleep(10); eq(n[5] >= 5, true); w.finish(); Phonebook.until(s, () -> s.hasWindowFocus());
+        });
         s.test("a copy of a window", () -> {
             View v = page(s); LinkedBlockingQueue<Integer> q = new LinkedBlockingQueue<>(); int[] at = new int[2]; int w = v.getWidth(), t = v.getHeight(); main(s, () -> v.getLocationInWindow(at));
             CountDownLatch drawn = new CountDownLatch(1); main(s, () -> { v.getViewTreeObserver().registerFrameCommitCallback(drawn::countDown); v.invalidate(); }); eq(drawn.await(5, TimeUnit.SECONDS), true);
