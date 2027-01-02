@@ -94,7 +94,12 @@ Android Studio, Gradle, Flutter and React Native find the device as soon as `adb
 
 Every app gets a new process of Tinydroid. `adb` stays connected over that, and `adb logcat` goes on with the lines of the next app, so it can be started before the app, as `flutter run` does it. So do the ports of `forward` and `reverse`. What else is open ends when the app changes: a shell somebody types into, `logcat | grep` inside the device (filter on the computer instead: `adb logcat | grep`), and connections through a forwarded port.
 
-There is no debugger (JDWP) yet: "Run" in Android Studio works, "Debug" does not.
+With Flutter, everything of a debug build works, because it brings a debugger of its own for Dart: hot reload, hot restart, breakpoints and DevTools.
+
+    flutter devices
+    flutter run -d emulator-5554
+
+There is no debugger for Java and Kotlin (JDWP) yet: "Run" in Android Studio works, "Debug" of an app without Flutter does not.
 
 The port is open to this computer only, and it does not ask for a key. The shell is that of a phone from the shop: it has no root and sees no data of apps that are not debuggable.
 
