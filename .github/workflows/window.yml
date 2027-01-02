@@ -5,12 +5,13 @@ jobs:
   window:
     runs-on: ${{ matrix.on }}
     timeout-minutes: 14
-    strategy: { fail-fast: false, matrix: { on: [ macos-15, macos-15-intel ] } }
+    strategy: { fail-fast: false, matrix: { on: [ macos-15, macos-15-intel ], what: [ asan, slow, kept ] } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: |
           set +e; W=tools/TinyDroidWindow.swift
-          sed 's/^    screen.link = nil; close(pair\[0\]); close(pair\[1\])$/    print("before", pair.count, pair); fflush(stdout); screen.link = nil; print("after", pair.count); fflush(stdout); close(pair[0]); close(pair[1])/' $W > says.swift; diff $W says.swift | head -4
-          xcrun swiftc -O -g -sanitize=address $W -o asan & xcrun swiftc -Onone -g $W -o slow & xcrun swiftc -O -g says.swift -o says & wait
-          t() { b=0; for i in $(seq 1 $2); do ./$1 --test > out 2>&1; r=$?; [ $r = 0 ] || { b=$((b+1)); [ $b -le 2 ] && { echo "RESULT $1 $i: $r"; grep -vE '^$' out | tail -${3:-6} | sed 's/^/RESULT    /'; }; }; done; echo "RESULT $1: $b of $2 bad"; }
-          t says 30; t slow 30; t asan 20 45
+          # kept: the two numbers in constants, and nothing else is different
+          sed -e 's/^    precondition(socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0)$/&; let (mine, theirs) = (pair[0], pair[1])/' -e 's/close(pair\[0\]); close(pair\[1\])/close(mine); close(theirs)/' -e 's/read(pair\[1\]/read(theirs/' -e 's/Link(fd: pair\[0\])/Link(fd: mine)/' $W > kept.swift; diff $W kept.swift
+          case ${{ matrix.what }} in asan) xcrun swiftc -O -g -sanitize=address $W -o asan;; slow) xcrun swiftc -Onone -g $W -o slow;; kept) xcrun swiftc -O -g kept.swift -o kept;; esac
+          P=${{ matrix.what }}; b=0; s=$(date +%s)
+          for i in $(seq 1 60); do ./$P --test > out 2>&1; r=$?; [ $r = 0 ] || { b=$((b+1)); [ $b -le 2 ] && { echo "RESULT $P $i: $r"; grep -vE '^$' out | head -60 | sed 's/^/RESULT    /'; }; }; [ $(($(date +%s)-s)) -gt 420 ] && break; done; echo "RESULT $P: $b of $i bad"
