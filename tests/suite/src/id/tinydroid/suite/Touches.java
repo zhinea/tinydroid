@@ -17,7 +17,13 @@ public class Touches extends Activity {
         // what is touched here is no reason why the field should not hear of another finger
         View v = new View(this); v.setClickable(true);
         f.addView(v);
-        f.addView(new EditText(this), new FrameLayout.LayoutParams(-1, 100, Gravity.BOTTOM));
+        EditText text = new EditText(this) {
+            @Override protected void onTextChanged(CharSequence t, int start, int before, int count) {
+                super.onTextChanged(t, start, before, count);
+                Log.i("Touches", "editor: " + t);
+            }
+        };
+        f.addView(text, new FrameLayout.LayoutParams(-1, 100, Gravity.BOTTOM));
         setContentView(f);
         f.requestFocus();
     }

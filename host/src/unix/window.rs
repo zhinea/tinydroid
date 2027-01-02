@@ -395,7 +395,7 @@ impl Window {
     }
     pub fn typing(&mut self, on: bool) { self.typing = on; self.accent = 0; if on { for (_, c) in std::mem::take(&mut self.held) { self.inputs.push(In::Key(1, c, 0)); } } }
     fn key(&mut self, k: u32, state: u32, time: u32) {
-        let (shift, ctrl, alt, desk) = (state & 1 != 0, state & 4 != 0, state & 8 != 0, state & 0x40 != 0);
+        let (ctrl, alt, desk) = (state & 4 != 0, state & 8 != 0, state & 0x40 != 0);
         if self.board.is_none() { self.board = self.xkb.map(|x| Board::of(&mut self.l, x.0)); }
         let Some(b) = self.board.as_ref().filter(|b| b.known()) else { return };
         // what stands on it, without any modifier but the language, and what it writes now
@@ -405,7 +405,7 @@ impl Window {
         if ctrl && !alt && l == Some('v') { let (wnd, c, u, g) = (self.id(WND), self.n(N::Clipboard), self.n(N::Utf8), self.n(N::Got)); self.l.ask(24, 0, &[wnd, c, u, g, time]); return; }
         if ctrl && !alt && l == Some('r') { self.inputs.push(In::Turn); return; }
         match on { 0xffc8 => { self.fill(!self.big); return; } 0xff0d if alt => { self.fill(!self.big); return; } 0xffc7 => { self.inputs.push(In::Meter); return; } _ => {} }
-        let c = again.unwrap_or_else(|| code(on, l, self.typing && !(on == 0xffc6 && ctrl && shift)));
+        let c = again.unwrap_or_else(|| code(on, l, self.typing, ctrl && !alt && !desk && state & 0x80 == 0));
         if c != 0 && !alt && !desk { self.accent = 0; if again.is_none() { self.held.push((k, c)); } self.inputs.push(In::Key(0, c, meta(state))); return; }
         if ctrl || alt || desk { return; }
         if x11::dead(now) { self.accent = now; return; }
@@ -480,10 +480,10 @@ fn letter_of(on: u32, k: u32) -> Option<char> {
     if !(0x100..0xfe00).contains(&on) && on < 0x100_0000 { return None; }
     [(24, "qwertyuiop"), (38, "asdfghjkl"), (52, "zxcvbnm")].iter().find_map(|(a, l)| l.chars().nth(k.checked_sub(*a)? as usize))
 }
-/// The number that a key has in Android. Those with characters on them are keys only when nobody writes text.
-fn code(on: u32, letter: Option<char>, typing: bool) -> i32 {
+/// Letters are text while typing, except when Ctrl makes them keyboard shortcuts.
+fn code(on: u32, letter: Option<char>, typing: bool, shortcut: bool) -> i32 {
     let k = match on { 0xff08 => 67, 0xff09 | 0xfe20 => 61, 0xff0d | 0xff8d => 66, 0xff1b => 4, 0xff50 | 0xff95 => 122, 0xff51 | 0xff96 => 21, 0xff52 | 0xff97 => 19, 0xff53 | 0xff98 => 22, 0xff54 | 0xff99 => 20, 0xff55 | 0xff9a => 92, 0xff56 | 0xff9b => 93, 0xff57 | 0xff9c => 123, 0xffff | 0xff9f => 112, 0xff67 => 82, _ => 0 };
-    if k != 0 || typing { return k; }
+    if k != 0 || typing && !shortcut { return k; }
     if let Some(c) = letter { return c as i32 - 'a' as i32 + 29; }
     match on {
         0x20 => 62, 0x30..=0x39 => on as i32 - 0x30 + 7, 0xffb0..=0xffb9 => on as i32 - 0xffb0 + 144, 0xffe1 => 59, 0xffe2 => 60, 0xffe3 => 113, 0xffe4 => 114, 0xffbe..=0xffc6 => on as i32 - 0xffbe + 131, 0xffc9 => 142,
@@ -508,8 +508,12 @@ mod tests {
     #[test]
     fn keys() {
         // Q in English and at the same place in Russian; a digit, Shift; none of them while somebody writes
-        for (on, k, c) in [(0x71, 24, 45), (0x6ca, 24, 45), (0x31, 10, 8), (0xffe1, 50, 59), (0xffb5, 84, 149), (0xffbe, 67, 131)] { let l = letter_of(on, k); assert_eq!((code(on, l, false), code(on, l, true)), (c, 0), "{on:x}"); }
-        for (on, c) in [(0xff0d, 66), (0xff08, 67), (0xff1b, 4), (0xff51, 21)] { assert_eq!(code(on, None, true), c); }
+        for (on, k, c) in [(0x71, 24, 45), (0x6ca, 24, 45), (0x31, 10, 8), (0xffe1, 50, 59), (0xffb5, 84, 149), (0xffbe, 67, 131)] { let l = letter_of(on, k); assert_eq!((code(on, l, false, false), code(on, l, true, false)), (c, 0), "{on:x}"); }
+        for (on, c) in [(0xff0d, 66), (0xff08, 67), (0xff1b, 4), (0xff51, 21)] { assert_eq!(code(on, None, true, false), c); }
+        // Ctrl shortcuts are still keys with an editor focused, including a physical letter on another layout.
+        for (on, k, c) in [(0x61, 38, 29), (0x63, 54, 31), (0x78, 53, 52), (0x7a, 52, 54), (0x79, 29, 53), (0x6ca, 24, 45), (0xffc6, 75, 139)] {
+            assert_eq!(code(on, letter_of(on, k), true, true), c);
+        }
         assert_eq!(letter_of(0xe9, 11), None);
     }
     #[test]

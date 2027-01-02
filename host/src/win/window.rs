@@ -380,11 +380,11 @@ fn key(c: i32) { let m = meta(); let i = &mut s().input; i.push(In::Key(true, c,
 fn release() { let t = s(); for (_, c) in std::mem::take(&mut t.held) { t.input.push(In::Key(false, c, 0)); } }
 /// Which key of the keyboard this is. What it stands for may be something else when it comes up: with Shift on the number pad, or when somebody writes text by then. (Programs that press keys do not always say which one)
 fn which(a: usize, b: isize) -> usize { let k = b as usize >> 16 & 0x1ff; if k & 0xff != 0 { k } else { 0x200 | a } }
-/// The number that a key has in Android. Those with characters on them are keys only when nobody writes text.
-fn code(a: usize, b: isize, typing: bool) -> i32 {
+/// Letters are text while typing, except when Ctrl makes them keyboard shortcuts. AltGr still writes text.
+fn code(a: usize, b: isize, typing: bool, shortcut: bool) -> i32 {
     let far = b >> 24 & 1 != 0;
     let k = match a { 8 => 67, 9 => 61, 13 => 66, 27 => 4, 33 => 92, 34 => 93, 35 => 123, 36 => 122, 37 => 21, 38 => 19, 39 => 22, 40 => 20, 46 => 112, 93 => 82, _ => 0 };
-    if k != 0 || typing { return k; }
+    if k != 0 || typing && !shortcut { return k; }
     match a {
         0x20 => 62, 0x30..=0x39 => a as i32 - 0x30 + 7, 0x41..=0x5a => a as i32 - 0x41 + 29, 0x60..=0x69 => a as i32 - 0x60 + 144,
         0x10 => if b >> 16 & 0xff == 0x36 { 60 } else { 59 }, 0x11 => if far { 114 } else { 113 }, 0x70..=0x78 => a as i32 - 0x70 + 131, 0x7b => 142,
@@ -513,7 +513,7 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
             if a == 0x79 { if !again { t.asks.push(Ask::Meter); } return 0; }
             // (Ctrl+Shift+F9 is for the keys of a game and never a text: core/src/keymap.rs)
             let k = which(a, b);
-            let (c, down) = match t.held.iter().find(|h| h.0 == k) { Some(h) => (h.1, true), None => (code(a, b, t.typing && !(a == 0x78 && ctrl && GetKeyState(0x10) < 0)), false) };
+            let (c, down) = match t.held.iter().find(|h| h.0 == k) { Some(h) => (h.1, true), None => (code(a, b, t.typing, ctrl && !alt), false) };
             t.mute = c != 0 && !alt;
             if t.mute { let m = meta(); t.input.push(In::Key(true, c, m)); if !down { t.held.push((k, c)); } return 0; }
         }
@@ -953,4 +953,23 @@ pub fn helper(d: &str, owner: H, files: &[String]) -> i32 {
     let r = match (app, kept.len()) { (Some(a), _) => a, (None, 0) => return 4, (None, 1) => format!("say {}", tr!("Copied to Downloads: {0}", kept[0])), (None, n) => format!("say {}", tr!("{0} {0|file|files} copied to Downloads", n)) };
     let _ = std::fs::write(picked(d), r);
     0
+}
+
+#[cfg(test)]
+mod keyboard_tests {
+    use super::code;
+    #[test]
+    fn editor_shortcuts() {
+        for (a, c) in [(0x41, 29), (0x43, 31), (0x58, 52), (0x5a, 54), (0x59, 53)] {
+            assert_eq!(code(a, 0, true, false), 0);
+            assert_eq!(code(a, 0, true, true), c);
+            assert_eq!(code(a, 0, false, false), c);
+        }
+        // Word movement, selection and deletion are already physical keys; they keep their codes.
+        for (a, c) in [(37, 21), (39, 22), (36, 122), (35, 123), (8, 67), (46, 112)] {
+            assert_eq!(code(a, 0, true, false), c);
+            assert_eq!(code(a, 0, true, true), c);
+        }
+        assert_eq!(code(0x78, 0, true, true), 139);
+    }
 }

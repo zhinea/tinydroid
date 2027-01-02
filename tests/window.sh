@@ -49,6 +49,14 @@ xdotool mousemove --window $W $((WIDTH / 2)) $((HEIGHT / 2)) mousedown 1; sleep 
 ok "a mouse is a finger" "till 5 'grep -q \"touches: down 0\" $T/log && grep -q \"touches: move 0\" $T/log && grep -q \"touches: up 0\" $T/log'"
 xdotool windowfocus --sync $W; xdotool key a
 ok "keys of the keyboard" "till 5 'grep -q \"touches: key 29 down\" $T/log && grep -q \"touches: key 29 up\" $T/log'"
+# Native input, not the script's board command: letters must stay key events when Ctrl is held in an editor.
+xdotool mousemove --window $W $((WIDTH / 2)) $((HEIGHT - 80)) click 1; sleep 0.3
+xdotool type 'alpha beta'
+ok "ordinary letters are still committed as text" "till 5 'grep -q \"editor: alpha beta$\" $T/log'"
+xdotool key ctrl+shift+Left; xdotool type 'gamma'
+ok "Ctrl+Shift+Left selects a word" "till 5 'grep -q \"editor: alpha gamma$\" $T/log'"
+xdotool key ctrl+a; xdotool type 'replacement'
+ok "Ctrl+A reaches the focused Android editor" "till 5 'grep -q \"editor: replacement$\" $T/log'"
 xdotool key F11
 ok "it fills the screen" "till 10 '[ \$(xdotool getwindowgeometry --shell $W | grep -c -E \"^(WIDTH=1600|HEIGHT=1000)\") = 2 ]'"
 xdotool key F11
