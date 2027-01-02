@@ -5,6 +5,7 @@ use tinydroid_core::gfx::geom::IRect;
 use tinydroid_core::machine::*;
 use tinydroid_core::{lang, tr};
 use std::io::Write;
+mod window;
 use std::net::*;
 #[cfg(unix)]
 use std::os::fd::*;
@@ -56,7 +57,7 @@ pub struct Serve { l: TcpListener, c: Option<Client>, guests: Vec<Client>, pub d
 struct Gift { f: std::fs::File, part: String, dir: String, name: String, left: u64 }
 /// `busy`: so many parts of the picture are on their way to the window; `new`: it has not got any yet; `held`: the keys that are down there;
 /// `long`: what has come of a message that is in pieces
-struct Client { long: (u8, Vec<u8>), gift: Option<Gift>, s: TcpStream, up: bool, sound: bool, inp: Vec<u8>, out: Vec<u8>, busy: u32, new: bool, held: Vec<i32> }
+struct Client { window: Option<window::Window>, long: (u8, Vec<u8>), gift: Option<Gift>, s: TcpStream, up: bool, sound: bool, inp: Vec<u8>, out: Vec<u8>, busy: u32, new: bool, held: Vec<i32> }
 /// So long can a message from the page be. Files come in pieces of 32 KiB, so this is for texts.
 const MOST: usize = 16 << 20;
 /// A line as runs of equal pixels and of others
@@ -75,7 +76,7 @@ fn runs(row: &[u32], o: &mut Vec<u8>) {
 fn sha1(d: &[u8]) -> Vec<u8> { let mut h = tinydroid_core::crypto::Hash::new(tinydroid_core::crypto::SHA1); h.update(d); h.finish() }
 fn b64(d: &[u8]) -> String { let a = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; d.chunks(3).map(|c| { let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32; (0..4).map(|i| if i <= c.len() { a[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' }).collect::<String>() }).collect() }
 impl Client {
-    fn new(s: TcpStream, up: bool) -> Client { let _ = s.set_nonblocking(true); let _ = s.set_nodelay(true); Client { long: (0, vec![]), gift: None, s, up, sound: false, inp: vec![], out: vec![], busy: 0, new: true, held: vec![] } }
+    fn new(s: TcpStream, up: bool) -> Client { let _ = s.set_nonblocking(true); let _ = s.set_nodelay(true); Client { window: None, long: (0, vec![]), gift: None, s, up, sound: false, inp: vec![], out: vec![], busy: 0, new: true, held: vec![] } }
     fn send(&mut self, op: u8, d: &[u8]) { self.piece(op, d, true) }
     /// A message can come in pieces: the first one says what it is, the others are 0.
     fn piece(&mut self, op: u8, d: &[u8], last: bool) {
@@ -168,7 +169,7 @@ pub fn take(data: &str, path: &str) -> Option<(String, bool)> {
 }
 impl Serve {
     pub fn new(port: u16) -> Result<Serve, String> { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("port {port}: {e}"))?; let _ = l.set_nonblocking(true); crate::net::listens(&l); Ok(Serve { l, c: None, guests: vec![], data: String::new(), open: None, size: (0, 0), pane: vec![] }) }
-    pub fn resume(s: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::net::listens(&l); crate::os::sock::alone(raw(&l)); Some(Serve { guests: vec![], data: String::new(), open: None, size: (0, 0), pane: vec![], l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); c.sound = v.get(2) == Some(&"1"); c }) }) } }
+    pub fn resume(s: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::net::listens(&l); crate::os::sock::alone(raw(&l)); Some(Serve { guests: vec![], data: String::new(), open: None, size: (0, 0), pane: vec![], l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); c.sound = v.get(2) == Some(&"1"); c.window = v.get(3).and_then(|n| n.parse().ok()).map(window::Window::resume); c }) }) } }
     /// Answers whoever comes, and waits for nobody: browsers open connections ahead and say nothing on them. Back comes a page that wants the screen.
     fn meet(&mut self) -> Option<Client> {
         while crate::os::sock::knock(raw(&self.l)) { match self.l.accept() { Ok(x) => self.guests.push(Client::new(x.0, false)), Err(_) => break } }
@@ -189,7 +190,7 @@ impl Serve {
 }
 impl Front for Serve {
     /// Descriptors for `resume`, which keep the window connected over the change to another app.
-    fn keep(&mut self) -> Option<String> { let f = |s: Sock| { crate::os::inherit(s); s.to_string() }; let mut s = f(raw(&self.l)); if let Some(c) = &self.c { if c.up && c.out.is_empty() { s += &format!(",{},{}", f(raw(&c.s)), c.sound as i32); } } Some(s) }
+    fn keep(&mut self) -> Option<String> { let f = |s: Sock| { crate::os::inherit(s); s.to_string() }; let mut s = f(raw(&self.l)); if let Some(c) = &self.c { if c.up && c.out.is_empty() { s += &format!(",{},{}", f(raw(&c.s)), c.sound as i32); if let Some(w) = &c.window { s += &format!(",{}", w.next); } } } Some(s) }
     fn opened(&mut self) -> Option<String> { self.open.take() }
     fn turned(&mut self, w: i32, h: i32) { self.size = (w, h); }
     /// Sleep until something happens on a socket, at most `ns`.
@@ -228,12 +229,18 @@ impl Front for Serve {
             match (w[0], v.len()) {
                 ("file", _) => { let (n, name) = w.get(1).and_then(|x| x.split_once(' ')).unwrap_or(("", "")); c.gift = n.parse().ok().and_then(|n| Gift::new(&self.data, n, name)); }
                 ("done", _) => { let r = c.gift.take().and_then(|g| g.done()); match r { Some((n, true)) => self.open = Some(format!("/data/app/{n}")), r => { tinydroid_core::fw::sysui::toast(&mut m.vm, &r.map_or(tr!("The file can't be copied").into(), |x| tr!("Copied to Downloads: {0}", x.0)), 5000); } } }
+                ("stream", 1) if w[1] == "3" && c.window.is_none() => {
+                    c.window = Some(window::Window::default());
+                    c.send(1, b"stream 3");
+                }
+                ("paint", 1) => if let (Some(window), Ok(id)) = (&mut c.window, w[1].parse()) { window.painted(id); },
                 ("ok", _) => c.busy = c.busy.saturating_sub(1), ("sound", _) => c.sound = true, ("turn", _) => m.turn(""), ("quick", 2) => m.quick(v[0] as i32, v[1]), ("spread", 2) => m.spread(v[0] as i32, v[1]), ("meter", _) => m.tell("Ltinydroid/Prefs;", "meter(Ljava/lang/String;)V", ""), ("fps", 1) => m.fps(v[0] as u32), ("t", 3) => m.touch(v[0] as i32, v[1], v[2]), ("w", 5) => m.wheel(v[0], v[1], v[2], v[3], v[4] != 0.), ("k", 3) => { let k = v[1] as i32; if !tinydroid_core::keymap::PAD.contains(&k) { c.held.retain(|h| *h != k); if v[0] == 0. { c.held.push(k); } } m.key(v[0] as i32, k, v[2] as i32); } ("x", _) => m.text(w.get(1).unwrap_or(&"")), ("c", _) => m.compose(w.get(1).unwrap_or(&"")), _ => {} }
         }
         if !ok { self.part(m); }
     }
-    /// One picture on its way at a time: a slow window skips, it does not lag. Nobody there: nothing is drawn.
-    fn ready(&self) -> bool { self.c.as_ref().map_or(false, |c| c.up && c.busy == 0 && !c.new && c.out.is_empty()) }
+    /// Old pages acknowledge every rectangle. A page that can apply several
+    /// frames at once can have a few in flight, while the socket keeps up.
+    fn ready(&self) -> bool { self.c.as_ref().map_or(false, |c| c.up && c.busy == 0 && !c.new && c.out.is_empty() && c.window.as_ref().is_none_or(|w| w.ready(std::time::Instant::now()))) }
     /// A message that begins with 0 and 1 (0 and 0 is sound), then where its lower right corner is on the device and how big it is; nothing more: it is gone
     fn over(&mut self, p: Option<&Pane>) -> bool {
         let mut o: Vec<u8> = [0u16, 1].iter().flat_map(|v| v.to_le_bytes()).collect();
@@ -246,7 +253,7 @@ impl Front for Serve {
         true
     }
     /// New lines, as runs of equal pixels and of others
-    fn show(&mut self, all: &IRect, part: &IRect, px: &[u8], stride: usize, _more: bool) {
+    fn show(&mut self, all: &IRect, part: &IRect, px: &[u8], stride: usize, more: bool) {
         let screen = self.size;
         let c = match &mut self.c { Some(c) => c, None => return };
         let w = part.w() as usize;
@@ -259,6 +266,13 @@ impl Front for Serve {
             runs(&row, &mut o);
         }
         c.piece(if part.t == all.t { 2 } else { 0 }, &o, part.b == all.b);
+        if let Some(window) = &mut c.window {
+            if let Some(id) = window.piece(o.len(), part.b == all.b && !more) { c.send(1, format!("frame {id}").as_bytes()); }
+            // A blocked socket holds back the next frame, not the input loop.
+            c.flow();
+            if c.out.is_empty() && c.out.capacity() > 512 << 10 { c.out = vec![]; }
+            return;
+        }
         if part.b == all.b { c.busy += 1; }
         // what the system does not take at once would have to stay here: rather wait a moment
         for _ in 0..50 { if !c.flow() || c.out.len() < 128 << 10 { break; } crate::os::sock::wait(&[(raw(&c.s), true)], 4_000_000); }
@@ -363,5 +377,34 @@ mod tests {
         // and another one for the screen
         quiet[7].write_all(b"GET /ws HTTP/1.1\r\nHost: localhost\r\nOrigin: http://localhost\r\n\r\n").unwrap();
         assert!(s.meet().is_some_and(|c| c.up));
+    }
+
+    #[test]
+    fn one_slot_per_picture() {
+        let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let mut peer = TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        peer.set_read_timeout(Some(std::time::Duration::from_secs(2))).unwrap();
+        let mut c = Client::new(l.accept().unwrap().0, true);
+        c.new = false;
+        c.window = Some(window::Window::default());
+        let mut serve = Serve { l, c: Some(c), guests: vec![], size: (2, 1), pane: vec![], data: String::new(), open: None };
+        let left = IRect::new(0, 0, 1, 1);
+        let right = IRect::new(1, 0, 2, 1);
+        for id in 1..=3 {
+            assert!(serve.ready());
+            serve.show(&left, &left, &[1, 2, 3, 255], 4, true);
+            serve.show(&right, &right, &[4, 5, 6, 255], 4, false);
+            for opcode in [0x82, 0x82, 0x81] {
+                let mut header = [0; 2];
+                peer.read_exact(&mut header).unwrap();
+                assert_eq!(header[0], opcode);
+                let mut data = vec![0; header[1] as usize];
+                peer.read_exact(&mut data).unwrap();
+                if opcode == 0x81 { assert_eq!(data, format!("frame {id}").as_bytes()); }
+            }
+        }
+        assert!(!serve.ready());
+        serve.c.as_mut().unwrap().window.as_mut().unwrap().painted(2);
+        assert!(serve.ready());
     }
 }

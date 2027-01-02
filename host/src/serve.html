@@ -27,19 +27,49 @@ const hear = d => {   // 48 kHz, left and right in turn; pieces follow each othe
 let taken = false;
 addEventListener('pointerdown', () => { if (taken) { taken = false; open(); } }, true);
 function open() {
-  ws = new WebSocket('ws://' + location.host + '/ws'); ws.binaryType = 'arraybuffer'; ws.onopen = () => { if (ac) say('sound'); resetPad(); resumePad(); };
-  ws.onclose = () => { resetPad(); if (taken) { $('m').textContent = `[[Another page shows the screen now. Click here to have it back.]]`; return; } $('m').textContent = `[[Disconnected, trying again]]`; setTimeout(open, 400); };
+  let stream = false, parts = [], complete = [], raf = 0, latest;
+  // Only complete frames go to the canvas. Keep deltas until a full refresh replaces them.
+  function draw() {
+    raf = 0;
+    let left = Infinity, top = Infinity, right = 0, bottom = 0;
+    // A newer full refresh supersedes everything before it, including a previous orientation.
+    let first = complete.length - 1;
+    for (; first > 0; first--) {
+      const [W, H, x, y, w, h] = new Uint16Array(complete[first], 0, 6);
+      if (!x && !y && W === w && H === h) break;
+    }
+    for (let j = Math.max(0, first); j < complete.length; j++) {
+      const data = complete[j];
+      const h = new Uint16Array(data, 0, 6), d = new Uint32Array(data, 12), [W, H, x, y, w, n] = h;
+      if (c.width !== W || c.height !== H || !img) { c.width = W; c.height = H; c.style.aspectRatio = W + '/' + H; c.style.setProperty('--a', W / H); c.classList.toggle('lie', W > H); img = g.createImageData(W, H); px = new Uint32Array(img.data.buffer); }
+      let i = 0;
+      for (let r = y; r < y + n; r++) for (let q = r * W + x, z = q + w; q < z;) { const k = d[i++]; if (k & 0x80000000) { const m = k & 0xffff; px.set(d.subarray(i, i + m), q); i += m; q += m; } else { px.fill(d[i++], q, q + k); q += k; } }
+      left = Math.min(left, x); top = Math.min(top, y);
+      right = Math.max(right, x + w); bottom = Math.max(bottom, y + n);
+    }
+    if (complete.length) {
+      g.putImageData(img, 0, 0, left, top, right - left, bottom - top);
+      complete = [];
+    }
+    if (stream) say('paint ' + latest);
+  }
+  ws = new WebSocket('ws://' + location.host + '/ws'); ws.binaryType = 'arraybuffer'; ws.onopen = () => { say('stream 3'); if (ac) say('sound'); resetPad(); resumePad(); };
+  ws.onclose = () => { cancelAnimationFrame(raf); resetPad(); if (taken) { $('m').textContent = `[[Another page shows the screen now. Click here to have it back.]]`; return; } $('m').textContent = `[[Disconnected, trying again]]`; setTimeout(open, 400); };
   ws.addEventListener('message', e => { if (typeof e.data === 'string' && e.data.startsWith('url http') && confirm(`[[An app wants to open this page in the browser:]]\n\n` + e.data.slice(4, 304))) window.open(e.data.slice(4), '_blank', 'noopener'); });
   ws.onmessage = e => {
+    if (e.data === 'stream 3') { stream = true; return; }
+    if (stream && typeof e.data === 'string' && e.data.startsWith('frame ')) {
+      latest = e.data.slice(6);
+      complete.push(...parts);
+      parts = [];
+      if (!raf) raf = requestAnimationFrame(draw);
+      return;
+    }
     if (typeof e.data === 'string') { const [k, ...r] = e.data.split(' '), v = r.join(' '); if (k === 'mem') $('m').textContent = v; else if (k === 'taken') taken = true; else if (k === 'window' && v === 'full') full(); else if (k === 'language') location.reload(); else if (k === 'more') more && more(); else if (k === 'typing') { typing = v === '1'; half = false; $('t').value = last = ''; $('t').blur(); (typing ? $('t') : c).focus(); } else if (k === 'caret') place(v.split(' ').map(Number)); else if (k === 'keyboard' && v === '1') { $('t').value = last = ''; $('t').focus(); } else if (k === 'keyboard' && !typing) c.focus(); return; }
     // u16 screen w, h, then x, y, w, h of the changed part; rows of runs (count, colour)
     if (!new Uint16Array(e.data, 0, 1)[0]) return new Uint16Array(e.data, 2, 1)[0] ? over(e.data) : hear(new Int16Array(e.data, 4));
-    const h = new Uint16Array(e.data, 0, 6), d = new Uint32Array(e.data, 12), [W, H, x, y, w, n] = h;
-    if (c.width !== W || c.height !== H || !img) { c.width = W; c.height = H; c.style.aspectRatio = W + '/' + H; c.style.setProperty('--a', W / H); c.classList.toggle('lie', W > H); img = g.createImageData(W, H); px = new Uint32Array(img.data.buffer); }
-    let i = 0;
-    for (let r = y; r < y + n; r++) for (let q = r * W + x, z = q + w; q < z;) { const k = d[i++]; if (k & 0x80000000) { const m = k & 0xffff; px.set(d.subarray(i, i + m), q); i += m; q += m; } else { px.fill(d[i++], q, q + k); q += k; } }
-    g.putImageData(img, 0, 0, x, y, w, n);
-    say('ok');
+    if (stream) parts.push(e.data);
+    else { complete.push(e.data); draw(); say('ok'); }
   };
 }
 // what lies above the picture, in pixels of the monitor: where its lower right corner is on the device, and how big it is
