@@ -59,6 +59,7 @@
         <service android:name=".Pages$One" android:process=":page1" />
         <service android:name=".Pages$Two" android:process=":page2" />
         <service android:name=".Pages$Alone" android:process=":alone" />
+        <service android:name=".Pages$Many" android:process=":many" android:isolatedProcess="true" />
         <service android:name=".Crowd$Work" />
         <activity android:name=".Crowd$Page" />
         <service android:name=".Logins$Guard" android:exported="false"><intent-filter><action android:name="android.accounts.AccountAuthenticator" /></intent-filter><meta-data android:name="android.accounts.AccountAuthenticator" android:resource="@xml/accounts" /></service>

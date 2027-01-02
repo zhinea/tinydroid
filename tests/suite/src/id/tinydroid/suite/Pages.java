@@ -16,6 +16,9 @@ import java.util.concurrent.*;
 public abstract class Pages extends Service {
     public static class One extends Pages { }
     public static class Two extends Pages { }
+    /** One of which there are as many as somebody has names for */
+    public static class Many extends Pages { @Override public boolean onUnbind(Intent i) { return true; } @Override public void onRebind(Intent i) { again++; } }
+    static volatile int again;
     /** The only one of its kind. It tells which process it is in. */
     public static class Alone extends Service {
         @Override public IBinder onBind(Intent i) {
@@ -63,6 +66,7 @@ public abstract class Pages extends Service {
                     case 12: out.writeInt(variable(in.readInt())); return true;
                     // what a browser does with the threads that Android has for work on the side
                     case 14: { ThreadPoolExecutor e = (ThreadPoolExecutor) AsyncTask.THREAD_POOL_EXECUTOR; out.writeInt(e.isShutdown() ? 1 : 0); try { out.writeInt(e.submit(android.os.Process::myPid).get()); } catch (Exception x) { throw new IllegalStateException(x); } e.shutdown(); return true; }
+                    case 15: out.writeInt(again); return true;
                     case 13: { Surface s = Surface.CREATOR.createFromParcel(in); out.writeInt(!s.isValid() ? 0 : paint(s, in.readInt()) ? 1 : 2); s.release(); return true; }
                 }
                 return false;
@@ -73,7 +77,9 @@ public abstract class Pages extends Service {
     private static class Link implements ServiceConnection {
         final LinkedBlockingQueue<String> log = new LinkedBlockingQueue<>(); final Class<?> c; volatile IBinder b;
         Link(Context x, Class<?> c, String word) { this.c = c; Suite.eq(x.bindService(new Intent(x, c).putExtra("word", new Word(word)), this, BIND_AUTO_CREATE), true); }
-        @Override public void onServiceConnected(ComponentName n, IBinder x) { b = x; log.add("+" + (Looper.myLooper() == Looper.getMainLooper())); }
+        Link(Context x, String inst, String word) { this(x, inst, word, null); }
+        Link(Context x, String inst, String word, String action) { c = Many.class; Suite.eq(x.bindIsolatedService(new Intent(x, c).setAction(action).putExtra("word", new Word(word)), BIND_AUTO_CREATE, inst, x.getMainExecutor(), this), true); }
+        @Override public void onServiceConnected(ComponentName n, IBinder x) { Suite.eq(n.getClassName(), c.getName()); b = x; log.add("+" + (Looper.myLooper() == Looper.getMainLooper())); }
         @Override public void onServiceDisconnected(ComponentName n) { log.add("-"); }
         void hears(String... w) throws Exception { for (String x : w) Suite.eq(log.poll(10, TimeUnit.SECONDS), x); }
         Parcel ask(int code, Object... a) throws RemoteException {
@@ -129,6 +135,21 @@ public abstract class Pages extends Service {
                 Thread hook = new Thread(() -> made = 100); Runtime.getRuntime().addShutdownHook(hook); try { b.ask(9); Suite.eq(1, 2); } catch (DeadObjectException e) { } b.hears("-", "+true"); Suite.eq(Runtime.getRuntime().removeShutdownHook(hook), true); Suite.eq(made, 0);
                 s.unbindService(a); s.unbindService(b);
             } finally { Locale.setDefault(was); }
+        });
+        s.test("instances of one service, each in a process of its own", () -> {
+            String proc = ":many:" + Many.class.getName() + ":"; int me = android.os.Process.myPid();
+            Link a = new Link(s, "0", "one"), b = new Link(s, "1", "two"); a.hears("+true"); b.hears("+true");
+            int pa = a.facts(s, proc + "0", "one"), pb = b.facts(s, proc + "1", "two"); Suite.eq(pa != pb && pa != me && pb != me, true);
+            // the same name is the same one
+            Link c = new Link(s, "0", "one"); c.hears("+true"); Suite.eq(c.ask(1).readInt(), pa);
+            // whoever lets go and comes back at once is told to it, while another one keeps it there
+            Link d = new Link(s, "1", "two", "other"); d.hears("+true"); s.unbindService(b); b = new Link(s, "1", "two"); b.hears("+true"); for (int i = 0; i < 300 && d.ask(15).readInt() == 0; i++) SystemClock.sleep(10); Suite.eq(d.ask(15).readInt(), 1); s.unbindService(d);
+            // it is there as long as somebody wants it, and its process ends with it; the others do not hear of that
+            s.unbindService(a); SystemClock.sleep(300); Suite.eq(c.ask(1).readInt(), pa); s.unbindService(c);
+            for (int i = 0; i < 500 && kill(pa, 0) == 0; i++) SystemClock.sleep(10); Suite.eq(kill(pa, 0), -1); Suite.eq(b.ask(1).readInt(), pb); Suite.eq(b.log.isEmpty(), true);
+            // one that falls begins again under its name
+            try { b.ask(7); Suite.eq(1, 2); } catch (DeadObjectException e) { } b.hears("-", "+true"); Suite.eq(b.facts(s, proc + "1", "two") != pb, true); s.unbindService(b);
+            for (String[] x : new String[][] { { One.class.getName(), "0" }, { Many.class.getName(), "no/name" } }) try { s.bindIsolatedService(new Intent().setClassName(s, x[0]), BIND_AUTO_CREATE, x[1], s.getMainExecutor(), b); Suite.eq(1, 2); } catch (IllegalArgumentException e) { }
         });
     }
 }

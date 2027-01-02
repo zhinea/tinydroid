@@ -178,7 +178,7 @@ public abstract class Am extends IActivityManager.Stub {
     static class Bind { Intent i; IBinder b; boolean asked, got, again, off; final ArrayList<Conn> conns = new ArrayList<>(); }
     static class Conn { IServiceConnection c; int flags; }
     static class Svc extends Binder {
-        ServiceInfo info; ComponentName n; /* its process, if it is not that of the app */ Realm in; boolean started; int id, /* its notification while it is in the foreground, and as what it is there */ note, kind; final ArrayList<Bind> binds = new ArrayList<>();
+        ServiceInfo info; ComponentName n, /* under which it is found: one of several instances has its name in there, too */ key; /* its process, if it is not that of the app */ Realm in; boolean started; int id, /* its notification while it is in the foreground, and as what it is there */ note, kind; final ArrayList<Bind> binds = new ArrayList<>();
         IApplicationThread at() { return in == null ? get().app : in.app; }
         int conns() { int k = 0; for (Bind b : binds) k += b.conns.size(); return k; }
         boolean needed() { if (started) return true; for (Bind b : binds) for (Conn c : b.conns) if ((c.flags & Context.BIND_AUTO_CREATE) != 0) return true; return false; }
@@ -191,14 +191,17 @@ public abstract class Am extends IActivityManager.Stub {
      *  a service must not be there twice, or be asked before it is made. */
     final HashMap<ComponentName, Svc> svcs = new HashMap<>(), idle = new HashMap<>();
     private ServiceInfo find(Intent i, String type) { List<ResolveInfo> l = Pm.get().services(i, type, 0x80); return l.isEmpty() ? null : l.get(0).serviceInfo; }
-    private Svc svc(ServiceInfo s) throws RemoteException {
-        ComponentName n = new ComponentName(s.packageName, s.name);
-        Svc v = svcs.get(n);
+    private static Svc record(ServiceInfo s, ComponentName key) { Svc v = new Svc(); v.info = s; v.n = new ComponentName(s.packageName, s.name); v.key = key; return v; }
+    /** The one that says this of itself, as long as it runs */
+    private Svc its(IBinder t) { return t instanceof Svc && svcs.get(((Svc) t).key) == t ? (Svc) t : null; }
+    private Svc svc(ServiceInfo s, ComponentName key) throws RemoteException {
+        Svc v = svcs.get(key);
         if (v != null) return v;
-        v = idle.remove(n);
-        if (v == null) { v = new Svc(); v.info = s; v.n = n; }
-        svcs.put(n, v);
-        v.in = Pm.get().apart(s) ? Realm.of(s.processName) : null;
+        v = idle.remove(key);
+        if (v == null) v = record(s, key);
+        svcs.put(key, v);
+        // whoever asks for instances wants each in a process of its own, even if there is only one such service
+        v.in = !v.n.equals(key) || Pm.get().apart(s) ? Realm.of(s.processName) : null;
         if (v.in == null) Boot.beside(s.applicationInfo);
         v.at().scheduleCreateService(v, s, compat(), PROC_TOP);
         for (Bind b : v.binds) ask(v, b, false);
@@ -217,7 +220,7 @@ public abstract class Am extends IActivityManager.Stub {
             ComponentName n = new ComponentName(x.packageName, x.name);
             synchronized (svcs) { if (!Pm.main(x.processName) && !svcs.containsKey(n)) { Log.i("tinydroid", "service of a second process not started: " + n.flattenToShortString() + " in " + x.processName); put.put(n, new Intent(i)); return n; } }
             synchronized (svcs) {
-                Svc s = svc(x);
+                Svc s = svc(x, n);
                 s.started = true;
                 ArrayList<ServiceStartArgs> a = new ArrayList<>();
                 a.add(new ServiceStartArgs(false, ++s.id, 0, Realm.copy(i)));
@@ -227,7 +230,7 @@ public abstract class Am extends IActivityManager.Stub {
         } catch (RemoteException e) { return null; }
     }
     private void drop(Svc s, List<Say> l) {
-        if (s.needed() || svcs.remove(s.n) == null) return;
+        if (s.needed() || svcs.remove(s.key) == null) return;
         if (s.note != 0) Notes.remove(null, s.note, true);
         for (Bind b : s.binds) for (Conn k : b.conns) l.add(new Say(k.c, s.n, null, true));
         Say x = new Say(null, s.n, null, true); x.stop = s; l.add(x);
@@ -236,8 +239,8 @@ public abstract class Am extends IActivityManager.Stub {
     public void setServiceForeground(ComponentName n, IBinder t, int id, Notification x, int flags, int kind) {
         Svc s; int was;
         synchronized (svcs) {
-            s = svcs.get(n);
-            if (s == null || s != t) return;
+            s = its(t);
+            if (s == null) return;
             was = s.note;
             if (id != 0) {
                 if (x == null) throw new IllegalArgumentException("null notification");
@@ -251,28 +254,36 @@ public abstract class Am extends IActivityManager.Stub {
         if (was != 0 && was != id) { if (id != 0 || (flags & android.app.Service.STOP_FOREGROUND_REMOVE) != 0) Notes.remove(null, was, true); else Notes.release(was); }
         if (id != 0) Notes.put(n.getPackageName(), n.getPackageName(), null, id, x, Notification.FLAG_FOREGROUND_SERVICE);
     }
-    public int getForegroundServiceType(ComponentName n, IBinder t) { synchronized (svcs) { Svc s = svcs.get(n); return s == null ? 0 : s.kind; } }
+    public int getForegroundServiceType(ComponentName n, IBinder t) { synchronized (svcs) { Svc s = its(t); return s == null ? 0 : s.kind; } }
     public int stopService(IApplicationThread c, Intent i, String type, int user) {
         ArrayList<Say> l = new ArrayList<>(); int n = 0;
         for (ResolveInfo r : Pm.get().services(i, type, 0)) synchronized (svcs) { ComponentName c1 = new ComponentName(r.serviceInfo.packageName, r.serviceInfo.name); put.remove(c1); Svc s = svcs.get(c1); if (s != null) { s.started = false; drop(s, l); n = 1; break; } }
         say(l);
         return n;
     }
-    public boolean stopServiceToken(ComponentName n, IBinder t, int id) { ArrayList<Say> l = new ArrayList<>(); synchronized (svcs) { Svc s = svcs.get(n); if (s == null || id >= 0 && id != s.id) return false; s.started = false; drop(s, l); } say(l); return true; }
+    public boolean stopServiceToken(ComponentName n, IBinder t, int id) { ArrayList<Say> l = new ArrayList<>(); synchronized (svcs) { Svc s = its(t); if (s == null || id >= 0 && id != s.id) return false; s.started = false; drop(s, l); } say(l); return true; }
     public int bindIsolatedService(IApplicationThread c, IBinder token, Intent i, String type, IServiceConnection conn, int flags, String inst, String pkg, int user) {
+        if (inst != null && !inst.matches("[a-zA-Z0-9_.]*")) throw new IllegalArgumentException("Illegal instanceName");
         try {
             ServiceInfo x = find(i, type);
             if (x == null) return 0;
             ComponentName n = new ComponentName(x.packageName, x.name);
+            // one service, but as many of it as there are names: a browser has its pages in them
+            if (inst != null) {
+                if ((x.flags & ServiceInfo.FLAG_ISOLATED_PROCESS) == 0) throw new IllegalArgumentException("Can't use instance name '" + inst + "' with non-isolated service '" + x.name + "'");
+                n = new ComponentName(x.packageName, x.name + ":" + inst);
+                x = new ServiceInfo(x);
+                x.processName += ":" + n.getClassName();
+            }
             Say said = null;
             Svc s; Bind b;
             synchronized (svcs) {
             s = svcs.get(n);
             // it should run in another process by now, and here is somebody who wants to talk to it only if it does
             Intent was = put.remove(n);
-            if (was != null && s == null && (flags & Context.BIND_AUTO_CREATE) == 0) { svc(x); startService(c, was, type, false, pkg, null, user); s = svcs.get(n); }
-            if (s == null && (flags & Context.BIND_AUTO_CREATE) == 0) { s = idle.get(n); if (s == null) { s = new Svc(); s.info = x; s.n = n; idle.put(n, s); } }
-            if (s == null) { s = svc(x); if (s.in == null && !Pm.main(x.processName)) Log.i("tinydroid", "service of a second process runs in this one: " + n.flattenToShortString() + " in " + x.processName); }
+            if (was != null && s == null && (flags & Context.BIND_AUTO_CREATE) == 0) { svc(x, n); startService(c, was, type, false, pkg, null, user); s = svcs.get(n); }
+            if (s == null && (flags & Context.BIND_AUTO_CREATE) == 0) { s = idle.get(n); if (s == null) idle.put(n, s = record(x, n)); }
+            if (s == null) { s = svc(x, n); if (s.in == null && !Pm.main(x.processName)) Log.i("tinydroid", "service of a second process runs in this one: " + n.flattenToShortString() + " in " + x.processName); }
             b = s.bind(i);
             Conn k = new Conn(); k.c = conn; k.flags = flags;
             b.conns.add(k);
@@ -301,7 +312,7 @@ public abstract class Am extends IActivityManager.Stub {
             }
             if (!hit) continue;
             any = true;
-            if (m == svcs) drop(s, l); else if (s.conns() == 0) idle.remove(s.n);
+            if (m == svcs) drop(s, l); else if (s.conns() == 0) idle.remove(s.key);
         }
         }
         say(l);
@@ -313,17 +324,25 @@ public abstract class Am extends IActivityManager.Stub {
         synchronized (recs) { recs.removeIf(k -> k.in == r.n); }
         synchronized (svcs) {
             for (Svc s : new ArrayList<>(svcs.values())) if (s.in == r) {
-                svcs.remove(s.n);
+                svcs.remove(s.key);
                 if (s.note != 0) Notes.remove(null, s.note, true);
                 s.note = 0; s.started = false;
                 for (Bind b : s.binds) { talked |= b.got; b.b = null; b.asked = b.got = b.again = b.off = false; }
-                if (s.conns() > 0) idle.put(s.n, s);
+                if (s.conns() > 0) idle.put(s.key, s);
             }
         }
-        new Handler(Boot.looper).postDelayed(() -> { synchronized (svcs) { for (Svc s : new ArrayList<>(idle.values())) if (s.needed()) try { svc(s.info); } catch (RemoteException e) { } } }, talked ? 1000 : 0);
+        new Handler(Boot.looper).postDelayed(() -> { synchronized (svcs) { for (Svc s : new ArrayList<>(idle.values())) if (s.needed()) try { svc(s.info, s.key); } catch (RemoteException e) { } } }, talked ? 1000 : 0);
+    }
+    /** An isolated process is there for its services only: it ends when the last one has stopped (2: that is done). */
+    public void serviceDoneExecuting(IBinder t, int type, int id, int res) {
+        if (type != 2 || !(t instanceof Svc)) return;
+        Svc s = (Svc) t;
+        if (s.in == null || (s.info.flags & ServiceInfo.FLAG_ISOLATED_PROCESS) == 0) return;
+        synchronized (svcs) { for (Svc o : svcs.values()) if (o.in == s.in) return; }
+        android.os.Process.killProcess(s.in.pid);
     }
     /** The service wants to hear when somebody binds to it again; maybe somebody has done so meanwhile. */
-    public void unbindFinished(IBinder t, Intent i, boolean again) { synchronized (svcs) { Svc s = (Svc) t; Bind b = s.bind(i); b.again = again; if (again && !b.conns.isEmpty() && svcs.get(s.n) == s) try { ask(s, b, true); } catch (RemoteException e) { } } }
+    public void unbindFinished(IBinder t, Intent i, boolean again) { synchronized (svcs) { Svc s = (Svc) t; Bind b = s.bind(i); b.again = again; if (again && !b.conns.isEmpty() && its(t) != null) try { ask(s, b, true); } catch (RemoteException e) { } } }
     public IBinder peekService(Intent i, String type, String pkg) { for (ResolveInfo r : Pm.get().services(i, type, 0)) synchronized (svcs) { Svc s = svcs.get(new ComponentName(r.serviceInfo.packageName, r.serviceInfo.name)); if (s != null) for (Bind b : s.binds) if (b.got && b.i.filterEquals(i)) return b.b; } return null; }
     public List<ActivityManager.RunningServiceInfo> getServices(int max, int flags) {
         ArrayList<ActivityManager.RunningServiceInfo> l = new ArrayList<>();
