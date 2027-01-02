@@ -116,8 +116,8 @@ fn point(i: u32) -> bool {
     }
 }
 
-pub fn unit(entry: u64, look: &mut dyn Look, s: &Stubs, at: u64, cpuhas: (bool, bool, bool), careful: bool, all: bool, greedy: bool, many: bool) -> Option<Unit> {
-    let mut g = Gen { a: Asm::new(at, cpuhas.0, cpuhas.1), s: *s, careful, fma: cpuhas.2, many, lone: false, map: [NOH; 32], vmap: [NOH; 32], ins: vec![], bl: vec![], outs: vec![], traps: vec![], slow: vec![], lo: 0, pc: 0, i: 0, hot: 0, st: CLEAN, need: 0, keep: 0, dirty: (0, 0), at: 0, end: 0, skip: 0, done: vec![], out: !0, held: [None; 4], r_st: vec![], r_ld: vec![], r_slow: vec![], fix: vec![], links: vec![], odd: vec![], fresh: 0 };
+pub fn unit(entry: u64, look: &mut dyn Look, s: &Stubs, at: u64, cpuhas: (bool, bool, bool, bool), careful: bool, all: bool, greedy: bool, many: bool) -> Option<Unit> {
+    let mut g = Gen { a: Asm::new(at, cpuhas.0, cpuhas.1, cpuhas.3), s: *s, careful, fma: cpuhas.2, many, lone: false, map: [NOH; 32], vmap: [NOH; 32], ins: vec![], bl: vec![], outs: vec![], traps: vec![], slow: vec![], lo: 0, pc: 0, i: 0, hot: 0, st: CLEAN, need: 0, keep: 0, dirty: (0, 0), at: 0, end: 0, skip: 0, done: vec![], out: !0, held: [None; 4], r_st: vec![], r_ld: vec![], r_slow: vec![], fix: vec![], links: vec![], odd: vec![], fresh: 0 };
     g.a.temps = true;
     g.find(entry, look, all)?;
     g.flags(look);
@@ -1223,7 +1223,7 @@ impl Gen {
                 self.a.shift([SHL, SHR, SAR, ROR][op as usize - 8], w, RAX);
                 self.put(d, RAX);
             }
-            20..=23 => {
+            20..=23 if self.a.crc => {
                 let c = self.src(m, RDX);
                 let r = self.rmz(n, RAX);
                 self.a.mov(false, RAX, r);

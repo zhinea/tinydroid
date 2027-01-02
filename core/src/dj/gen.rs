@@ -264,7 +264,7 @@ pub fn unit(vm: &mut Vm, m: MethodId, st: &Stubs, top: usize, hot: bool) -> Opti
         kept::again(vm);
         let at = vm.dj.rx + top as u64;
         let mut g = Gen {
-            a: Asm::new(at, false, st.bmi), vm, st: *st, s: St::default(), live: false, pin: 0, lv,
+            a: Asm::new(at, false, st.bmi, false), vm, st: *st, s: St::default(), live: false, pin: 0, lv,
             up: vec![], more: More::default(), extra: 0, hot: hot && turn < 8, nope, cells, sites: vec![],
             ps: vec![], sets: vec![], n: 0, pc: 0, b: 0, snaps: Map::default(), exits: Map::default(), outs: vec![], late: vec![], backs: vec![], slow: vec![], wayst: vec![], ways: vec![], pool: vec![],
             cold: 0, marks: vec![], weak, tired: turn > 5, again: false, loud: vec![],

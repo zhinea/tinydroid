@@ -65,7 +65,7 @@ pub const DIV: u8 = 6;
 pub const IDIV: u8 = 7;
 
 /// `at` is where b[0] will be when it runs.
-pub struct Asm { pub b: Vec<u8>, pub at: u64, /* what this processor has: */ pub avx: bool, pub bmi: bool, pub last: Last,
+pub struct Asm { pub b: Vec<u8>, pub at: u64, /* what this processor has: */ pub avx: bool, pub bmi: bool, pub crc: bool, pub last: Last,
     /// Constants that this code reads: they come behind it (`constants`). Which are read where, and how many bytes follow that place in the instruction
     pub lits: Vec<[u64; 2]>, reads: Vec<(usize, usize, usize)>,
     /// Which of xmm0 to xmm15 have been written lately, or may have been
@@ -86,7 +86,7 @@ pub const PF3: u8 = 0xf3;
 pub const PF2: u8 = 0xf2;
 
 impl Asm {
-    pub fn new(at: u64, avx: bool, bmi: bool) -> Asm { Asm { b: Vec::with_capacity(4096), at, avx, bmi, last: NOTHING, lits: vec![], reads: vec![], wrote: !0, slots: [None; 3], known: 0, temps: false } }
+    pub fn new(at: u64, avx: bool, bmi: bool, crc: bool) -> Asm { Asm { b: Vec::with_capacity(4096), at, avx, bmi, crc, last: NOTHING, lits: vec![], reads: vec![], wrote: !0, slots: [None; 3], known: 0, temps: false } }
     pub fn lit(&mut self, v: [u64; 2]) -> Rm { let k = self.lits.iter().position(|x| *x == v).unwrap_or_else(|| { self.lits.push(v); self.lits.len() - 1 }); P(LIT + k as u64) }
     fn now(&self) -> [Option<i32>; 3] { if self.temps && self.known == self.len() { self.slots } else { [None; 3] } }
     /// From somewhere else one may come here, too.

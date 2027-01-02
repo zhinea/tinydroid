@@ -1323,7 +1323,7 @@ unsafe fn instruction(vm: &mut Vm, r: *mut u32, pc: u32) -> u64 {
 /// Registers: rbx the registers of the method, r13 the Java heap, r14 what is left of the slice, r15 the `Vm`. rax, rcx, rdx, xmm0 and xmm1 are for a
 /// moment, all others hold values.
 fn stubs(rx: u64, count: u32, data: u32) -> (Vec<u8>, Stubs) {
-    let mut a = Asm::new(rx, false, false);
+    let mut a = Asm::new(rx, false, false, false);
     let mut s = Stubs { bmi: is_x86_feature_detected!("bmi2"), sse4: is_x86_feature_detected!("sse4.1"), signs: [rx, rx + 16], ..Default::default() };
     for _ in 0..4 { a.u32(1 << 31); }
     for _ in 0..2 { a.u64(1 << 63); }
