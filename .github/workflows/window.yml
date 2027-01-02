@@ -4,23 +4,13 @@ permissions: {}
 jobs:
   window:
     runs-on: ${{ matrix.on }}
-    timeout-minutes: 12
+    timeout-minutes: 14
     strategy: { fail-fast: false, matrix: { on: [ macos-15, macos-15-intel ] } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: |
-          set +e; xcrun swiftc -O -g tools/TinyDroidWindow.swift -o plain; ls -d plain.dSYM || dsymutil plain; n=0
-          for i in $(seq 1 50); do ./plain --test > out 2>&1; r=$?; echo "plain $i: $r"; [ $r = 0 ] || n=$((n+1)); [ $n -ge 4 ] && break; done; for i in $(seq 1 40); do ls ~/Library/Logs/DiagnosticReports/plain*.ips 2>/dev/null && break; sleep 3; done; sleep 2
-          cat > r.py <<'P'
-          import glob, json, os, subprocess
-          for f in sorted(glob.glob(os.path.expanduser('~/Library/Logs/DiagnosticReports/plain*.ips')))[:4]:
-              h, b = open(f).read().split('\n', 1); d = json.loads(b); im = d['usedImages']
-              print('REPORT', os.path.basename(f), d.get('exception'), d.get('termination'), d.get('asi'))
-              for k, t in enumerate(d['threads']):
-                  if t.get('triggered'):
-                      print('REPORT thread', k, t.get('queue'), t.get('name'))
-                      for x in t['frames'][:28]: print('REPORT   ', im[x['imageIndex']].get('name'), x.get('symbol'), '+', x.get('symbolLocation'), x.get('sourceFile', ''), x.get('sourceLine', ''), x['imageOffset'])
-                      for x in t['frames'][:6]:
-                          if im[x['imageIndex']].get('name') == 'plain': print('REPORT at', subprocess.run(['atos', '-i', '-o', 'plain.dSYM/Contents/Resources/DWARF/plain', '-arch', os.uname().machine, '-l', '0x100000000', hex(0x100000000 + x['imageOffset'])], capture_output=True, text=True).stdout.replace(chr(10), ' <- '))
-          P
-          python3 r.py
+          set +e; W=tools/TinyDroidWindow.swift
+          sed 's/^    screen.link = nil; close(pair\[0\]); close(pair\[1\])$/    print("before", pair.count, pair); fflush(stdout); screen.link = nil; print("after", pair.count); fflush(stdout); close(pair[0]); close(pair[1])/' $W > says.swift; diff $W says.swift | head -4
+          xcrun swiftc -O -g -sanitize=address $W -o asan & xcrun swiftc -Onone -g $W -o slow & xcrun swiftc -O -g says.swift -o says & wait
+          t() { b=0; for i in $(seq 1 $2); do ./$1 --test > out 2>&1; r=$?; [ $r = 0 ] || { b=$((b+1)); [ $b -le 2 ] && { echo "RESULT $1 $i: $r"; grep -vE '^$' out | tail -${3:-6} | sed 's/^/RESULT    /'; }; }; done; echo "RESULT $1: $b of $2 bad"; }
+          t says 30; t slow 30; t asan 20 45
