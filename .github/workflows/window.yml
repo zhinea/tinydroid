@@ -1,0 +1,18 @@
+name: window
+on: { push: { branches: [ try-window2 ] } }
+permissions: {}
+jobs:
+  window:
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 12
+    strategy: { fail-fast: false, matrix: { on: [ macos-15, macos-15-intel ] } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          set +e; A=$(uname -m); sw_vers; xcrun swiftc --version
+          xcrun swiftc -O tools/TinyDroidWindow.swift -o plain & xcrun swiftc -O -target $A-apple-macos11.0 tools/TinyDroidWindow.swift -o old & wait
+          codesign --force -s - old
+          for i in 1 2 3 4 5 6 7 8; do for p in plain old; do s=$(date +%s); ./$p --test > out 2>&1; echo "$p $i: $? after $(($(date +%s)-s)) s: $(grep -E 'FAILED|OK|rror' out | head -3)"; done; done
+          # and with a busy computer
+          for k in 1 2 3 4 5 6; do yes > /dev/null & done
+          for i in 1 2 3; do for p in plain old; do ./$p --test > out 2>&1; echo "busy $p $i: $? $(grep -E 'FAILED|OK|rror' out | head -3)"; done; done; kill $(jobs -p)
