@@ -133,7 +133,8 @@ DEV = """<script>
 window.all = [];
 window.pad = { mapping: 'standard', connected: true, index: 0, buttons: [{ pressed: false }], axes: [0, 0] };
 Object.defineProperty(navigator, 'getGamepads', { value: () => [pad] });
-window.WebSocket = class { readyState = 1; constructor() { window.dev = this; } addEventListener() { } send(m) { all.push(m); } };
+if (location.pathname === '/') history.replaceState(null, '', '#stats');
+window.WebSocket = class extends EventTarget { readyState = 1; constructor() { super(); window.dev = this; } send(m) { all.push(m); } };
 window.Worker = class { constructor() { window.dev = this; } postMessage(m) { all.push(m.t === 'key' ? `k ${m.a} ${m.code} ${m.meta || 0}` : m.t === 'text' ? 'x ' + m.s : m.t); } };
 </script>"""
 # and somebody at the keyboard
@@ -158,6 +159,19 @@ HAND = """<script>onload = async () => {
   part('somebody writes', () => { press(c, 'KeyW', 'w'); hears('typing 1'); hold(f, 'KeyW', 'w'); lift(f, 'KeyW', 'w'); hold(f, 'Enter', 'Enter'); lift(f, 'Enter', 'Enter'); });
   // (that of --serve is told, and the other one knows that by itself)
   part('another app', () => { web ? dev.onmessage({ data: { starting: '' } }) : hears('typing 0'); press(c, 'KeyW', 'w'); lift(c, 'KeyW', 'w'); });
+  if (!web) {
+    // The page gets two rectangles in one refresh, plus a block of sound.
+    const emit = data => dev.dispatchEvent(new MessageEvent('message', { data }));
+    all.length = 0;
+    dev.dispatchEvent(new Event('open'));
+    if (!all.includes('ping 1')) r.push('no probe');
+    emit('pong 1'); emit('pong 99');
+    emit(new Uint16Array([2, 1]).buffer); emit(new Uint16Array([2, 1]).buffer); emit(new ArrayBuffer(65540));
+    for (let i = 0; i < 120 && !all.includes('ping 2'); i++) await new Promise(resolve => setTimeout(resolve, 20));
+    if (!/^RTT [0-9]+ ms · 1 FPS · 0[.]00 Mbps$/.test(at('stats')?.textContent)) r.push('bad sample: ' + at('stats')?.textContent);
+    dev.dispatchEvent(new Event('close'));
+    if (at('stats')) r.push('stale sample');
+  }
   const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
   all.length = 0; c.focus(); await frame(); await frame();
   pad.buttons[0].pressed = true; await frame(); await frame(); c.blur();

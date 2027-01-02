@@ -52,6 +52,8 @@ On a computer without a display, with 0.11.5 and older versions, or if you prefe
     ./tinydroid --serve 8080 --app app.apk            # install an APK for this run only
     ./tinydroid --serve 8080 --share ~/Documents      # apps see that folder as /sdcard/Computer
 
+For connection statistics open the page with `#stats` at the end of its address, for example `http://localhost:8080/#stats`. The round trip (RTT) includes time waiting behind the picture. FPS counts browser refreshes with new pixels and may be zero on a still screen. Mbps counts the picture data, without sound.
+
 Files that you drop on the page go to the Download folder of the device, APKs are installed. What you copy into `storage/data/app` is installed as well. `storage` is made next to the program, or at the top of the source tree if the program was started from `target`.
 
 With `--serve`, apps have no network unless you say `--net`.

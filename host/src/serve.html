@@ -14,6 +14,43 @@ canvas.lie{height:auto;width:min(calc(100vw - 48px),calc((100dvh - 150px) * var(
 const $ = i => document.getElementById(i), c = $('c'), g = c.getContext('2d', { alpha: false });
 let ws, img, px, down = false, last = '', typing = false, half = false;
 const say = m => ws.readyState === 1 && ws.send(m);
+// A refresh can contain several changed rectangles. Count it once, and
+// leave out sound. The round trip includes any wait behind screen data.
+function measure(socket) {
+  const output = document.createElement('span');
+  output.id = 'stats';
+  let since, sent, timer, raf, rtt, id = 0, frames = 0, bytes = 0;
+  function ping() {
+    sent = performance.now();
+    rtt = null;
+    socket.send('ping ' + ++id);
+  }
+  socket.addEventListener('open', () => {
+    $('s').append(output);
+    since = performance.now();
+    ping();
+    timer = setInterval(() => {
+      const now = performance.now(), ms = now - since;
+      output.textContent = `RTT ${rtt ?? '—'} ms · ${Math.round(frames * 1000 / ms)} FPS · ${(bytes * 8 / ms / 1000).toFixed(2)} Mbps`;
+      since = now;
+      frames = bytes = 0;
+      if (socket.readyState === 1 && (rtt !== null || now - sent > 5000)) ping();
+    }, 1000);
+  });
+  socket.addEventListener('message', ({data}) => {
+    if (typeof data === 'string') {
+      if (data === 'pong ' + id) rtt = Math.round(performance.now() - sent);
+    } else if (new Uint16Array(data, 0, 1)[0]) {
+      bytes += data.byteLength;
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; frames++; });
+    }
+  });
+  socket.addEventListener('close', () => {
+    clearInterval(timer);
+    cancelAnimationFrame(raf);
+    output.remove();
+  });
+}
 let ac, heard = 0;
 const listen = () => { if (!ac) { ac = new AudioContext({ sampleRate: 48000 }); say('sound'); } if (ac.state === 'suspended') ac.resume(); };
 const hear = d => {   // 48 kHz, left and right in turn; pieces follow each other without a gap
@@ -38,6 +75,7 @@ function open() {
     g.putImageData(img, 0, 0, x, y, w, n);
     say('ok');
   };
+  if (location.hash === '#stats') measure(ws);
 }
 // files that are dropped here go to the device in pieces, each one when the last one is written
 let more;

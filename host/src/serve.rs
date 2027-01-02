@@ -205,6 +205,10 @@ impl Front for Serve {
                 continue;
             }
             let s = String::from_utf8_lossy(&d).into_owned();
+            if let Some(id) = s.strip_prefix("ping ").and_then(|v| v.parse::<u32>().ok()) {
+                c.send(1, format!("pong {id}").as_bytes());
+                continue;
+            }
             let w: Vec<&str> = s.splitn(2, ' ').collect();
             let v: Vec<f32> = w.get(1).map_or(vec![], |x| x.split(' ').filter_map(|n| n.parse().ok()).collect());
             match (w[0], v.len()) {
