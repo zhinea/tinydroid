@@ -10,7 +10,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: |
           set +e; xcrun swiftc -O -g tools/TinyDroidWindow.swift -o plain; n=0
-          for i in $(seq 1 30); do ./plain --test > out 2>&1; r=$?; echo "plain $i: $r"; [ $r = 0 ] || n=$((n+1)); [ $n -ge 4 ] && break; done; sleep 15
+          for i in $(seq 1 50); do ./plain --test > out 2>&1; r=$?; echo "plain $i: $r"; [ $r = 0 ] || n=$((n+1)); [ $n -ge 4 ] && break; done; sleep 8
           cat > r.py <<'P'
           import glob, json, os
           for f in sorted(glob.glob(os.path.expanduser('~/Library/Logs/DiagnosticReports/*.ips')))[:4]:
@@ -21,5 +21,4 @@ jobs:
                       print('REPORT thread', k, t.get('queue'), t.get('name'))
                       for x in t['frames'][:28]: print('REPORT   ', im[x['imageIndex']].get('name'), x.get('symbol'), '+', x.get('symbolLocation'), x.get('sourceFile', ''), x.get('sourceLine', ''), x['imageOffset'])
           P
-          sed -i '' 's/^          //' r.py; python3 r.py
-          for i in $(seq 1 12); do lldb --batch -o run -k 'bt 30' -k quit -- ./plain --test > l 2>&1; grep -q 'stop reason' l && { sed 's/^/LLDB /' l | tail -45; break; }; done
+          python3 r.py
