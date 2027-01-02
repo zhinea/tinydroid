@@ -1526,6 +1526,10 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
         // the numbers of setpriority and getpriority: how nice a thread is to others
         140 => { if a[0] == 0 { if let Some(t) = vm.by_tid(a[1] as i32) { t.nice = (a[2] as i32).clamp(-20, 19); } } 0 }
         141 => 20 - if a[0] == 0 { vm.by_tid(a[1] as i32).map_or(0, |t| t.nice) as i64 } else { 0 },
+        // ioprio_set and ioprio_get for one thread: the class sits above bit 13, the level in the low three bits. Nothing is scheduled by it
+        // here, but a program that asks gets its own answer back instead of being told the call does not exist
+        30 => if a[0] != 1 || a[2] >> 13 & 7 > 3 { -22 } else { match vm.by_tid(a[1] as i32) { Some(t) => { t.ioprio = (a[2] & 0xffff) as i32; 0 } None => -3 } },
+        31 => if a[0] != 1 { -22 } else { vm.by_tid(a[1] as i32).map_or(-3, |t| t.ioprio as i64) },
         168 => { if a[0] != 0 { w32(a[0], 0); } if a[1] != 0 { w32(a[1], 0); } 0 }
         172 if vm.t().realm != 0 => vm.pid() as i64, 172 => super::child::me(vm) as i64, 157 if !vm.proc().exe.is_empty() => { let p = vm.proc(); p.who.group = p.who.pid; p.who.pid as i64 } 173 => { let p = vm.proc(); if p.who.pid == super::child::first() { p.from.max(1) as i64 } else { p.who.of as i64 } } 154 => { super::child::regroup(vm, a[0] as u32, a[1] as u32); 0 } 155 | 156 => super::child::group(vm, if nr == 155 { a[0] as u32 } else { 0 }) as i64, 174..=177 => uid as i64, 178 => if c.tid == vm.main_tid { super::child::me(vm) as i64 } else { c.tid as i64 },
         96 => { c.clear_tid = a[0]; if c.tid == vm.main_tid { super::child::me(vm) as i64 } else { c.tid as i64 } }

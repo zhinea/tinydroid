@@ -38,5 +38,11 @@ int Java_id_tinydroid_suite_Read_calls(void **env, void *cls, void *dir) {
     }
     // a child may do such things before it has a program
     int w = 0, pid = fork(); if (pid == 0) _exit(mkdir(a, 0700) == 0 && rmdir(a) == 0 && chmod(b, 0600) == 0 ? 7 : 8); OK(waitpid(pid, &w, 0) == pid && w == 7 << 8);
+    // the I/O priority of this thread: set, read back, and refused where Linux refuses it
+    OK(syscall(30, 1, 0, 2 << 13 | 5) == 0 && syscall(31, 1, 0) == (2 << 13 | 5));
+    OK(syscall(30, 1, 0, 3 << 13 | 7) == 0 && syscall(31, 1, 0) == (3 << 13 | 7));
+    OK(syscall(30, 9, 0, 2 << 13) == -1 && *__errno() == 22);
+    OK(syscall(30, 1, 0, 7 << 13) == -1 && *__errno() == 22 && syscall(31, 1, 0) == (3 << 13 | 7));
+    OK(syscall(31, 1, 999999) == -1 && *__errno() == 3);
     unlink(b); return 0;
 }
