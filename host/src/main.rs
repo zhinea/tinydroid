@@ -35,6 +35,7 @@ mod os;
 mod os;
 mod roam;
 mod serve;
+mod ui;
 mod web;
 mod card;
 mod vault; mod tally;
@@ -196,10 +197,12 @@ fn leave(m: &mut Machine) {
 fn wrote() -> String { format!("written to the disk: {:.1} MB; only in RAM: {:.1} MB", os::written() as f64 / 1048576., disk::ram() as f64 / 1048576.) }
 #[cfg(windows)]
 const FIRST: &str = "  (nothing)        a window with the home screen; --offline: without network\n  --check [FILE]   try out whether everything works on this computer; what comes out is a text\n";
-#[cfg(all(not(windows), not(target_os = "linux")))]
+#[cfg(all(not(windows), not(target_os = "linux"), not(target_vendor = "apple")))]
 const FIRST: &str = "";
 #[cfg(target_os = "linux")]
 const FIRST: &str = "  (nothing)        a window with the home screen, on the display that DISPLAY names; --offline: without network\n";
+#[cfg(target_vendor = "apple")]
+const FIRST: &str = "  (nothing)        a window with the home screen; --offline: without network\n";
 const HELP: &str = "  --serve PORT     show the screen at http://localhost:PORT
   --app FILE       install an APK for this run (repeatable); APKs in storage/data/app stay.
                    An archive (.xapk .apks .apkm .apk+ .zip) is installed for good, a folder with base.apk and its parts is used where it is
@@ -225,7 +228,7 @@ const HELP: &str = "  --serve PORT     show the screen at http://localhost:PORT
   --script \"...\"  headless: wait ms; tap x y; swipe x y x y ms; key n; text s; rotate 0|1; shot f.png; mem.
                    What touches or reads an app (tap, swipe, key, text ...) works for apps under development (android:debuggable)
   --log 2..7       least important message to print";
-struct Opt { /* a window of X11 (unix/screen.rs) */ screen: bool, link: Option<String>, speaks: Option<String>, console: bool, #[cfg(windows)] window: bool, #[cfg(windows)] from: isize, #[cfg(windows)] died: Option<String>, #[cfg(windows)] rose: Option<(u32, u32)>, nopack: bool, program: bool, adb: Option<u16>, afds: Option<String>, serve: Option<u16>, fds: Option<String>, proxy: Option<String>, apk: String, apps: Vec<String>, open: Option<String>, age: f64, share: String, script: String, cfg: Config, trace: u32, sys: String, data: String, dex: String, quiet: i32, stats: bool }
+struct Opt { /* a window of the desktop (unix/screen.rs or mac/screen.rs) */ screen: bool, link: Option<String>, speaks: Option<String>, console: bool, #[cfg(windows)] window: bool, #[cfg(windows)] from: isize, #[cfg(windows)] died: Option<String>, #[cfg(windows)] rose: Option<(u32, u32)>, nopack: bool, program: bool, adb: Option<u16>, afds: Option<String>, serve: Option<u16>, fds: Option<String>, proxy: Option<String>, apk: String, apps: Vec<String>, open: Option<String>, age: f64, share: String, script: String, cfg: Config, trace: u32, sys: String, data: String, dex: String, quiet: i32, stats: bool }
 /// A number behind an option, or the program ends saying which option wanted one: a typo is no panic
 fn num<T: std::str::FromStr>(o: &str, v: &str) -> T { match v.parse() { Ok(n) => n, Err(_) => { eprintln!("{o} wants a number, not {v:?}\n{FIRST}{HELP}"); std::process::exit(2); } } }
 /// The kinds of --trace, by name
@@ -328,13 +331,19 @@ fn main() {
         o.window = o.serve.is_none() && raw.is_empty() && !o.program && !a.iter().any(|x| x == "--script");
         if !o.window { os::console(); } else { o.cfg.net = !off; if o.adb.is_none() { o.adb = Some(5555); } }
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_vendor = "apple"))]
     {
         // (an app that comes next has an empty script, and the window of the one before)
-        let own = a.iter().any(|x| x == "--script") && !o.fds.as_ref().is_some_and(|f| f.starts_with("x11,"));
+        let own = a.iter().any(|x| x == "--script") && !o.fds.as_ref().is_some_and(|f| f.starts_with("x11,") || f.starts_with("mac,"));
         o.screen = o.serve.is_none() && raw.is_empty() && !o.program && !own && o.link.is_none();
         if o.screen {
-            if !os::screen::there() { eprintln!("There is no display for a window here (DISPLAY is not set). With --serve 8080 the screen is a page in the browser: http://localhost:8080/"); std::process::exit(2); }
+            if !os::screen::there() {
+                #[cfg(target_os = "linux")]
+                eprintln!("There is no display for a window here (DISPLAY is not set). With --serve 8080 the screen is a page in the browser: http://localhost:8080/");
+                #[cfg(target_vendor = "apple")]
+                eprintln!("There is no display for a window here. With --serve 8080 the screen is a page in the browser: http://localhost:8080/");
+                std::process::exit(2);
+            }
             o.cfg.net = true;
             tinydroid_core::lang::speak(&language(&o));
         }
@@ -380,7 +389,7 @@ fn main() {
 }
 /// The languages of the device, for what is said before there is one: those for this run, those that were chosen in its settings, or those of this computer. (Its folder may be another one
 /// than the one beside the program: `window_first`.)
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_vendor = "apple"))]
 fn language(o: &Opt) -> String {
     #[cfg(windows)]
     let var = |k| std::env::var(k).ok();
@@ -415,12 +424,17 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
     // (the settings lie in its folder)
     #[cfg(windows)]
     if o.window { window_first(&mut o)?; }
+    // (what the window chose to turn off stays off until the next start)
+    #[cfg(target_vendor = "apple")]
+    if o.screen && o.cfg.net { o.cfg.net = disk::text(format!("{}/network", o.data)).map_or(true, |s| s.trim() != "0"); }
     // the window first: how big the device is depends on the monitor
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_vendor = "apple"))]
     let mut screen = if o.screen { let old = o.fds.as_deref().and_then(os::screen::Screen::resume); let new = old.is_none(); Some((match old { Some(s) => s, None => os::screen::Screen::new().map_err(|e| format!("{e}. With --serve 8080 the screen is a page in the browser"))? }, new)) } else { None };
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_vendor = "apple"))]
     if let Some((s, new)) = &mut screen {
         if !std::env::args().any(|a| a == "--size" || a == "--tv") { let (w, h, dpi) = s.fit(); (o.cfg.w, o.cfg.h) = (w, h); if !std::env::args().any(|a| a == "--dpi") { o.cfg.dpi = dpi; } }
+        #[cfg(target_vendor = "apple")]
+        s.net(o.cfg.net);
         s.begin(*new, o.cfg.w, o.cfg.h, &o.data);
     }
     // (a program, or another app of the same device, comes later than that)
@@ -469,7 +483,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
     let sound = std::rc::Rc::new(std::cell::RefCell::new(Sound::default()));
     let page = match o.serve { Some(p) => Some(match o.fds.as_deref().and_then(serve::Serve::resume) { Some(w) => w, None => { println!("http://localhost:{p}/"); serve::Serve::new(p)? } }), None => None };
     let page = page.map(|mut w| -> std::rc::Rc<std::cell::RefCell<dyn serve::Front>> { w.data = o.data.clone(); w.size = (o.cfg.w, o.cfg.h); std::rc::Rc::new(std::cell::RefCell::new(w)) });
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_vendor = "apple"))]
     let page = page.or(screen.map(|s| -> std::rc::Rc<std::cell::RefCell<dyn serve::Front>> { std::rc::Rc::new(std::cell::RefCell::new(s.0)) }));
     let view = match &page { Some(w) => View::Front(w.clone()), #[cfg(windows)] None if o.window => View::Window, None => View::Nowhere };
     let host = Box::new(H { data: o.data.clone(), shelf: None, t0, seen: Default::default(), quiet: o.quiet, net: net::Net::new(o.cfg.net, o.proxy.clone()), sound: sound.clone(), view, fonts: Default::default() });
@@ -584,6 +598,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
             if m.vm.exit_code.is_some() && close.is_some() { return done(&mut m); }
             if m.vm.exit_code.is_some() { become_("", "", t0.elapsed().as_secs_f64(), w.borrow_mut().keep(), &mut m, &mut adb, &mut talk); }
             w.borrow_mut().pump(&mut m);
+            if w.borrow_mut().restart() { become_(&guest, "", t0.elapsed().as_secs_f64(), w.borrow_mut().keep(), &mut m, &mut adb, &mut talk); }
             let to = w.borrow_mut().opened();
             // the window is closed: an app in front gets the time to save, as if somebody had pressed Home
             if w.borrow().gone() { return done(&mut m); }

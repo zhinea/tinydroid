@@ -130,8 +130,7 @@ jobs:
       # (the tests with an image need tools that are only for Linux to make their apps)
       - run: cargo build --locked --profile quick -p tinydroid
       - run: cargo test --locked --profile quick -p tinydroid-core -p tinydroid
-      - if: matrix.on == 'macos-15-intel'
-        run: xcrun swiftc -O tools/IntelWindow.swift -o target/TinyDroidWindow && target/TinyDroidWindow --test
+      - run: xcrun swiftc -O tools/TinyDroidWindow.swift -o target/TinyDroidWindow && target/TinyDroidWindow --test
       - if: github.event_name == 'push' && !cancelled()
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

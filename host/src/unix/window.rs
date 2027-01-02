@@ -3,6 +3,7 @@
 //!
 //! The window outlives the change to another app: the next process gets the connection and the number of the window (`keep`, `resume`).
 use super::x11::{self, two, u16_at, u32_at, Board, Link};
+use crate::ui::{self, Command};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::time::{Duration, Instant};
 use tinydroid_core::gfx::geom::IRect;
@@ -21,7 +22,7 @@ const NAMES: [&str; 24] = ["WM_PROTOCOLS", "WM_DELETE_WINDOW", "_NET_WM_PING", "
 // numbers of what is ours in the server, behind `base`
 const WND: u32 = 1; const GC: u32 = 2; const MAP: u32 = 3; const FROM: u32 = 4; const TO: u32 = 5; const SEG: u32 = 6; const COLOURS: u32 = 7;
 const EVENTS: u32 = 1 | 2 | 4 | 8 | 0x20 | 0x40 | 0x8000 | 0x2_0000 | 0x20_0000;
-const BUTTONS: i32 = 5;
+const BUTTONS: i32 = Command::BAR.len() as i32;
 
 /// Memory for the picture that the server can open
 struct Frame { f: OwnedFd, at: *mut u8, len: usize, /* the server has it, too */ lent: bool, /* something is in it */ full: bool }
@@ -87,7 +88,7 @@ impl Window {
     pub fn fit(&mut self) -> (i32, i32, i32) {
         let (w, h) = self.room();
         let (bar, edge) = (self.bar, 40 * self.dots / 96);
-        [(720, 1280, 320), (600, 1066, 266), (540, 960, 240), (480, 854, 213), (432, 768, 192)].into_iter().find(|s| s.0 <= w && s.1 + bar + edge <= h).unwrap_or((360, 640, 160))
+        ui::fit(|dw, dh| dw <= w && dh + bar + edge <= h)
     }
     /// How much room there is on the first monitor, without the bars of the desktop
     fn room(&mut self) -> (i32, i32) {
@@ -176,12 +177,8 @@ impl Window {
     fn layout(&mut self) {
         let (w, h) = (self.size.0, if self.big { self.size.1 } else { self.size.1 - self.bar }.max(1));
         let (dw, dh) = (self.dev.0.max(1), self.dev.1.max(1));
-        let k = (w as f32 / dw as f32).min(h as f32 / dh as f32);
-        // a pixel more or less is no reason to blur all of them
-        let (pw, ph) = if (k - 1.).abs() * (dw.max(dh) as f32) < 2. && dw <= w && dh <= h { (dw, dh) } else { (((dw as f32 * k).round() as i32).clamp(1, w.max(1)), ((dh as f32 * k).round() as i32).clamp(1, h)) };
-        let (l, t) = ((w - pw) / 2, (h - ph) / 2);
-        self.at = IRect::new(l, t, l + pw, t + ph);
-        let scaled = (pw, ph) != (dw, dh) && self.render.is_some();
+        self.at = ui::picture((w, h), (dw, dh));
+        let scaled = (self.at.w(), self.at.h()) != (dw, dh) && self.render.is_some();
         if self.scaled { self.unscale(); }
         if scaled { self.scale(); }
     }
@@ -219,15 +216,15 @@ impl Window {
         // (two dots wide on a usual screen, with round ends)
         self.l.ask(56, 0, &[gc, 4 | 16 | 64 | 128, 0xff00_0000 | LIGHT, (self.dots / 48).max(1) as u32, 2, 1]);
         let mut lines = |v: &[(i32, i32)]| { let mut w = vec![wnd, gc]; w.extend(v.iter().map(|p| two(x + p.0 * k / 8, y + p.1 * k / 8))); self.l.ask(65, 0, &w); };
-        match i {
-            0 => lines(&[(4, -8), (-5, 0), (4, 8)]),
-            1 => lines(&[(-9, 0), (0, -8), (9, 0), (6, 0), (6, 8), (-6, 8), (-6, 0), (-9, 0)]),
-            2 => { lines(&[(0, -8), (0, 8)]); lines(&[(-8, 0), (8, 0)]); }
-            3 => { lines(&[(-3, -9), (-9, -3), (3, 9), (9, 3), (-3, -9)]); lines(&[(3, -9), (9, -9), (9, -3)]); }
+        match Command::BAR[i as usize] {
+            Command::Back => lines(&[(4, -8), (-5, 0), (4, 8)]),
+            Command::Home => lines(&[(-9, 0), (0, -8), (9, 0), (6, 0), (6, 8), (-6, 8), (-6, 0), (-9, 0)]),
+            Command::OpenFile => { lines(&[(0, -8), (0, 8)]); lines(&[(-8, 0), (8, 0)]); }
+            Command::Rotate => { lines(&[(-3, -9), (-9, -3), (3, 9), (9, 3), (-3, -9)]); lines(&[(3, -9), (9, -9), (9, -3)]); }
             _ => for (a, b) in [(-1, -1), (1, -1), (1, 1), (-1, 1)] { lines(&[(a * 3, b * 8), (a * 8, b * 8), (a * 8, b * 3)]); },
         }
     }
-    fn point(&self, x: i32, y: i32) -> (f32, f32) { let a = self.at; ((x - a.l) as f32 * self.dev.0 as f32 / a.w().max(1) as f32, (y - a.t) as f32 * self.dev.1 as f32 / a.h().max(1) as f32) }
+    fn point(&self, x: i32, y: i32) -> (f32, f32) { ui::point(self.at, self.dev, x, y) }
 
     // ---- the picture ----
     /// One picture at a time: while the server reads the last one the device waits. Who has put the window away gets none.
@@ -366,7 +363,7 @@ impl Window {
         let (p, far) = (self.point(x, y), self.dev.0.min(self.dev.1) as f32 * 0.2);
         let inside = p.0 >= 0. && p.1 >= 0. && p.0 < self.dev.0 as f32 && p.1 < self.dev.1 as f32;
         match b {
-            1 if y >= self.bar_top() => match x * BUTTONS / self.size.0.max(1) { 0 => self.stroke(4), 1 => self.stroke(3), 2 => self.inputs.push(In::Pick), 3 => self.inputs.push(In::Turn), _ => self.fill(!self.big) },
+            1 if y >= self.bar_top() => match Command::BAR[ui::slot(x, self.size.0, Command::BAR.len())] { Command::Back => self.stroke(4), Command::Home => self.stroke(3), Command::OpenFile => self.inputs.push(In::Pick), Command::Rotate => self.inputs.push(In::Turn), _ => self.fill(!self.big) },
             1 if inside => { self.down = true; self.inputs.push(In::Touch(0, p.0, p.1)); }
             3 | 8 => self.stroke(4),
             4..=7 if inside => {
@@ -379,7 +376,7 @@ impl Window {
     fn moved(&mut self, x: i32, y: i32) {
         if self.down { let p = self.point(x, y); if let Some(In::Touch(2, a, b)) = self.inputs.last_mut() { (*a, *b) = p; } else { self.inputs.push(In::Touch(2, p.0, p.1)); } return; }
         if self.big { if y >= self.size.1 - 3 { self.raise(true); } else if y < self.size.1 - self.bar { self.raise(false); } }
-        self.point_at(if y >= self.bar_top() { (x * BUTTONS / self.size.0.max(1)).clamp(0, BUTTONS - 1) } else { -1 });
+        self.point_at(if y >= self.bar_top() { ui::slot(x, self.size.0, Command::BAR.len()) as i32 } else { -1 });
     }
     fn point_at(&mut self, i: i32) { let old = std::mem::replace(&mut self.hover, i); if old != i && (!self.big || self.up) { for k in [old, i] { if k >= 0 { self.button(k); } } } }
     /// The bar above a picture that fills the screen
@@ -405,6 +402,7 @@ impl Window {
         let l = letter_of(on, k);
         if ctrl && !alt && l == Some('v') { let (wnd, c, u, g) = (self.id(WND), self.n(N::Clipboard), self.n(N::Utf8), self.n(N::Got)); self.l.ask(24, 0, &[wnd, c, u, g, time]); return; }
         if ctrl && !alt && l == Some('r') { self.inputs.push(In::Turn); return; }
+        if ctrl && !alt && l == Some('o') { self.inputs.push(In::Pick); return; }
         match on { 0xffc8 => { self.fill(!self.big); return; } 0xff0d if alt => { self.fill(!self.big); return; } 0xffc7 => { self.inputs.push(In::Meter); return; } _ => {} }
         let c = again.unwrap_or_else(|| code(on, l, self.typing && !(on == 0xffc6 && ctrl && shift)));
         if c != 0 && !alt && !desk { self.accent = 0; if again.is_none() { self.held.push((k, c)); } self.inputs.push(In::Key(0, c, meta(state))); return; }

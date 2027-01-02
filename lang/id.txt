@@ -919,6 +919,15 @@ Layar penuh
 Exit full screen
 Kembali ke jendela
 
+Options
+Opsi
+
+File
+Berkas
+
+Paste
+Tempel
+
 Dynamic (follows the monitor, as needed)
 Dinamis (mengikuti monitor, seperlunya)
 
@@ -930,9 +939,6 @@ Mode game nyala
 
 Game mode: off
 Mode game mati
-
-Rotate screen
-Putar layar
 
 # (in the title of the window)
 game mode

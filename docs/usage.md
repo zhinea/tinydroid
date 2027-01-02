@@ -44,7 +44,7 @@ Versions after 0.11.5 have a window: run `./tinydroid`, and it opens with the ho
 
 The window speaks X11 by itself and needs no toolkit. On a desktop with Wayland it runs through Xwayland, which nearly all of them have. Sound goes through ALSA, which PipeWire and PulseAudio answer as well. The button for files and the question before an app opens your browser need `zenity` or `kdialog`. Input methods for Chinese, Japanese and Korean do not work in it yet; they do in the page.
 
-On macOS there is no window. There, on a computer without a display, with 0.11.5 and older versions, or if you prefer it, the screen is a page that only this computer can open:
+On macOS the same window opens when `TinyDroidWindow` sits beside the program (see [building.md](building.md#on-macos)). On a computer without a display, with 0.11.5 and older versions, or if you prefer it, the screen is a page that only this computer can open:
 
     ./tinydroid --serve 8080                          # the screen is at http://localhost:8080
     ./tinydroid --serve 8080 --net                    # apps may use the network
@@ -140,7 +140,7 @@ Tinydroid speaks the language of the computer if it knows it, and otherwise Engl
 
 The rate can be dynamic, which is about 60, or 30, 60, 90 or 120 frames per second. A frame is only drawn when something has changed. On Windows the rate goes with the monitor: 120 on a 60 Hz monitor gives 60, dynamic on a 144 Hz monitor gives 72.
 
-Set it in Settings, with the FPS button of the window, or through adb:
+Set it in Settings, in the Options menu of the window on Windows and macOS, or through adb:
 
     adb shell settings put system peak_refresh_rate 120
 
@@ -156,6 +156,7 @@ The device turns when an app asks for it. Rotation and full screen are remembere
 |---|---|
 | F11, Alt+Enter | full screen; the buttons appear when the mouse touches the lower edge |
 | Ctrl+R | turn the device |
+| Ctrl+O | choose a file |
 | F10 | show the frame rate |
 | Ctrl+V | paste text |
 | Ctrl+Shift+F9 | what the keys do in this game (see below) |
@@ -163,7 +164,7 @@ The device turns when an app asks for it. Rotation and full screen are remembere
 | Arrows, Enter | on the home screen: go to an app and open it; hold Enter for its menu |
 | Wheel | scroll |
 
-The keyboard types into the text field that has the focus. If there is none, apps get the keys themselves, which games use (arrows, WASD, Space, Enter).
+The keyboard types into the text field that has the focus. If there is none, apps get the keys themselves, which games use (arrows, WASD, Space, Enter). On a Mac, Command takes the place of Ctrl: Command-[ for Back, Command-1 for Home, Command-O for Open APK, Command-R for Rotate, Control-Command-F for full screen and Command-V to paste.
 
 **Gamepad in the browser.** Click the screen, press and release a button on a standard controller, then press Ctrl+Shift+F9. Press a button instead of a key. A○ is the bottom face button. For a stick, move the left stick or press the directional pad, let go, click "Stick" and choose its center. The stick acts as four directions, including pairs for diagonals. One controller works at a time. After leaving the window, release all buttons and center the stick before playing again.
 

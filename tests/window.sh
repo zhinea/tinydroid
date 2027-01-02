@@ -8,7 +8,9 @@ ok() { if eval "$2"; then N=$((N + 1)); else F=$((F + 1)); echo "FAILED: $1"; ta
 till() { local e=$((SECONDS + $1)); until eval "$2"; do [ $SECONDS -lt $e ] || return 1; sleep 0.2; done; }
 export DISPLAY=:93; Xvfb $DISPLAY -screen 0 1600x1000x24 -nolisten tcp > /dev/null 2>&1 & SERVER=$!
 till 10 '[ -S /tmp/.X11-unix/X93 ]'; sleep 0.5; openbox > /dev/null 2>&1 & DESK=$!; sleep 1
-mkdir -p $T/d/data/app; cp target/suite.apk $T/d/data/app/
+mkdir -p $T/d/data/app $T/bin; cp target/suite.apk $T/d/data/app/
+# who is asked for a file: nobody chooses one
+for x in zenity kdialog; do printf '#!/bin/sh\necho "$@" >> %s/asked\nexit 1\n' $T > $T/bin/$x; chmod +x $T/bin/$x; done; PATH=$T/bin:$PATH
 win() { xdotool search --class tinydroid 2> /dev/null | tail -1; }
 # how many colours the window shows
 colours() { xwd -silent -id $1 2> /dev/null | python3 -c 'import sys; d = sys.stdin.buffer.read()[4000:]; print(len({d[i:i + 3] for i in range(0, len(d) - 4, 4)}))'; }
@@ -41,6 +43,14 @@ ok "it fills the screen" "till 10 '[ \$(xdotool getwindowgeometry --shell $W | g
 xdotool key F11
 ok "and goes back" "till 10 '[ \$(xdotool getwindowgeometry --shell $W | grep -c -E \"^(WIDTH=1600|HEIGHT=1000)\") = 0 ]'"; sleep 1
 eval "$(xdotool getwindowgeometry --shell $W | grep -E '^(WIDTH|HEIGHT)=')"
+xdotool key ctrl+o
+ok "Ctrl+O asks for a file" "till 5 '[ -s $T/asked ]'"
+# the fourth button of the bar, there and back
+for k in 1 2; do
+  xdotool mousemove --window $W $((WIDTH * 7 / 10)) $((HEIGHT - 15)) click 1; A=$WIDTH
+  ok "Rotate turns the device ($k)" "till 10 '[ \$(xdotool getwindowgeometry --shell $W | sed -n s/^WIDTH=//p) != $A ]'"; sleep 1
+  eval "$(xdotool getwindowgeometry --shell $W | grep -E '^(WIDTH|HEIGHT)=')"
+done
 # the second button of the bar
 xdotool mousemove --window $W $((WIDTH * 3 / 10)) $((HEIGHT - 15)) click 1
 ok "Home is another process with the same window" "till 30 'tr \"\\0\" \" \" < /proc/$P/cmdline | grep -q -- \"--fds x11\"' && sleep 4 && [ \"\$(win)\" = $W ] && [ \$(colours $W) -gt 20 ]"

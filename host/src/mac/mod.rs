@@ -16,6 +16,7 @@ pub mod page;
 pub mod real;
 #[path = "../unix/sock.rs"]
 pub mod sock;
+pub mod screen;
 pub mod sys;
 pub use both::*;
 use std::os::fd::AsRawFd;

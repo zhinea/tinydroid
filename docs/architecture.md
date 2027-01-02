@@ -401,6 +401,7 @@ The system image is one pack of blocks of 32 KiB that are compressed separately 
 ## When something breaks
 
 - The window on Linux (`host/src/unix/window.rs`) speaks the protocol of X11 over its socket (`x11.rs`), because a library for windows would take more memory than the home screen. The page in the browser and the window have the same interface to the device (`Front` in `serve.rs`). When another app comes, the process replaces itself; the socket and the number of the window go along, so the window stays. The picture lies in memory that the X server reads, too, and its pages go back a second after the last one. Another size than that of the device is made by the server (RENDER).
+- The window on macOS (`host/src/mac/screen.rs`) is TinyDroidWindow (`tools/TinyDroidWindow.swift`), a process of its own that AppKit draws. The device makes the window, joins it by a socketpair and hands it the descriptors of the 16 MiB picture (`mac/frame.rs`), which both open; input, audio, titles, the menu and frame notices go over the socket. When another app comes, the next process takes the same descriptors from `--fds` and the window stays.
 - On Windows the app comes back by itself (`remember`, `rise` in `host/src/win/window.rs`). The broken process writes its record, starts the next one and ends. All of that happens without the heap and without locks, because those may be what is broken. An app that did not even run for half a minute goes back to the home screen.
 - If the main loop does not go round for 2 seconds, the place is written to the log; after 10 seconds the user is asked (`watch` in `host/src/win/mod.rs`).
 - If the main thread of an app does not take a touch for 10 seconds, Tinydroid offers to open the app again, as Android does (`Machine::listens`).
@@ -427,4 +428,5 @@ The program for Macs has the same core and both translators. These things are di
 - **The lowest 4 GB of addresses belong to nobody.** Programs that are linked for a fixed address there, such as some that Go makes, do not start.
 - **The claim of the device** is a lock on `/dev/null` (`one.rs`), because there is no `/dev/full`.
 - **Files.** The usual file system of macOS takes `a` and `A` for the same name. An app that has both in one folder finds one of them.
+- **The window.** It is AppKit in a process of its own (`tools/TinyDroidWindow.swift`); `mac/screen.rs` is the device's side. The picture lies in 16 MiB that both open; a socketpair carries touches, keys, audio, titles, the shared menu and frame notices. `--serve` is only for the browser.
 - The optional ANGLE libraries provide OpenGL ES through Metal. Otherwise the core draws everything. The browser receives no addresses from the app.

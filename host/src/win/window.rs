@@ -2,6 +2,7 @@
 //! There is one window, so its state is static; everything runs on the thread of the device.
 use super::api::*;
 use super::{carry, one};
+use crate::ui::{self, Command};
 use tinydroid_core::gfx::geom::IRect;
 use tinydroid_core::machine::Machine;
 use tinydroid_core::tr;
@@ -43,7 +44,6 @@ pub const CLASS: &str = "Tinydroid";
 const STYLE: u32 = 0x02cf_0000; // a normal window; what lies in it is left alone (gl.rs)
 const DARK: u32 = 0x1c0f0a; // colours are 0xBBGGRR here
 const LIGHT: u32 = 0xffe7db;
-const DIM: u32 = 0x8f7d6b;
 const LIT: u32 = 0x432418;
 /// The successor shows itself: this process is not needed any more.
 const GONE: u32 = 0x8001;
@@ -57,8 +57,7 @@ pub fn fit() -> (i32, i32, i32) {
     let mut a = Rect::default();
     unsafe { SystemParametersInfoW(0x30, 0, &mut a, 0); }
     let bar = 44 * dpi() / 96;
-    let l = [(720, 1280, 320), (600, 1066, 266), (540, 960, 240), (480, 854, 213), (432, 768, 192)];
-    l.into_iter().find(|s| { let (w, h) = frame(s.0, s.1 + bar); w <= a.r - a.l && h <= a.b - a.t }).unwrap_or((360, 640, 160))
+    ui::fit(|w, h| { let (fw, fh) = frame(w, h + bar); fw <= a.r - a.l && fh <= a.b - a.t })
 }
 /// Does a picture of this size have to grow a lot to fill the monitor?
 pub fn grows(w: i32, h: i32) -> bool { unsafe { GetSystemMetrics(0) * 5 >= w * 6 && GetSystemMetrics(1) * 5 >= h * 6 } }
@@ -228,14 +227,7 @@ fn layout() {
     t.at = inside((t.client.0, t.client.1 - if t.big { 0 } else { t.bar }), t.dev);
 }
 /// Where a device of this size is seen in so much room
-fn inside((cw, ch): (i32, i32), (w, h): (i32, i32)) -> Rect {
-    let ch = ch.max(1);
-    // a few pixels more than needed are no reason to scale
-    let k = (cw as f32 / w as f32).min(ch as f32 / h as f32);
-    let (aw, ah) = if k >= 1. && k < 1.02 { (w, h) } else { ((w as f32 * k).round() as i32, (h as f32 * k).round() as i32) };
-    let (l, y) = ((cw - aw) / 2, (ch - ah) / 2);
-    Rect { l, t: y, r: l + aw, b: y + ah }
-}
+fn inside((cw, ch): (i32, i32), (w, h): (i32, i32)) -> Rect { let r = ui::picture((cw, ch), (w, h)); Rect { l: r.l, t: r.t, r: r.r, b: r.b } }
 /// The same for the window of another process, which does not fill the monitor (check.rs presses there)
 pub fn seen(w: H, dev: (i32, i32)) -> Rect { let mut r = Rect::default(); unsafe { GetClientRect(w, &mut r); } inside((r.r, r.b - 44 * dpi() / 96), dev) }
 /// Does the picture fit as it is? Otherwise it is scaled, and that needs all of it.
@@ -312,14 +304,14 @@ pub fn show(all: &IRect, part: &IRect, px: &[u8], stride: usize, more: bool) {
     if parts.all().contains(&IRect::new(0, 0, w, h)) { t.whole = true; }
     if t.shown && (t.whole || fits()) { carry::go(job(Some(parts)), t.when); }
 }
-const BUTTONS: usize = 6;
+const BUTTONS: usize = Command::BAR.len() + 1;
 /// Where they begin, in hundredths of the width
-const PARTS: [i32; BUTTONS + 1] = [0, 13, 26, 41, 63, 81, 100];
-/// The rates to choose from (tinydroid.Prefs has the same ones)
-const RATES: [u32; 5] = [0, 30, 60, 90, 120];
+const PARTS: [i32; BUTTONS + 1] = [0, 13, 25, 42, 56, 76, 100];
 /// The middle of a button, in hundredths of the width (check.rs presses them)
 pub fn middle(i: i32) -> i32 { (PARTS[i as usize] + PARTS[i as usize + 1]) / 2 }
 fn button(x: i32, y: i32) -> i32 { let t = s(); if y < bar_top() || y >= t.client.1 || x < 0 || x >= t.client.0 { -1 } else { let p = x * 100 / t.client.0.max(1); PARTS.iter().rposition(|q| *q <= p).unwrap_or(0).min(BUTTONS - 1) as i32 } }
+/// What the words of the window depend on
+fn state() -> ui::State { let t = s(); ui::State { full: t.big, network: t.net, fps: t.fps, game: t.how } }
 unsafe fn draw_bar(dc: H) {
     let t = s();
     // smaller letters in a window that is not so wide
@@ -327,12 +319,16 @@ unsafe fn draw_bar(dc: H) {
     let (dark, lit) = (CreateSolidBrush(DARK), CreateSolidBrush(LIT));
     let old = SelectObject(dc, t.font);
     SetBkMode(dc, 1);
-    let rate = if t.fps == 0 { tr!("Dynamic FPS").to_string() } else { format!("{} FPS", t.fps) };
-    for (i, n) in [tr!("Back"), tr!("Home"), tr!("Open APK"), if t.net { tr!("Network on") } else { tr!("Network off") }, &rate, if t.big { tr!("Window") } else { tr!("Full screen") }].iter().enumerate() {
+    let st = state();
+    let labels: [std::borrow::Cow<'static, str>; BUTTONS] = [
+        ui::bar_label(Command::Back, &st), ui::bar_label(Command::Home, &st), ui::bar_label(Command::OpenFile, &st),
+        ui::bar_label(Command::Rotate, &st), ui::bar_label(Command::FullScreen, &st), std::borrow::Cow::Borrowed(tr!("Options")),
+    ];
+    for (i, n) in labels.iter().enumerate() {
         let mut r = Rect { l: t.client.0 * PARTS[i] / 100, t: bar_top(), r: t.client.0 * PARTS[i + 1] / 100, b: t.client.1 };
         FillRect(dc, &r, if t.hover == i as i32 { lit } else { dark });
-        SetTextColor(dc, if i == 3 && !t.net { DIM } else { LIGHT });
-        DrawTextW(dc, wide(n).as_ptr(), -1, &mut r, 0x8025);
+        SetTextColor(dc, LIGHT);
+        DrawTextW(dc, wide(&**n).as_ptr(), -1, &mut r, 0x8025);
     }
     SelectObject(dc, old);
     DeleteObject(dark);
@@ -341,20 +337,21 @@ unsafe fn draw_bar(dc: H) {
 /// Which rate, and what else there is to choose: a menu over the button
 unsafe fn choose() {
     let t = s();
+    let st = state();
     let m = CreatePopupMenu();
     if m == 0 { return; }
-    for (i, r) in RATES.iter().enumerate() { AppendMenuW(m, if *r == t.fps { 8 } else { 0 }, i + 1, wide(&if *r == 0 { tr!("Dynamic (follows the monitor, as needed)").to_string() } else { format!("{r} FPS") }).as_ptr()); }
+    for (i, r) in ui::RATES.iter().enumerate() { let x = ui::rate_label(*r); AppendMenuW(m, if *r == t.fps { 8 } else { 0 }, i + 1, wide(&*x).as_ptr()); }
     let more = |f: u32, id: usize, x: &str| { AppendMenuW(m, f, id, wide(x).as_ptr()); };
     more(0x800, 0, "");
-    for (i, x) in [tr!("Game mode: automatic"), tr!("Game mode: on"), tr!("Game mode: off")].iter().enumerate() { more(if t.how == i as u8 { 8 } else { 0 }, 20 + i, x); }
+    for (i, g) in ui::GAMES.iter().enumerate() { let x = ui::game_label(*g); more(if t.how == *g { 8 } else { 0 }, 20 + i as usize, &*x); }
     more(0x800, 0, "");
-    for (id, x, key) in [(10, tr!("Rotate screen"), "Ctrl+R"), (11, tr!("Show FPS"), "F10"), (12, if t.big { tr!("Exit full screen") } else { tr!("Full screen") }, "F11")] { more(0, id, &format!("{x}\t{key}")); }
-    let mut p = Point { x: t.client.0 * PARTS[5] / 100, y: bar_top() - 8 };
+    for (id, c) in [(10, Command::Rotate), (11, Command::Meter), (12, Command::FullScreen), (13, Command::Network)] { more(0, id, &ui::line(c, &st)); }
+    let mut p = Point { x: t.client.0 * PARTS[BUTTONS] / 100, y: bar_top() - 8 };
     ClientToScreen(t.wnd, &mut p);
     // it answers when something was chosen; meanwhile the device goes on with a timer
     let i = TrackPopupMenu(m, 0x128, p.x, p.y, 0, t.wnd, 0);
     DestroyMenu(m);
-    match i { 1..=5 => t.asks.push(Ask::Fps(RATES[i as usize - 1])), 10 => t.asks.push(Ask::Turn), 11 => t.asks.push(Ask::Meter), 12 => toggle(), 20..=22 => t.asks.push(Ask::Game(["auto", "on", "off"][i as usize - 20])), _ => {} }
+    match i { 1..=5 => t.asks.push(Ask::Fps(ui::RATES[i as usize - 1])), 10 => t.asks.push(Ask::Turn), 11 => t.asks.push(Ask::Meter), 12 => toggle(), 13 => t.asks.push(Ask::Net), 20..=22 => t.asks.push(Ask::Game(["auto", "on", "off"][i as usize - 20])), _ => {} }
 }
 /// Which of the three was chosen for games: 0 as the app is, 1 always, 2 never
 pub fn chosen(n: u8) { s().how = n; }
@@ -395,7 +392,7 @@ pub fn beat(now: u64, hz: u32, game: bool) -> Option<(u64, u64, u64)> {
 pub fn hold(ns: u64) { s().when = if ns == 0 { 0 } else { carry::after(ns) }; }
 /// The buttons at the bottom say something else now.
 pub fn bar_changed() { let t = s(); let r = Rect { l: 0, t: bar_top(), r: t.client.0, b: t.client.1 }; unsafe { InvalidateRect(t.wnd, &r, 0); } }
-fn point(x: i32, y: i32) -> (f32, f32) { let t = s(); let a = t.at; ((x - a.l) as f32 * t.dev.0 as f32 / (a.r - a.l).max(1) as f32, (y - a.t) as f32 * t.dev.1 as f32 / (a.b - a.t).max(1) as f32) }
+fn point(x: i32, y: i32) -> (f32, f32) { let t = s(); let a = t.at; ui::point(IRect::new(a.l, a.t, a.r, a.b), t.dev, x, y) }
 /// Shift, Ctrl and the left Alt as Android counts them
 fn meta() -> i32 { let d = |k| unsafe { GetKeyState(k) < 0 }; (if d(0x10) { 0x41 } else { 0 }) | (if d(0x11) { 0x3000 } else { 0 }) | if unsafe { GetKeyState(0x14) } & 1 != 0 { 0x10_0000 } else { 0 } }
 fn key(c: i32) { let m = meta(); let i = &mut s().input; i.push(In::Key(true, c, m)); i.push(In::Key(false, c, m)); }
@@ -502,7 +499,7 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
             let (d, p) = (std::mem::take(&mut t.down), std::mem::replace(&mut t.press, -1));
             ReleaseCapture();
             if d { let p = point(at.0, at.1); t.input.push(In::Touch(1, p.0, p.1)); }
-            if p >= 0 && p == i { match i { 0 => key(4), 1 => key(3), 2 => pick(None), 3 => t.asks.push(Ask::Net), 4 => choose(), _ => toggle() } }
+            if p >= 0 && p == i { match i { 0 => key(4), 1 => key(3), 2 => pick(None), 3 => t.asks.push(Ask::Turn), 4 => toggle(), _ => choose() } }
             return 0;
         }
         0x215 => { if t.down { t.down = false; t.input.push(In::Touch(3, 0., 0.)); } return 0; }
@@ -526,6 +523,7 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
             // AltGr is Ctrl and Alt for Windows, and types something on many keyboards
             let (ctrl, alt, again) = (GetKeyState(0x11) < 0, GetKeyState(0x12) < 0, b >> 30 & 1 != 0);
             if a == 0x56 && ctrl && !alt { paste(); return 0; }
+            if a == 0x4f && ctrl && !alt { if !again { pick(None); } return 0; }
             // what is for the window and not for the device
             if a == 0x52 && ctrl && !alt { if !again { t.asks.push(Ask::Turn); } t.mute = true; return 0; }
             if a == 0x7a || a == 13 && alt { if !again { toggle(); } return 0; }

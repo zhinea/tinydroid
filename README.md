@@ -41,7 +41,7 @@ Tinydroid is free for personal use and for developers who work alone, also for a
 
 and open http://localhost:8080. Versions after 0.11.5 also have a window: run `./tinydroid` and drag an APK into it. [More about it](docs/usage.md#linux)
 
-**macOS** (Apple silicon and Intel): there is no package, [build it](docs/building.md#on-macos). Use the browser or, on Intel Macs, the optional AppKit window.
+**macOS** (Apple silicon and Intel): there is no package, [build it](docs/building.md#on-macos). It opens a window; `--serve` shows the screen in the browser.
 
 **Browser**: the same runtime as WebAssembly, slower, without a JIT. See [building.md](docs/building.md).
 
