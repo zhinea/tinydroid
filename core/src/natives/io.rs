@@ -1,6 +1,7 @@
 // Parts follow bionic (BSD-2-Clause and BSD-3-Clause), see NOTICE
 //! libcore.io.Linux, java.io and java.util.zip.
 use super::lang::err;
+use crate::a64::proc::{followed, through};
 use crate::class::*;
 use crate::heap::*;
 use crate::vfs::*;
@@ -85,7 +86,8 @@ pub fn new_fd(vm: &mut Vm, fd: i32) -> Ref {
     vm.heap.w32(o, f, fd as u32);
     o
 }
-fn path(vm: &Vm, r: Ref) -> Result<String, Trap> { if r == 0 { err(NPE, "path == null") } else { Ok(vm.str_get(r)) } }
+fn text(vm: &Vm, r: Ref) -> Result<String, Trap> { if r == 0 { err(NPE, "path == null") } else { Ok(vm.str_get(r)) } }
+fn path(vm: &Vm, r: Ref) -> Result<String, Trap> { Ok(through(vm, text(vm, r)?)) }
 
 fn stat_obj(vm: &mut Vm, s: Stat) -> Ref {
     let tc = vm.boot("Landroid/system/StructTimespec;");
@@ -152,7 +154,7 @@ pub fn avail(vm: &mut Vm, fd: i32) -> Result<u32, i32> {
         FKind::Net(h) => vm.host.net_avail(*h) as u64,
         FKind::Chan(Some(q), _) => q.borrow().len() as u64,
         FKind::Ear(e) => e.borrow().news.iter().map(|n| n.size() as u64).sum(),
-        FKind::File(_) | FKind::Bytes(_) | FKind::Made(_) | FKind::Mem(_) => vm.ext.files.length(fd)?.saturating_sub(f.pos),
+        FKind::File(_) | FKind::Bytes { .. } | FKind::Made(_) | FKind::Mem(_) => vm.ext.files.length(fd)?.saturating_sub(f.pos),
         _ => 0,
     };
     Ok(n.min(i32::MAX as u64) as u32)
@@ -345,7 +347,7 @@ pub fn register(n: &mut Nats) {
     n.n("unlink", |vm, a| { let p = path(vm, a.r(1))?; let t = vm.t().id; vm.ext.files.fs.patience(t); sys!(vm, "unlink", vm.ext.files.fs.remove(&p, Some(false))); Ok(0) });
     n.n("rename", |vm, a| { let p = path(vm, a.r(1))?; let q = path(vm, a.r(2))?; let t = vm.t().id; vm.ext.files.fs.patience(t); sys!(vm, "rename", vm.ext.files.fs.rename(&p, &q)); Ok(0) });
     n.n("readlink", |vm, a| { let p = path(vm, a.r(1))?; let s = sys!(vm, "readlink", match crate::a64::proc::proc_link(vm, &p) { Some(s) => Ok(s), None => vm.ext.files.fs.readlink(&p) }); Ok(vm.str_new(&s) as u64) });
-    n.n("realpath", |vm, a| { let p = path(vm, a.r(1))?; sys!(vm, "realpath", crate::a64::proc::stat_path(vm, &p, true)); let s = vm.ext.files.real(&p); Ok(vm.str_new(&s) as u64) });
+    n.n("realpath", |vm, a| { let p = path(vm, a.r(1))?; sys!(vm, "realpath", crate::a64::proc::stat_path(vm, &p, true)); let s = vm.ext.files.real(&followed(vm, &p)); Ok(vm.str_new(&s) as u64) });
     for s in ["chown", "lchown", "fchown", "setsockoptLinger", "setsockoptByte", "setsockoptGroupReq", "setsockoptIpMreqn", "madvise", "msync", "mlock", "munlock", "tcdrain", "prctl"] { n.n(s, |_, _| Ok(0)); }
     n.n("ftruncate", |vm, a| { let fd = fd_int(vm, a.r(1)); sys!(vm, "ftruncate", vm.ext.files.truncate(fd, a.j(2) as u64)); Ok(0) });
     n.n("posix_fallocate", |vm, a| { let fd = fd_int(vm, a.r(1)); sys!(vm, "posix_fallocate", vm.ext.files.reserve(fd, a.j(2) as i64, a.j(4) as i64)); Ok(0) });
@@ -374,7 +376,7 @@ pub fn register(n: &mut Nats) {
         }
         Ok(0)
     });
-    n.n("memfd_create", |vm, a| { let p = path(vm, a.r(1))?; let fd = sys!(vm, "memfd_create", vm.ext.files.memfd(&p, a.u(2))); Ok(new_fd(vm, fd) as u64) });
+    n.n("memfd_create", |vm, a| { let p = text(vm, a.r(1))?; let fd = sys!(vm, "memfd_create", vm.ext.files.memfd(&p, a.u(2))); Ok(new_fd(vm, fd) as u64) });
     n.n("mmap", |vm, a| {
         // (addr J, len J, prot, flags, fd, off J)
         let (len, prot, fl) = (a.j(3) as usize, a.i(5), a.i(6));
@@ -384,7 +386,7 @@ pub fn register(n: &mut Nats) {
         let f = sys!(vm, "mmap", vm.ext.files.get(fd_int(vm, a.r(7))));
         let b = f.borrow();
         match &b.kind {
-            FKind::Bytes(d) => Ok(d.as_ptr() as u64 + a.j(8) as u64),
+            FKind::Bytes { data: d, .. } => Ok(d.as_ptr() as u64 + a.j(8) as u64),
             _ => { let h = sys!(vm, "mmap", b.place(&mut *vm.ext.files.fs, prot, fl & 1 != 0, len as u64)); let r = vm.ext.files.fs.map(h, a.j(8) as u64, len, prot & 2 != 0, fl & 1 != 0); Ok(sys!(vm, "mmap", r) as u64) }
         }
     });
@@ -397,16 +399,16 @@ pub fn register(n: &mut Nats) {
     n.n("geteuid", |vm, _| Ok(vm.ext.uid() as u64));
     n.n("getgid", |vm, _| Ok(vm.ext.uid() as u64));
     n.n("getegid", |vm, _| Ok(vm.ext.uid() as u64));
-    n.n("getenv", |vm, a| { let k = path(vm, a.r(1))?; let v = crate::a64::proc::environ(vm).iter().find_map(|s| s.strip_prefix(&k)?.strip_prefix('=').map(String::from)); Ok(v.map_or(0, |v| vm.str_new(&v)) as u64) });
+    n.n("getenv", |vm, a| { let k = text(vm, a.r(1))?; let v = crate::a64::proc::environ(vm).iter().find_map(|s| s.strip_prefix(&k)?.strip_prefix('=').map(String::from)); Ok(v.map_or(0, |v| vm.str_new(&v)) as u64) });
     n.n("environ", |vm, _| { let v = crate::a64::proc::environ(vm); Ok(vm.arr_strs(&v) as u64) });
     // (name, value, may it replace another one?)
     n.n("setenv", |vm, a| {
-        let (k, v) = (path(vm, a.r(1))?, path(vm, a.r(2))?);
+        let (k, v) = (text(vm, a.r(1))?, text(vm, a.r(2))?);
         if k.is_empty() || k.contains('=') { return errno(vm, "setenv", EINVAL); }
         if a.z(3) || !crate::a64::proc::environ(vm).iter().any(|s| s.strip_prefix(&k).is_some_and(|r| r.starts_with('='))) { crate::a64::proc::set_environ(vm, &k, Some(&v)); }
         Ok(0)
     });
-    n.n("unsetenv", |vm, a| { let k = path(vm, a.r(1))?; if k.is_empty() || k.contains('=') { return errno(vm, "unsetenv", EINVAL); } crate::a64::proc::set_environ(vm, &k, None); Ok(0) });
+    n.n("unsetenv", |vm, a| { let k = text(vm, a.r(1))?; if k.is_empty() || k.contains('=') { return errno(vm, "unsetenv", EINVAL); } crate::a64::proc::set_environ(vm, &k, None); Ok(0) });
     let pw: NativeFn = |vm, _| {
         let c = vm.boot("Landroid/system/StructPasswd;");
         let o = vm.heap.new_obj(c);
@@ -431,18 +433,18 @@ pub fn register(n: &mut Nats) {
     n.n("statvfs", statvfs);
     n.n("fstatvfs", statvfs);
     n.n("getxattr", |vm, a| {
-        let (p, name) = (vm.str_get(a.r(1)), vm.str_get(a.r(2)));
+        let (p, name) = (path(vm, a.r(1))?, vm.str_get(a.r(2)));
         match attribute(vm, &p, &name, true) { Ok(v) => Ok(vm.arr_bytes(format!("{v}\0").as_bytes()) as u64), Err(x) => errno(vm, "getxattr", x) }
     });
     n.n("listxattr", |vm, _| Ok(vm.arr_strs(&[]) as u64));
     n.n("umaskImpl", |_, _| Ok(0o77));
     n.n("isatty", |vm, a| { let fd = fd_int(vm, a.r(1)); Ok(crate::vfs::pty_of(&vm.ext.files, fd).is_some() as u64) });
     n.n("inet_pton", |vm, a| {
-        let s = path(vm, a.r(2))?;
+        let s = text(vm, a.r(2))?;
         Ok(match numeric(&s) { Some(x) if x.1 == 0 && (x.0.len() == 16) == (a.i(1) == 10) => inet_of(vm, x), _ => 0 } as u64)
     });
     n.n("android_getaddrinfo", |vm, a| {
-        let h = path(vm, a.r(1))?;
+        let h = text(vm, a.r(1))?;
         let c = vm.boot("Ljava/net/InetAddress;");
         let c = vm.array_of(c);
         if let Some(x) = numeric(&h) { let o = inet_of(vm, x); return Ok(vm.arr_refs(c, &[o]) as u64); }
@@ -665,7 +667,8 @@ pub fn register(n: &mut Nats) {
     n.n("sync", |vm, a| { let fd = fd_int(vm, a.r(0)); match crate::fw::proxy::native(vm, |vm, new| crate::fw::proxy::sync(vm, fd, new))? { Ok(_) => Ok(0), Err(_) => err("Ljava/io/SyncFailedException;", "sync failed") } });
     n.class("Ljava/io/FileInputStream;");
     n.n("available0", |vm, a| { let f = vm.get_field(a.r(0), "fd") as Ref; let fd = fd_int(vm, f); Ok(avail(vm, fd).unwrap_or(0) as u64) });
-    n.n("skip0", |vm, a| { let f = vm.get_field(a.r(0), "fd") as Ref; let fd = fd_int(vm, f); if vm.ext.files.seek(fd, a.j(1), 1).is_err() { return err("Ljava/io/IOException;", "Illegal seek"); } Ok(a.j(1) as u64) });
+    // (a pipe, a socket or a terminal cannot seek: Java catches this exception, and reads what is to be skipped)
+    n.n("skip0", |vm, a| { let f = vm.get_field(a.r(0), "fd") as Ref; let fd = fd_int(vm, f); match vm.ext.files.seek(fd, a.j(1), 1) { Ok(_) => Ok(a.j(1) as u64), Err(ESPIPE) => err("Ljava/io/FileInputStream$UseManualSkipException;", ""), Err(e) => errno(vm, "", e) } });
     n.class("Ljava/io/UnixFileSystem;");
     n.n("initIDs", |_, _| Ok(0));
     n.n("getBooleanAttributes0", |vm, a| { let p = path(vm, a.r(1))?; Ok(match crate::a64::proc::stat_path(vm, &p, true) { Ok(s) => 1 | if s.mode & 0o170000 == S_DIR { 4 } else if s.mode & 0o170000 == S_REG { 2 } else { 0 }, Err(_) => 0 }) });
@@ -860,7 +863,7 @@ pub fn register(n: &mut Nats) {
         if v.is_empty() { Ok(0) } else { Ok(vm.arr_strs(&v) as u64) }
     });
 }
-fn fpath(vm: &Vm, f: Ref) -> String { vm.str_get(vm.get_field(f, "path") as Ref) }
+fn fpath(vm: &Vm, f: Ref) -> String { through(vm, vm.str_get(vm.get_field(f, "path") as Ref)) }
 fn statvfs(vm: &mut Vm, _a: A) -> NRes {
     let (f, t) = vm.ext.files.fs.space();
     let c = vm.boot("Landroid/system/StructStatVfs;");
@@ -1032,7 +1035,7 @@ pub fn register_nio(n: &mut Nats) {
         let (off, len) = (a.j(2) as u64, a.j(4) as usize);
         if let FKind::Made(_) = b.kind { drop(b); return Ok(copied(vm, "", fd, off, len, a.i(1) != 0, a.i(1) == 1)?.unwrap_or(0)); }
         match &b.kind {
-            FKind::Bytes(d) => Ok(d.as_ptr() as u64 + off),
+            FKind::Bytes { data: d, .. } => Ok(d.as_ptr() as u64 + off),
             _ => {
                 let h = sys!(vm, "", b.place(&mut *vm.ext.files.fs, if a.i(1) == 0 { 1 } else { 3 }, a.i(1) != 2, len as u64));
                 // (memory of the device does not get longer, and that is no error)

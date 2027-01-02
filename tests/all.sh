@@ -4,7 +4,7 @@
 #   one suite adb split link stats away keys tv window  look at the clock, so they run first and nothing else runs with them
 #   plain                                         suite with a program as in a package, which has no options for tests (but it starts on GitHub)
 #   suite2 suite3 kill damaged kept kept-damaged patch (translated Java from files) services fuzz gc              suite2: with several hands, which come and go as often as they can; suite3: many collections, and a look at every reference, and classes in other places (near.rs); both: pages of the Java heap are packed with a dictionary from the start (pack/heap.rs); fuzz: random programs; gc: a few, with a collection after every object
-#   lang (the texts and their translations), jit, and making the programs of fuzz and gc   need no device, so they run beside those
+#   lang (the texts and their translations), sqlite (its file is the published one), jit, and making the programs of fuzz and gc   need no device, so they run beside those
 # It ends with 1 if one of them went wrong. P=<profile> (quick), FIRST=<first random program>, N=<how many>, O=<folder for the logs> (target/tests)
 cd "$(dirname "$0")/.."; . tools/dev/env.sh; export P=${P:-quick}; O=$(realpath -m ${O:-target/tests}); B=target/$P/tinydroid; mkdir -p $O; rm -f $O/*.log $O/wrong
 A=$TOOLS/platform-tools/adb; [ -x $A ] || A=$(command -v adb); export ADB=${ADB:-$A} APPS=${APPS:-$TOOLS/fdroid}; W=" $* "; F=${FIRST:-1}; N=${N:-24}
@@ -15,6 +15,7 @@ want() { [ "$W" = "  " ] || [[ "$W" = *" $1 "* ]]; }
 run() { local n=$1 t=$SECONDS r; shift; "$@" > $O/$n.log 2>&1; r=$?; [ $r = 0 ] || echo $n >> $O/wrong; echo "== $n: exit $r, $((SECONDS - t)) s: $(tail -1 $O/$n.log | cut -c1-160)"; }
 for a in suite web; do [ -f target/$a.apk ] && [ -z "$(find tests/$a tests/apk.sh -newer target/$a.apk -type f)" ] || bash tests/apk.sh tests/$a target/$a.apk > $O/$a.apk.log 2>&1 || { echo "$a.apk: not built"; echo $a.apk >> $O/wrong; tail -5 $O/$a.apk.log; }; done
 want lang && run lang python3 tests/lang.py
+want sqlite && run sqlite python3 tests/sqlite.py
 want one && run one env O=$O/one bash tests/one.sh
 want suite && run suite bash tests/suite.sh
 want plain && run plain bash -c "cargo build -q --profile $P -p tinydroid --no-default-features --features github --target-dir target/plain && WEB=0 P=plain/$P bash tests/suite.sh"

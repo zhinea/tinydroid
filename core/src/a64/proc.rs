@@ -157,7 +157,7 @@ pub fn mmap(vm: &mut Vm, addr: u64, len: u64, prot: i32, flags: i32, fd: i32, of
         let h = h.borrow();
         path = h.path.clone();
         match &h.kind {
-            FKind::Bytes(b) => { let p = f.fs.mmap(addr, len as usize, 3, flags & 0x10 | 0x22, None, 0)?; let s = (off as usize).min(b.len()); let n = (b.len() - s).min(len as usize); sl(p, n as u64).copy_from_slice(&b[s..s + n]); p }
+            FKind::Bytes { data: b, .. } => { let p = f.fs.mmap(addr, len as usize, 3, flags & 0x10 | 0x22, None, 0)?; let s = (off as usize).min(b.len()); let n = (b.len() - s).min(len as usize); sl(p, n as u64).copy_from_slice(&b[s..s + n]); p }
             FKind::Zero => f.fs.mmap(addr, len as usize, prot, flags | 0x20, None, 0)?,
             k => { let x = h.place(&mut *f.fs, want, flags & 1 != 0, len)?; if let FKind::Mem(m) = k { path = m.called(); } file = true; f.fs.mmap(addr, len as usize, prot, flags, Some(x), off)? }
         }
@@ -955,7 +955,7 @@ fn stat_out(p: u64, s: &Stat, uid: u32) {
 fn path_at(vm: &mut Vm, dir: i32, p: u64) -> String {
     let s = unsafe { cstr(p) };
     let r = if s.starts_with('/') { s } else if dir == -100 { format!("{}/{s}", vm.proc().cwd) } else { let d = vm.ext.files.get(dir).map(|f| f.borrow().path.clone()).unwrap_or_default(); if s.is_empty() { d } else { format!("{d}/{s}") } };
-    own(vm, &norm(&r))
+    own(vm, &norm(&through(vm, r)))
 }
 /// Is this path one of those that no storage has?
 fn made(p: &str) -> bool { ["/proc", "/sys", "/dev"].iter().any(|d| p.strip_prefix(d).is_some_and(|r| r.is_empty() || r.starts_with('/'))) }
@@ -995,9 +995,9 @@ fn first(vm: &Vm, p: &str) -> String {
 }
 /// What lies in a folder, also in one that no storage has
 pub fn list(vm: &mut Vm, p: &str) -> Result<Vec<String>, i32> {
-    let q = own(vm, &norm(p));
+    let q = own(vm, &followed(vm, p));
     if made(&q) { return match folder(vm, &q) { Some(v) => Ok(v), None => stat_path(vm, &q, true).and(Err(20)) }; }
-    let mut v = vm.ext.files.list(p)?;
+    let mut v = vm.ext.files.list(&q)?;
     if q == "/system/bin" { for n in crate::adb::cmds::tools() { if !v.iter().any(|x| x == n) { v.push(n.into()); } } }
     Ok(v)
 }
@@ -1011,16 +1011,33 @@ fn tool(vm: &mut Vm, p: &str) -> bool {
 /// The names that need no name server. Whoever has a libc of his own finds them there, and does not wait for an answer
 fn hosts(vm: &mut Vm, p: &str) { if p == "/system/etc/hosts" { vm.ext.files.synth.entry(p.into()).or_insert_with(|| std::rc::Rc::new(b"127.0.0.1       localhost\n::1             ip6-localhost\n".to_vec())); } }
 /// The process looks at itself through several names.
-fn own(vm: &mut Vm, r: &str) -> String {
+fn own(vm: &Vm, r: &str) -> String {
     match r { "/dev/stdin" => return "/proc/self/fd/0".into(), "/dev/stdout" => return "/proc/self/fd/1".into(), "/dev/stderr" => return "/proc/self/fd/2".into(), _ => {} }
     if let Some(x) = r.strip_prefix("/dev/fd") { return format!("/proc/self/fd{x}"); }
     if !r.starts_with("/proc/") { return r.to_string(); }
     if let Some(x) = r.strip_prefix("/proc/self/net/") { return format!("/proc/net/{x}"); }
     let me = r[6..].split('/').next().unwrap();
-    if me.parse().is_ok_and(|p| p == super::child::me(vm) || vm.realms.of(p).is_some()) { return own(vm, &format!("/proc/self{}", &r[6 + me.len()..])); }
+    if me.parse().is_ok_and(|p| p == vm.ext.native.who.pid || vm.realms.of(p).is_some()) { return own(vm, &format!("/proc/self{}", &r[6 + me.len()..])); }
     if let Some(x) = r.strip_prefix("/proc/self/task/") { if let Some((_, t)) = x.split_once('/') { return format!("/proc/self/{t}"); } }
     r.to_string()
 }
+/// The path of the folder that is open there
+fn opened(vm: &Vm, fd: i32) -> Result<String, i32> { let f = vm.ext.files.get(fd).map_err(|_| 2)?; let f = f.borrow(); if let FKind::Dir { .. } = f.kind { Ok(f.path.clone()) } else { Err(20) } }
+/// A number with something behind it, /proc/self/fd/N/x, leads into the folder that is open there. Its path takes that place before anybody looks, so whoever comes this way finds what he finds by the name, and no more.
+pub fn through(vm: &Vm, p: String) -> String {
+    if !p.starts_with('/') || !p.contains("/fd/") { return p; }
+    let mut r = String::new();
+    for c in p[1..].split('/') {
+        // (a slash alone is not enough: whoever removes N/ does not mean the folder)
+        if !c.is_empty() && r.trim_end_matches('/').ends_with(|k: char| k.is_ascii_digit()) { if let Some(d) = numbered(&own(vm, &norm(&r))).and_then(|n| opened(vm, n).ok()) { r = d.trim_end_matches('/').into(); } }
+        r = r + "/" + c;
+    }
+    r
+}
+/// The same for a call that follows the number itself, too: without anything behind it, it is the folder.
+pub fn followed(vm: &Vm, p: &str) -> String { norm(&through(vm, format!("{p}/."))) }
+/// What is no folder has nothing in it.
+fn under(vm: &Vm, p: &str) -> Result<(), i32> { if let Some(n) = p.strip_prefix("/proc/self/fd/").and_then(|r| r.split_once('/')?.0.parse().ok()) { opened(vm, n)?; } Ok(()) }
 /// Where a link of /proc leads to.
 pub fn proc_link(vm: &mut Vm, p: &str) -> Option<String> {
     if !made(p) { return None; }
@@ -1037,6 +1054,7 @@ fn running(vm: &mut Vm) -> String { let e = proc_link(vm, "/proc/self/exe").unwr
 pub fn stat_path(vm: &mut Vm, path: &str, follow: bool) -> Result<Stat, i32> {
     if made(path) {
         let p = own(vm, &norm(path));
+        under(vm, &p)?;
         // who asks about the link itself reads it only when it is one, and goes on without checking when it is not (Dart)
         if let Some(l) = proc_link(vm, &p) {
             if !follow { return Ok(Stat { mode: S_LNK | 0o777, size: l.len() as u64, mtime: 0, ino: 1 << 48 | 2, nlink: 1 }); }
@@ -1045,11 +1063,9 @@ pub fn stat_path(vm: &mut Vm, path: &str, follow: bool) -> Result<Stat, i32> {
         }
         if vm.ext.files.behind(&p).is_some() { return vm.ext.files.stat(&p, follow); }
         if let Some(f) = numbered(&p) { return vm.ext.files.fstat(f).map_err(|_| 2); }
-        // numbers no real file can have: the linker tells libraries apart by them
-        let ino = p.bytes().fold(1u64 << 48, |h, c| h.wrapping_mul(31).wrapping_add(c as u64) & 0xffff_ffff | 1 << 48);
-        if folder(vm, &p).is_some() { return Ok(Stat { mode: S_DIR | 0o555, size: 0, mtime: 0, ino, nlink: 2 }); }
+        if folder(vm, &p).is_some() { return Ok(Stat::generated(&p, true)); }
         if p.starts_with("/dev/") { return vm.ext.files.stat(&p, follow); }
-        return proc_file(vm, &p).map(|_| Stat { mode: S_REG | 0o444, size: 0, mtime: 0, ino, nlink: 1 }).ok_or(2);
+        return proc_file(vm, &p).map(|_| Stat::generated(&p, false)).ok_or(2);
     }
     hosts(vm, path);
     if tool(vm, path) { return vm.ext.files.stat(TOOLS, follow).map(|s| Stat { mode: S_REG | 0o755, ..s }); }
@@ -1070,7 +1086,7 @@ pub fn chmod(vm: &mut Vm, p: &str, mode: u32) -> Result<(), i32> {
 /// The same for a file that is open, unless its name is gone or belongs to another one by now.
 pub fn fchmod(vm: &mut Vm, fd: i32, mode: u32) -> Result<(), i32> {
     let f = vm.ext.files.get(fd)?;
-    let p = match &*f.borrow() { f if matches!(f.kind, FKind::File(_) | FKind::Dir) => f.path.clone(), _ => return Ok(()) };
+    let p = match &*f.borrow() { f if matches!(f.kind, FKind::File(_) | FKind::Dir { generated: false }) => f.path.clone(), _ => return Ok(()) };
     let ino = vm.ext.files.fstat(fd)?.ino;
     if stat_path(vm, &p, true).is_ok_and(|s| s.ino == ino) { chmod(vm, &p, mode) } else { Ok(()) }
 }
@@ -1084,6 +1100,16 @@ fn proc_file(vm: &mut Vm, p: &str) -> Option<Vec<u8>> {
     let rss = if p.ends_with("/status") || p.ends_with("/statm") { match vm.host.resident().0 { 0 => vm.host.rss_kb().0, r => r } } else { 0 };
     Some(match p {
         "/proc/self/maps" | "/proc/self/smaps" => {
+            // On Android the APK itself is mapped read-only, and native code reads /proc/self/maps to find it.
+            if !vm.ext.fw.pkg.is_empty() {
+                let apk = format!("/data/app/{}-1/base.apk", vm.ext.fw.pkg);
+                if !vm.proc().maps.iter().any(|x| x.2 == apk) {
+                    if let Ok(fd) = vm.ext.files.open(&apk, 0, 0) {
+                        if let Ok(st) = vm.ext.files.fstat(fd) { if st.size > 0 { let _ = mmap(vm, 0, st.size, 1, 2, fd, 0); } }
+                        let _ = vm.ext.files.close(fd);
+                    }
+                }
+            }
             let mut m = vm.proc().maps.clone();
             let st = vm.proc().stack;
             if st.1 != 0 { m.push((st.0, st.1, "[stack]".into(), 0, 3, 0)); }
@@ -1177,17 +1203,18 @@ pub fn open_path(vm: &mut Vm, path: &str, flags: i32, mode: u32) -> Result<i32, 
 fn open_at(vm: &mut Vm, path: &str, flags: i32, mode: u32) -> Result<i32, i32> {
     if made(path) {
         let path = &own(vm, &norm(path));
+        under(vm, path)?;
         if vm.ext.files.behind(path).is_some() { return vm.ext.files.open(path, flags, mode); }
         // a pipe has no path: the same one once more, which is how a shell hands over what another program says (`<(…)`)
         if let Some(f) = numbered(path) { let f = vm.ext.files.get(f).map_err(|_| 2)?; return Ok(vm.ext.files.add_fd(f)); }
         if path == "/proc/self/exe" { let e = running(vm); return vm.ext.files.open(&e, flags, mode); }
-        if folder(vm, path).is_some() { return if flags & 3 != 0 { Err(21) } else { Ok(vm.ext.files.add(OpenFile { kind: FKind::Dir, pos: 0, flags, path: path.into() })) }; }
+        if folder(vm, path).is_some() { return if flags & 3 != 0 { Err(21) } else { Ok(vm.ext.files.add(OpenFile { kind: FKind::Dir { generated: true }, pos: 0, flags, path: path.into() })) }; }
         // (since Android 10: those who ask the library do not notice)
         if path == "/dev/ashmem" && vm.ext.fw.target > 28 { return Err(13); }
         if path.starts_with("/dev/") { return vm.ext.files.open(path, flags, mode); }
-        return match proc_file(vm, path) { Some(b) => Ok(vm.ext.files.add(OpenFile { kind: FKind::Bytes(std::rc::Rc::new(b)), pos: 0, flags, path: path.into() })), None => Err(2) };
+        return match proc_file(vm, path) { Some(b) => Ok(vm.ext.files.add(OpenFile { kind: FKind::Bytes { data: std::rc::Rc::new(b), generated: true }, pos: 0, flags, path: path.into() })), None => Err(2) };
     }
-    if path == crate::fw::text::XML && flags & 3 == 0 { if let Some(b) = crate::fw::text::xml(vm) { return Ok(vm.ext.files.add(OpenFile { kind: FKind::Bytes(std::rc::Rc::new(b)), pos: 0, flags, path: path.into() })); } }
+    if path == crate::fw::text::XML && flags & 3 == 0 { if let Some(b) = crate::fw::text::xml(vm) { return Ok(vm.ext.files.add(OpenFile { kind: FKind::Bytes { data: std::rc::Rc::new(b), generated: false }, pos: 0, flags, path: path.into() })); } }
     if let Some(n) = path.strip_prefix("/system/lib64/") {
         // sockets go to the host, there is no netd to ask
         if n == "libnetd_client.so" { return Err(2); }
@@ -1237,7 +1264,7 @@ pub fn epoll_ctl(vm: &mut Vm, ep: i32, op: u64, fd: i32, ev: u32, data: u64) -> 
     // two that watch each other would ask each other without an end
     fn leads(f: &crate::vfs::Fd, to: &crate::vfs::Fd, depth: u32) -> bool { std::rc::Rc::ptr_eq(f, to) || depth > 5 || match &f.borrow().kind { FKind::Epoll(l) => l.iter().any(|w| w.of.upgrade().is_some_and(|f| leads(&f, to, depth + 1))), _ => false } }
     if op == 1 && leads(&f, &e, 0) { return Err(40); }
-    if matches!(f.borrow().kind, FKind::File(_) | FKind::Dir | FKind::Bytes(_) | FKind::Mem(_)) { return Err(1); }
+    if matches!(f.borrow().kind, FKind::File(_) | FKind::Dir { .. } | FKind::Bytes { .. } | FKind::Mem(_)) { return Err(1); }
     let of = std::rc::Rc::downgrade(&f);
     let mut e = e.borrow_mut();
     let l = if let FKind::Epoll(l) = &mut e.kind { l } else { return Err(22) };
@@ -1365,7 +1392,7 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
         17 => { let s = vm.proc().cwd.clone(); let n = s.len() + 1; sl(a[0], n as u64)[..n - 1].copy_from_slice(s.as_bytes()); sl(a[0], n as u64)[n - 1] = 0; n as i64 }
         49 | 50 => {
             let p = if nr == 49 { path_at(vm, -100, a[0]) } else { match vm.ext.files.get(fd) { Ok(f) => f.borrow().path.clone(), Err(x) => ok!(-x) } };
-            match if p.is_empty() { Err(20) } else { stat_path(vm, &p, true) } { Ok(s) if s.mode & 0o170000 == S_DIR => { vm.proc().cwd = p; 0 } Ok(_) => -20, Err(x) => -(x as i64) }
+            match if p.is_empty() { Err(20) } else { stat_path(vm, &p, true) } { Ok(s) if s.mode & 0o170000 == S_DIR => { vm.proc().cwd = followed(vm, &p); 0 } Ok(_) => -20, Err(x) => -(x as i64) }
         }
         61 => {
             let f = match vm.ext.files.get(fd) { Ok(f) => f, Err(x) => ok!(-x) };

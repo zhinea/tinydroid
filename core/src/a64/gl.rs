@@ -97,7 +97,7 @@ pub fn functions(r: &mut dyn Table) {
                     let Some(g) = egl(vm).ctxs.get_mut(&x!(c, 1)) else { return Ok(fail(vm, BAD_CONTEXT)) };
                     let n = x!(c, 3) as u32;
                     if g.being(n) { g.flush(); }
-                    let i = if g.gpu.is_some() { Some(Image::Card(crate::gl::host::image(g, n))) } else { g.s().tex.get_mut(&n).filter(|t| t.dim == crate::gl::parse::Dim::D2).and_then(|t| t.common()).map(Image::Tex) };
+                    let i = if g.gpu.is_some() { crate::gl::host::image(g, n).map(Image::Card) } else { g.s().tex.get_mut(&n).filter(|t| t.dim == crate::gl::parse::Dim::D2).and_then(|t| t.common()).map(Image::Tex) };
                     let Some(i) = i else { return Ok(fail(vm, BAD_PARAMETER)) };
                     i
                 }

@@ -26,6 +26,8 @@ public abstract class Pm extends IPackageManager.Stub {
     static final int UID = 10085;
     /** (to read one takes long, and several may be read at the same time) */
     final java.util.Map<String, PackageParser.Package> pkgs = java.util.Collections.synchronizedMap(new ArrayMap<>());
+    /** Others that the app does not see, for what opens something. They are not in `pkgs`, because that answers everybody who asks for the name. */
+    private final java.util.Map<String, PackageParser.Package> unseen = java.util.Collections.synchronizedMap(new ArrayMap<>());
     final PackageUserState st = new PackageUserState();
     final java.util.Map<ComponentName, Integer> enabled = java.util.Collections.synchronizedMap(new ArrayMap<>());
     PackageParser.Package app;
@@ -33,7 +35,8 @@ public abstract class Pm extends IPackageManager.Stub {
 
     /** The storage that all apps lie on, as every phone calls its own (StorageManager.UUID_DEFAULT). Some send it on as a text, and break off if there is none. */
     private static final java.util.UUID STORAGE = new java.util.UUID(0x412176649172527aL, 0xb3d5edabb50a7d69L);
-    static final String[] FEATURES = { "android.hardware.touchscreen", "android.hardware.touchscreen.multitouch", "android.hardware.touchscreen.multitouch.distinct", "android.hardware.faketouch", "android.hardware.screen.portrait", "android.hardware.screen.landscape", "android.hardware.wifi", "android.hardware.ram.low", "android.hardware.audio.output", "android.software.input_methods", "android.software.print" };
+    /** Not android.hardware.ram.low: a store leaves out big games then, and games get as much memory as they want here (os.rs, `game`). Apps still hear from ro.config.low_ram that they should be modest. */
+    static final String[] FEATURES = { "android.hardware.touchscreen", "android.hardware.touchscreen.multitouch", "android.hardware.touchscreen.multitouch.distinct", "android.hardware.faketouch", "android.hardware.screen.portrait", "android.hardware.screen.landscape", "android.hardware.wifi", "android.hardware.audio.output", "android.software.input_methods", "android.software.print" };
     /** What a television has and other devices do not, and what it has not: the mouse is a finger there as well, but no app may count on one. */
     private static final String[] TV = { PackageManager.FEATURE_TELEVISION, PackageManager.FEATURE_LEANBACK };
     private static final List<String> NO_TV = Arrays.asList("android.hardware.touchscreen", "android.hardware.touchscreen.multitouch", "android.hardware.touchscreen.multitouch.distinct", "android.hardware.screen.portrait");
@@ -144,7 +147,7 @@ public abstract class Pm extends IPackageManager.Stub {
     /** All others that it sees */
     private List<Apps.App> seen() { List<Apps.App> l = new ArrayList<>(); if (app != null && (all() || !queries().nobody())) for (Apps.App a : Apps.list()) if (!a.pkg.equals(app.packageName) && sees(a)) l.add(a); return l; }
     /** Something happened to this app. */
-    void changed(String n) { if (app == null || !n.equals(app.packageName)) pkgs.remove(n); }
+    void changed(String n) { unseen.remove(n); if (app == null || !n.equals(app.packageName)) pkgs.remove(n); }
     /** Where the files of another app lie: on a phone none of these is missing, and apps that list what is installed make a File of each */
     static void place(ApplicationInfo a, String file) {
         a.sourceDir = a.publicSourceDir = file;
@@ -152,9 +155,16 @@ public abstract class Pm extends IPackageManager.Stub {
         a.primaryCpuAbi = "arm64-v8a"; a.seInfo = "default"; a.storageUuid = STORAGE;
         a.initForUser(0);
     }
+    /** Another app, whether the one that runs sees it or not */
+    private PackageParser.Package pkg(Apps.App a) {
+        PackageParser.Package p = pkgs.get(a.pkg);
+        if (p == null) p = unseen.get(a.pkg);
+        if (p == null) try { p = new PackageParser().parsePackage(new File(a.file), 0); sign(p, a.file); p.applicationInfo.flags |= ApplicationInfo.FLAG_INSTALLED | (a.system ? ApplicationInfo.FLAG_SYSTEM : 0); if (p.applicationInfo.processName == null) p.applicationInfo.processName = a.pkg; p.applicationInfo.uid = UID + 1; p.applicationInfo.splitSourceDirs = p.applicationInfo.splitPublicSourceDirs = p.splitCodePaths; place(p.applicationInfo, p.baseCodePath); (sees(a) ? pkgs : unseen).put(a.pkg, p); } catch (Exception e) { return null; }
+        return p;
+    }
     PackageParser.Package pkg(String n) {
         PackageParser.Package p = pkgs.get(n);
-        if (p == null && n != null && !"android".equals(n)) { Apps.App a = seen(n); if (a != null) try { p = new PackageParser().parsePackage(new File(a.file), 0); sign(p, a.file); p.applicationInfo.flags |= ApplicationInfo.FLAG_INSTALLED | (a.system ? ApplicationInfo.FLAG_SYSTEM : 0); if (p.applicationInfo.processName == null) p.applicationInfo.processName = n; p.applicationInfo.uid = UID + 1; p.applicationInfo.splitSourceDirs = p.applicationInfo.splitPublicSourceDirs = p.splitCodePaths; place(p.applicationInfo, p.baseCodePath); pkgs.put(n, p); } catch (Exception e) { return null; } }
+        if (p == null && n != null && !"android".equals(n)) { Apps.App a = seen(n); return a == null ? null : pkg(a); }
         if (p == null && "android".equals(n)) {
             try {
                 p = new PackageParser().parsePackage(new File("/system/framework/framework-res.apk"), 0);
@@ -379,22 +389,24 @@ public abstract class Pm extends IPackageManager.Stub {
     static boolean main(String proc) { return proc == null || proc.equals(get().app.applicationInfo.processName); }
 
     static int match(IntentFilter f, Intent i, String type) { return f.match(i.getAction(), type, i.getScheme(), i.getData(), i.getCategories(), "tinydroid"); }
-    private <C extends PackageParser.Component<? extends IntentFilter>> void find(List<C> from, Intent i, String type, int flags, List<ResolveInfo> out, Conv<C> f) {
+    private <C extends PackageParser.Component<? extends IntentFilter>> void find(PackageParser.Package p, List<C> from, Intent i, String type, int flags, List<ResolveInfo> out, Conv<C> f) {
         ComponentName want = i.getComponent();
         Intent k = i.getSelector() != null ? i.getSelector() : i;
         // one that says nothing is for nobody
         if (want == null && k.getAction() == null && k.getScheme() == null && type == null && k.getType() == null) return;
-        if (k.getPackage() != null && !k.getPackage().equals(app.packageName) || want != null && !want.getPackageName().equals(app.packageName)) return;
+        if (k.getPackage() != null && !k.getPackage().equals(p.packageName) || want != null && !want.getPackageName().equals(p.packageName)) return;
         for (C c : from) {
             ComponentInfo ci = f.info(c);
-            if (want != null) { if (want.getClassName().equals(ci.name) && want.getPackageName().equals(ci.packageName)) { ResolveInfo r = f.make(c, flags); r.match = 0x100000; out.add(r); } continue; }
-            if (!on(ci)) continue;
+            // by its name also one that is not exported is found, as on a phone, but of another app none that is switched off
+            if (want != null) { if (want.getClassName().equals(ci.name) && want.getPackageName().equals(ci.packageName) && (p == app || on(ci))) { ResolveInfo r = f.make(c, flags); r.match = 0x100000; out.add(r); } continue; }
+            if (!on(ci) || p != app && !ci.exported) continue;
             for (IntentFilter g : c.intents) {
                 int m = match(g, k, type);
                 if (m < 0) continue;
                 if ((flags & 0x10000) != 0 && !g.hasCategory(Intent.CATEGORY_DEFAULT)) continue;
                 ResolveInfo r = f.make(c, flags);
-                r.match = m; r.priority = g.getPriority(); r.isDefault = g.hasCategory(Intent.CATEGORY_DEFAULT);
+                // (that it wants to come before others only the system may say)
+                r.match = m; r.priority = p == app ? g.getPriority() : Math.min(0, g.getPriority()); r.isDefault = g.hasCategory(Intent.CATEGORY_DEFAULT);
                 if ((flags & 0x40) != 0) r.filter = g;
                 PackageParser.IntentInfo ii = (PackageParser.IntentInfo) g;
                 r.labelRes = ii.labelRes; r.nonLocalizedLabel = ii.nonLocalizedLabel; r.icon = ii.icon;
@@ -418,21 +430,25 @@ public abstract class Pm extends IPackageManager.Stub {
         public ComponentInfo info(PackageParser.Provider c) { return c.info; }
         public ResolveInfo make(PackageParser.Provider c, int f) { ResolveInfo r = new ResolveInfo(); r.providerInfo = PackageParser.generateProviderInfo(c, f | 0x200, st, 0); return r; }
     };
-    List<ResolveInfo> activities(Intent i, String type, int flags) {
+    List<ResolveInfo> activities(Intent i, String type, int flags) { return activities(i, type, flags, false); }
+    /** `start`: to open one of them, for which an app does not have to see it */
+    List<ResolveInfo> activities(Intent i, String type, int flags, boolean start) {
         ArrayList<ResolveInfo> l = new ArrayList<>();
         String s = Store.answers(i, type);
         if (s != null) { ResolveInfo r = new ResolveInfo(); r.activityInfo = Store.screen(s); r.match = 0x108000; r.isDefault = r.system = true; l.add(r); }
-        if (app != null) find(app.activities, i, type, flags, l, act);
+        if (app != null) find(app, app.activities, i, type, flags, l, act);
         // every phone has a home screen, and apps ask which one before they offer it something
         if (l.isEmpty() && i.hasCategory(Intent.CATEGORY_HOME) && Intent.ACTION_MAIN.equals(i.getAction()) && i.getComponent() == null && i.getPackage() == null) { Apps.App a = new Apps.App(); a.pkg = "id.tinydroid.home"; a.main = a.pkg + ".Home"; a.label = "Tinydroid"; a.file = "/system/app/home.apk"; a.system = true; a.target = 30; ResolveInfo r = new ResolveInfo(); r.activityInfo = Apps.info(a); r.match = 0x108000; r.isDefault = r.system = true; l.add(r); }
         // pages of the Play Store, for apps that ask first whether anybody shows them
         if (l.isEmpty() && Install.play(i) != null) { ResolveInfo r = new ResolveInfo(); r.activityInfo = Store.screen("tinydroid.Install"); r.match = 0x108000; r.isDefault = r.system = true; l.add(r); }
-        if (l.isEmpty() || Intent.ACTION_MAIN.equals(i.getAction())) others(i, l);
-        // pages are for the browser of the computer: whoever looks for one before he opens a page finds it
-        if (l.isEmpty() && Intent.ACTION_VIEW.equals(i.getAction()) && i.getComponent() == null && (i.getPackage() == null || i.getPackage().equals("android")) && ("https".equals(i.getScheme()) || "http".equals(i.getScheme()))) {
+        boolean mine = !l.isEmpty(), page = Intent.ACTION_VIEW.equals(i.getAction()) && i.getComponent() == null && (i.getPackage() == null || i.getPackage().equals("android")) && ("https".equals(i.getScheme()) || "http".equals(i.getScheme()));
+        // what the system has a page for stays with it: it can answer, and it copies files before their app goes
+        if (!(mine && l.get(0).system) && !(page && start) && !Share.asked(i) && !settings(i.getAction())) others(i, type, flags, start, l);
+        // pages are for the browser of the computer, also if another app takes them: whoever looks for one before he opens a page finds it first
+        if (page && !mine) {
             ResolveInfo r = new ResolveInfo(); r.activityInfo = Store.screen(WEB); r.activityInfo.nonLocalizedLabel = tr("Browser on the computer"); r.match = 0x208000; r.isDefault = r.system = true;
             if ((flags & 0x40) != 0) { r.filter = new IntentFilter(Intent.ACTION_VIEW); r.filter.addCategory(Intent.CATEGORY_BROWSABLE); r.filter.addCategory(Intent.CATEGORY_DEFAULT); r.filter.addDataScheme("http"); r.filter.addDataScheme("https"); }
-            l.add(r);
+            l.add(0, r);
         }
         if (l.isEmpty() && i.getComponent() == null && settings(i.getAction())) { ResolveInfo r = new ResolveInfo(); r.activityInfo = Store.screen(PAGE); r.activityInfo.nonLocalizedLabel = tr("Settings"); r.match = 0x108000; r.isDefault = r.system = true; l.add(r); }
         // what is sent, shown or chosen: our own sheet takes it, and apps ask whether somebody does before they offer it
@@ -440,7 +456,7 @@ public abstract class Pm extends IPackageManager.Stub {
         return l;
     }
     /** Who takes it, apart from the sheet and the browser of the computer: those are for Atm.start */
-    ResolveInfo someone(Intent i, String type, int flags) { ResolveInfo r = resolveIntent(i, type, flags, 0); return r != null && i.getComponent() == null && (r.activityInfo.name.equals(WEB) || r.activityInfo.name.equals(PAGE) || r.activityInfo.name.equals("tinydroid.Share")) ? null : r; }
+    ResolveInfo someone(Intent i, String type, int flags) { ResolveInfo r = best(i, activities(i, type, flags, true)); return r != null && i.getComponent() == null && (r.activityInfo.name.equals(WEB) || r.activityInfo.name.equals(PAGE) || r.activityInfo.name.equals("tinydroid.Share")) ? null : r; }
     /** Is this a page of the settings that every phone with Android 11 has? Apps ask before they offer to go there, and some do not work on without one. */
     static boolean settings(String a) {
         if (a == null || !a.startsWith("android.settings.")) return "com.android.settings.TTS_SETTINGS".equals(a) || Intent.ACTION_POWER_USAGE_SUMMARY.equals(a);
@@ -456,14 +472,16 @@ public abstract class Pm extends IPackageManager.Stub {
         for (PackageParser.Activity a : app.activities) for (IntentFilter f : a.intents) if (on(a.info) && f.hasAction(Intent.ACTION_VIEW) && f.hasCategory(Intent.CATEGORY_BROWSABLE)) for (int k = 0; k < f.countDataSchemes(); k++) { String n = f.getDataScheme(k); if (!n.startsWith("http") && n.indexOf(' ') < 0 && (s + " ").indexOf(" " + n + " ") < 0) s.append(' ').append(n); }
         return s.toString();
     }
-    /** Main activities of the other apps, from what is remembered about them. */
-    private void others(Intent i, List<ResolveInfo> l) {
+    /** Activities of the other apps. For the main ones it is enough what is remembered about them: a home screen asks for all. */
+    private void others(Intent i, String type, int flags, boolean start, List<ResolveInfo> l) {
         ComponentName c = i.getComponent();
-        boolean main = Intent.ACTION_MAIN.equals(i.getAction()) && (i.hasCategory(Intent.CATEGORY_LAUNCHER) || i.getPackage() != null) && !i.hasCategory(Intent.CATEGORY_HOME);
+        boolean main = c == null && i.getSelector() == null && Intent.ACTION_MAIN.equals(i.getAction()) && (i.hasCategory(Intent.CATEGORY_LAUNCHER) || i.getPackage() != null);
         String n = c != null ? c.getPackageName() : i.getPackage();
-        if (c == null && !main || app == null || app.packageName.equals(n)) return;
-        for (Apps.App a : n == null ? seen() : Collections.singletonList(seen(n))) {
-            if (a == null || a.main.isEmpty() || a.home || c != null && !c.getClassName().equals(a.main)) continue;
+        if (app == null || app.packageName.equals(n) || i.hasCategory(Intent.CATEGORY_HOME)) return;
+        for (Apps.App a : n != null ? Collections.singletonList(seen(n)) : start && !main ? Apps.list() : seen()) {
+            if (a == null || a.pkg.equals(app.packageName)) continue;
+            if (!main) { PackageParser.Package p = pkg(a); if (p != null) find(p, p.activities, i, type, flags, l, act); continue; }
+            if (a.main.isEmpty() || a.home) continue;
             ResolveInfo r = new ResolveInfo();
             r.activityInfo = Apps.info(a); r.match = 0x108000; r.nonLocalizedLabel = a.label; r.isDefault = true;
             l.add(r);
@@ -479,16 +497,16 @@ public abstract class Pm extends IPackageManager.Stub {
         public void showAppDetailsAsUser(android.app.IApplicationThread c, String from, String feat, ComponentName n, android.graphics.Rect at, android.os.Bundle o, android.os.UserHandle u) { Atm.get().start(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", n.getPackageName(), null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), null, null, -1, null, o); }
         public void startActivityAsUser(android.app.IApplicationThread c, String from, String feat, ComponentName n, android.graphics.Rect at, android.os.Bundle o, android.os.UserHandle u) { Atm.get().start(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(n).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), null, null, -1, null, o); }
     }
-    List<ResolveInfo> receivers(Intent i, String type, int flags) { ArrayList<ResolveInfo> l = new ArrayList<>(); if (app != null) find(app.receivers, i, type, flags, l, act); return l; }
-    List<ResolveInfo> services(Intent i, String type, int flags) { ArrayList<ResolveInfo> l = new ArrayList<>(); if (app != null) find(app.services, i, type, flags, l, srv); return l; }
+    List<ResolveInfo> receivers(Intent i, String type, int flags) { ArrayList<ResolveInfo> l = new ArrayList<>(); if (app != null) find(app, app.receivers, i, type, flags, l, act); return l; }
+    List<ResolveInfo> services(Intent i, String type, int flags) { ArrayList<ResolveInfo> l = new ArrayList<>(); if (app != null) find(app, app.services, i, type, flags, l, srv); return l; }
     public ParceledListSlice queryIntentActivities(Intent i, String type, int flags, int user) { return new ParceledListSlice<>(activities(i, type, flags)); }
     public ParceledListSlice queryIntentReceivers(Intent i, String type, int flags, int user) { return new ParceledListSlice<>(receivers(i, type, flags)); }
     public ParceledListSlice queryIntentServices(Intent i, String type, int flags, int user) { return new ParceledListSlice<>(services(i, type, flags)); }
-    public ParceledListSlice queryIntentContentProviders(Intent i, String type, int flags, int user) { ArrayList<ResolveInfo> l = new ArrayList<>(); if (app != null) find(app.providers, i, type, flags, l, prv); if ("android.content.action.DOCUMENTS_PROVIDER".equals(i.getAction()) && i.getPackage() == null) { ResolveInfo r = new ResolveInfo(); r.providerInfo = Store.info(Store.DOCS); l.add(r); } return new ParceledListSlice<>(l); }
+    public ParceledListSlice queryIntentContentProviders(Intent i, String type, int flags, int user) { ArrayList<ResolveInfo> l = new ArrayList<>(); if (app != null) find(app, app.providers, i, type, flags, l, prv); if ("android.content.action.DOCUMENTS_PROVIDER".equals(i.getAction()) && i.getPackage() == null) { ResolveInfo r = new ResolveInfo(); r.providerInfo = Store.info(Store.DOCS); l.add(r); } return new ParceledListSlice<>(l); }
     /** Whoever takes it. Several that are equally good: then it is the page that asks which one, by the name that it has on a phone */
     static final String WHICH = "com.android.internal.app.ResolverActivity";
-    public ResolveInfo resolveIntent(Intent i, String type, int flags, int user) {
-        List<ResolveInfo> l = activities(i, type, flags);
+    public ResolveInfo resolveIntent(Intent i, String type, int flags, int user) { return best(i, activities(i, type, flags)); }
+    private static ResolveInfo best(Intent i, List<ResolveInfo> l) {
         if (l.isEmpty()) return null;
         ResolveInfo r = l.get(0), n = l.size() > 1 && i.getComponent() == null ? l.get(1) : null;
         if (n == null || r.system || r.priority != n.priority || r.isDefault != n.isDefault) return r;

@@ -304,6 +304,29 @@ fn attach_java(vm: &mut Vm, c: &mut Ctx, daemon: bool) -> NRes {
     let name = if a != 0 && r64(a + 8) != 0 { unsafe { cstr(r64(a + 8)) } } else { String::new() };
     java_thread(vm, c, name, daemon, 0, |vm, _| { vm.ctx().unwrap().cpu.w(0, 0); Ok(0) })
 }
+/// A thread of native code says goodbye. For Java it ends there like any other one, and if it comes again it is a new one. Android stops an app that does this while
+/// Java code is still waiting below; here such a thread just stays what it is.
+fn detach_java(vm: &mut Vm, c: &mut Ctx) -> NRes {
+    let peer = vm.t().peer;
+    if peer == 0 { return Ok(-1i64 as u64); }
+    // (`native_thread` in proc.rs begins with this frame, and nothing else does)
+    let alone = c.of == 0 && c.started && matches!(&c.frames[..], [f] if f.sp == 0 && f.vmfp != u32::MAX && matches!(f.kind, FrameKind::Host(..)));
+    if !alone { vm.log(5, "jni", "DetachCurrentThread on a thread that still runs Java code"); return Ok(-1i64 as u64); }
+    c.exc = 0;
+    detached(vm, &[peer, 1], Ok(0))
+}
+/// Whatever the end of a thread calls comes back here, and then to the native code.
+fn detached(vm: &mut Vm, st: &[u32], r: Result<u64, Ref>) -> NRes {
+    match crate::natives::lang::thread_exit(vm, st, r) {
+        Err(Trap::Call(mut k)) => { k.cont = Some(detached); Err(Trap::Call(k).retry()) }
+        r => {
+            vm.t().peer = 0;
+            let c: *mut Ctx = vm.ctx().unwrap(); let c = unsafe { &mut *c };
+            c.locals.truncate(1); c.marks.clear(); env_plain(vm, c); c.cpu.w(0, 0);
+            r
+        }
+    }
+}
 /// For a function of ours on a thread of native code that needs Java: it goes on when the thread is one of Java's, too.
 pub(super) fn with_java(vm: &mut Vm, c: &mut Ctx, what: u32, go: fn(&mut Vm, u32) -> NRes) -> NRes { java_thread(vm, c, String::new(), true, what, go) }
 fn java_thread(vm: &mut Vm, c: &mut Ctx, name: String, daemon: bool, what: u32, go: fn(&mut Vm, u32) -> NRes) -> NRes {
@@ -325,7 +348,7 @@ pub fn functions(r: &mut dyn Table) {
     r.f("DestroyJavaVM", |_, _| Ok(0));
     r.f("AttachCurrentThread", |vm, c| attach_java(vm, c, false));
     r.f("AttachCurrentThreadAsDaemon", |vm, c| attach_java(vm, c, true));
-    r.f("DetachCurrentThread", |_, _| Ok(0));
+    r.f("DetachCurrentThread", detach_java);
     r.f("GetEnv", |vm, c| { if vm.t().peer == 0 { if x!(c, 1) != 0 { w64(x!(c, 1), 0); } return Ok(-2i64 as u64); } let p = x!(c, 1); env_out(vm, c, p); Ok(0) });
     r.f("GetVersion", |_, _| Ok(0x10006));
     r.f("GetJavaVM", |vm, c| { w64(x!(c, 1), vm.proc().jvm); Ok(0) });
@@ -492,10 +515,24 @@ pub fn functions(r: &mut dyn Table) {
 
 // ---- from Java to native ----
 fn mangle(s: &[u8], o: &mut String) { let t = String::from_utf8_lossy(s); for ch in t.encode_utf16() { match ch as u8 as char { _ if ch > 127 => o.push_str(&format!("_0{ch:04x}")), '/' => o.push('_'), '_' => o.push_str("_1"), ';' => o.push_str("_2"), '[' => o.push_str("_3"), c if c.is_ascii_alphanumeric() => o.push(c), _ => o.push_str(&format!("_0{ch:04x}")) } } }
-/// Where the dynamic section of a loaded library is, and what it says
-fn section(base: u64) -> u64 {
-    let (ph, n) = (base + r64(base + 32), unsafe { ((base + 56) as usize as *const u16).read_unaligned() } as u64);
-    (0..n).map(|i| ph + i * 56).filter(|p| r32(*p) == 2).last().map_or(0, |p| base + r64(p + 16))
+/// Where the dynamic section of a loaded library is, and what it says. `ok` says whether `[a, a + n)` is readable.
+fn section_with(base: u64, ok: impl Fn(u64, u64) -> bool) -> u64 {
+    if base == 0 || base >> 48 != 0 || !ok(base, 64) || r32(base) != 0x464c_457f { return 0; }
+    let r8 = |o: u64| unsafe { *((base + o) as usize as *const u8) };
+    let r16 = |o: u64| unsafe { ((base + o) as usize as *const u16).read_unaligned() };
+    if r8(4) != 2 || r8(5) != 1 || r16(54) != 56 { return 0; }
+    let (off, n) = (r64(base + 32), r16(56) as u64);
+    let Some(sz) = n.checked_mul(56).filter(|&s| off >= 64 && s > 0) else { return 0 };
+    let Some(ph) = base.checked_add(off).filter(|&a| a.checked_add(sz).is_some_and(|e| e >> 48 == 0)) else { return 0 };
+    if !ok(ph, sz) { return 0; }
+    (0..n).map(|i| ph + i * 56).filter(|p| r32(*p) == 2).last()
+        .and_then(|p| base.checked_add(r64(p + 16)))
+        .filter(|&d| d >> 48 == 0 && ok(d, 16))
+        .unwrap_or(0)
+}
+fn section(base: u64) -> u64 { section_with(base, |_, _| true) }
+fn section_in(maps: &[super::proc::Map], base: u64) -> u64 {
+    section_with(base, |a, n| maps.iter().any(|m| m.4 & 1 != 0 && m.0 <= a && a.checked_add(n).is_some_and(|e| e <= m.1)))
 }
 fn dynamic(base: u64) -> impl Iterator<Item = (u64, u64)> {
     let at = section(base);
@@ -508,11 +545,11 @@ fn needed(vm: &mut Vm, base: u64, realm: u16) -> Vec<u64> {
     // (files without code are not even looked at: a database may have become shorter than what is mapped of it)
     let code = |b: u64, f: &str| maps.iter().any(|m| m.2 == f && m.4 & 4 != 0 && m.0 >= b);
     // somebody may look at such a file without loading it: then its dynamic section is not where it says
-    let loaded = |b: u64, f: &str| { let d = section(b); maps.iter().any(|m| m.2 == f && m.4 & 1 != 0 && m.0 <= d && d < m.1) };
-    let there: Vec<(String, u64)> = maps.iter().filter(|m| m.5 == realm && m.2.starts_with("/data/") && m.4 & 1 != 0 && code(m.0, &m.2) && r32(m.0) == 0x464c_457f && loaded(m.0, &m.2))
+    let loaded = |b: u64, f: &str| { let d = section_in(maps, b); d != 0 && maps.iter().any(|m| m.2 == f && m.4 & 1 != 0 && m.0 <= d && d < m.1) };
+    let there: Vec<(String, u64)> = maps.iter().filter(|m| m.5 == realm && m.2.starts_with("/data/") && m.4 & 1 != 0 && m.1.saturating_sub(m.0) >= 64 && code(m.0, &m.2) && r32(m.0) == 0x464c_457f && loaded(m.0, &m.2))
         .map(|m| (names(m.0, 14).pop().unwrap_or_else(|| m.2.rsplit('/').next().unwrap_or("").to_string()), m.0)).collect();
     let (mut l, mut i) = (vec![base], 0);
-    while i < l.len() { for n in names(l[i], 1) { if let Some(x) = there.iter().find(|x| x.0 == n) { if !l.contains(&x.1) { l.push(x.1); } } } i += 1; }
+    while i < l.len() { if section_in(maps, l[i]) != 0 { for n in names(l[i], 1) { if let Some(x) = there.iter().find(|x| x.0 == n) { if !l.contains(&x.1) { l.push(x.1); } } } } i += 1; }
     l
 }
 /// Find a symbol in a loaded library by reading its dynamic section.
@@ -676,6 +713,15 @@ fn lookup_dl(vm: &mut Vm) -> Option<(u64, u64)> {
     let b = vm.proc().maps.iter().filter(|m| m.2.ends_with("/libdl.so")).map(|m| m.0).min()?;
     Some((lookup(b, "dlopen")?, lookup(b, "dlerror")?))
 }
+fn call_onload(vm: &mut Vm, f: u64, loader: u64) -> NRes {
+    let j = vm.proc().jvm;
+    super::proc::call(vm, f, &[j, 0], |vm, v, _| {
+        let c = vm.ctx().unwrap();
+        if c.exc != 0 { let e = std::mem::take(&mut c.exc); return Err(Trap::Throw(e)); }
+        if v as i32 == -1 { return Ok(vm.str_new("JNI_ERR returned from JNI_OnLoad") as u64); }
+        Ok(0)
+    }, &[0x4c4f_4144, loader])
+}
 fn opened(vm: &mut Vm, h: u64, st: &[u64]) -> NRes {
     let (path, realm) = (unsafe { cstr(st[2] + EXT) }, st[4] as u16);
     g_free(st[2]);
@@ -687,13 +733,19 @@ fn opened(vm: &mut Vm, h: u64, st: &[u64]) -> NRes {
     let all = needed(vm, base, realm);
     let near = &mut vm.proc().near;
     for b in &all[1..] { if !near.contains(&(*b, realm)) { near.push((*b, realm)); } }
-    match all.iter().find_map(|b| lookup(*b, "JNI_OnLoad")) {
-        Some(f) => { let j = vm.proc().jvm; super::proc::call(vm, f, &[j, 0], |vm, v, _| {
-            let c = vm.ctx().unwrap();
-            if c.exc != 0 { let e = std::mem::take(&mut c.exc); return Err(Trap::Throw(e)); }
-            if v as i32 == -1 { return Ok(vm.str_new("JNI_ERR returned from JNI_OnLoad") as u64); }
-            Ok(0)
-        }, &[0x4c4f_4144, st[1]]) }
+    match all.iter().find_map(|b| (section_in(&vm.proc().maps, *b) != 0).then(|| lookup(*b, "JNI_OnLoad")).flatten()) {
+        Some(f) => call_onload(vm, f, st[1]),
+        None if section_in(&vm.proc().maps, base) == 0 => {
+            // A library may clear its own ELF header in its constructor; ask the linker only then.
+            let Some(dlsym) = vm.proc().maps.iter().filter(|m| m.2.ends_with("/libdl.so")).map(|m| m.0).min().and_then(|b| lookup(b, "dlsym")) else { return Ok(0); };
+            let sym = g_alloc(16, 8);
+            text(sym, "JNI_OnLoad");
+            super::proc::call(vm, dlsym, &[h, sym], |vm, f, st| {
+                g_free(st[0]);
+                if f == 0 { return Ok(0); }
+                call_onload(vm, f, st[1])
+            }, &[sym, st[1]])
+        }
         None => Ok(0),
     }
 }
@@ -740,4 +792,37 @@ pub fn conscrypt(vm: &mut Vm, m: MethodId, a: A, ours: fn(&mut Vm, u64, bool) ->
         }
     }
     match call_native(vm, m, a) { Some(r) => r, None => { let s = format!("No implementation found for {}", vm.mpretty(m)); Err(Trap::New("Ljava/lang/UnsatisfiedLinkError;", s)) } }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{section, section_with};
+
+    #[test]
+    fn section_rejects_damaged_elf_headers() {
+        let mut buf = [0u8; 256];
+        let (base, len) = (buf.as_ptr() as u64, buf.len() as u64);
+        let in_buf = |a: u64, n: u64| a >= base && a.checked_add(n).is_some_and(|e| e <= base + len);
+        assert_eq!(section(0), 0);
+        assert_eq!(section_with(base, in_buf), 0);
+        buf[0..4].copy_from_slice(&0x464c_457fu32.to_le_bytes());
+        buf[4] = 2;
+        buf[5] = 1;
+        buf[32..40].copy_from_slice(&64u64.to_le_bytes());
+        buf[54..56].copy_from_slice(&56u16.to_le_bytes());
+        buf[56..58].copy_from_slice(&1u16.to_le_bytes());
+        buf[64..68].copy_from_slice(&2u32.to_le_bytes());
+        buf[80..88].copy_from_slice(&128u64.to_le_bytes());
+        assert_eq!(section_with(base, in_buf), base + 128);
+        // Program headers outside the mapped region must be rejected without reading them
+        buf[32..40].copy_from_slice(&0x2000u64.to_le_bytes());
+        assert_eq!(section_with(base, in_buf), 0);
+        // Huge or overwritten e_phoff must return 0 instead of overflowing or faulting
+        buf[32..40].copy_from_slice(&0xffff_ffff_0000_0040u64.to_le_bytes());
+        assert_eq!(section_with(base, in_buf), 0);
+        // Non-ELF64 header must be ignored
+        buf[32..40].copy_from_slice(&64u64.to_le_bytes());
+        buf[4] = 1;
+        assert_eq!(section_with(base, in_buf), 0);
+    }
 }

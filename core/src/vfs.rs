@@ -39,6 +39,13 @@ const S_CHR: u32 = 0o020000;
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Stat { pub mode: u32, pub size: u64, pub mtime: i64, pub ino: u64, pub nlink: u32 }
 impl Stat {
+    /// A generated file keeps its number even when each open produces different bytes.
+    pub(crate) fn generated(p: &str, dir: bool) -> Self {
+        // numbers no real file can have: the linker tells libraries apart by them
+        let ino = p.bytes().fold(1u64 << 48, |h, c| h.wrapping_mul(31).wrapping_add(c as u64) & 0xffff_ffff | 1 << 48);
+        if dir { Self { mode: S_DIR | 0o555, size: 0, mtime: 0, ino, nlink: 2 } }
+        else { Self { mode: S_REG | 0o444, size: 0, mtime: 0, ino, nlink: 1 } }
+    }
     /// Which device it is, 0 for what is none. As a file it has the same number (`device`).
     pub fn dev(&self) -> u64 { if self.mode & 0o170000 == S_CHR { self.ino } else { 0 } }
 }
@@ -622,7 +629,7 @@ const _: () = assert!(SOCK.len() == PIPE.len());
 pub struct Polled { pub fd: i32, pub of: std::rc::Weak<RefCell<OpenFile>>, pub ev: u32, pub data: u64, pub seen: u32, pub used: u64 }
 pub enum FKind {
     File(u32),
-    Dir,
+    Dir { generated: bool },
     Null,
     Zero,
     Random,
@@ -631,7 +638,7 @@ pub enum FKind {
     Chan(Option<Rc<RefCell<VecDeque<u8>>>>, Option<Rc<RefCell<VecDeque<u8>>>>),
     Event(u64),
     Epoll(Vec<Polled>),
-    Bytes(Rc<Vec<u8>>),
+    Bytes { data: Rc<Vec<u8>>, generated: bool },
     Net(i32),
     /// An app makes what is in it while somebody reads: `fw::proxy`, to which `MADE` leads
     Made(Rc<crate::fw::proxy::Made>),
@@ -937,8 +944,14 @@ impl Files {
         };
         self.fs.truncate(h, n)
     }
-    /// How much there is to read. (Where a device is asked for its size it says 0.)
-    pub fn length(&mut self, fd: i32) -> Result<u64, i32> { if let FKind::Mem(m) = &self.get(fd)?.borrow().kind { return self.fs.fstat(m.h).map(|s| s.size); } self.fstat(fd).map(|s| s.size) }
+    /// How much there is to read. Devices and generated files can report a size of zero.
+    pub fn length(&mut self, fd: i32) -> Result<u64, i32> {
+        match &self.get(fd)?.borrow().kind {
+            FKind::Mem(m) => self.fs.fstat(m.h).map(|s| s.size),
+            FKind::Bytes { data, .. } => Ok(data.len() as u64),
+            _ => self.fstat(fd).map(|s| s.size),
+        }
+    }
     // ---- shared memory ----
     /// A file without a name, for as long as it is open. The storage knows by the one that it has for a moment what it is for (host/src/disk.rs).
     pub fn nameless(&mut self) -> Result<u32, i32> {
@@ -1011,7 +1024,7 @@ impl Files {
         // what was read is not needed again: twenty megabytes of libraries in an archive would be in memory once more
         if !l.deflated {
             let mut o = 0;
-            for d in l.data.chunks(PIECE) { match self.fs.write(h, o, d) { Ok(n) if n == d.len() => {} _ => break } self.fs.forget(d); o += d.len() as u64; }
+            for d in l.data.chunks(PIECE) { crate::mem::all(d); match self.fs.write(h, o, d) { Ok(n) if n == d.len() => {} _ => break } self.fs.forget(d); o += d.len() as u64; }
             self.fs.close(h);
             return;
         }
@@ -1108,7 +1121,7 @@ impl Files {
             "/dev/tty" => match self.ptys.first().and_then(|p| p.upgrade()).filter(|p| p.far) { Some(p) => FKind::Pty(crate::pty::End::new(&p, false)), None => return Err(6) },
             _ if path.starts_with("/dev/pts/") => match path[9..].parse::<usize>().ok().and_then(|n| self.ptys.get(n)?.upgrade()) { Some(p) => FKind::Pty(crate::pty::End::new(&p, false)), None => return Err(ENOENT) },
             p => {
-                if let Some(b) = self.synth.get(p) { FKind::Bytes(b.clone()) }
+                if let Some(b) = self.synth.get(p) { FKind::Bytes { data: b.clone(), generated: false } }
                 else {
                     let flags = if flags & O_TRUNC != 0 && self.fs.stat(path, true).is_ok_and(|s| self.mark(path, &s) != 0) { flags & !O_TRUNC } else { flags };
                     // only for this one: what was opened on the way here did not know how to come back
@@ -1120,7 +1133,7 @@ impl Files {
                         },
                         // a folder is something that is there already, too
                         Err(EISDIR) if flags & (O_CREAT | O_EXCL) == O_CREAT | O_EXCL => return Err(EEXIST),
-                        Err(EISDIR) if flags & 3 == 0 => FKind::Dir,
+                        Err(EISDIR) if flags & 3 == 0 => FKind::Dir { generated: false },
                         Err(e) => { if told(path) && e != SOON { self.trail.add(format!("open {path}: error {e}")); } return Err(e); }
                     }
                 }
@@ -1133,7 +1146,7 @@ impl Files {
         let f = self.get(fd)?;
         self.fds[fd as usize] = None;
         if !self.own.is_empty() { self.own.retain(|x| x.0 != fd); }
-        if !self.flocks.is_empty() || !matches!(f.borrow().kind, FKind::File(_) | FKind::Dir | FKind::Bytes(_) | FKind::Mem(_)) { self.stirred = true; }
+        if !self.flocks.is_empty() || !matches!(f.borrow().kind, FKind::File(_) | FKind::Dir { .. } | FKind::Bytes { .. } | FKind::Mem(_)) { self.stirred = true; }
         self.end(f, false);
         if !self.gifts.is_empty() { self.stale(); }
         Ok(())
@@ -1202,7 +1215,7 @@ impl Files {
             FKind::Made(_) => return Err(MADE),
             FKind::Zero => { b.fill(0); b.len() }
             FKind::Random => { rnd(b); b.len() }
-            FKind::Bytes(d) => { let s = (pos as usize).min(d.len()); let k = b.len().min(d.len() - s); b[..k].copy_from_slice(&d[s..s + k]); k }
+            FKind::Bytes { data: d, .. } => { let s = (pos as usize).min(d.len()); let k = b.len().min(d.len() - s); b[..k].copy_from_slice(&d[s..s + k]); k }
             FKind::Chan(Some(q), _) => {
                 if q.borrow().is_empty() { let eof = Rc::strong_count(q) == 1; if !eof { self.dry(q); } return Ok(eof.then_some(0)); }
                 let mut q = q.borrow_mut();
@@ -1237,7 +1250,7 @@ impl Files {
                 while let Some(x) = e.news.front() { if n + x.size() > b.len() { break; } n += x.put(&mut b[n..]); e.news.pop_front(); }
                 return if n > 0 { Ok(Some(n)) } else if e.news.is_empty() { Ok(None) } else { Err(EINVAL) };
             }
-            FKind::Dir => return Err(EISDIR),
+            FKind::Dir { .. } => return Err(EISDIR),
             FKind::Tun => return Ok(None),
             FKind::Pty(e) => { f.pos += 1; let r = e.read(b); if let Ok(Some(_)) = r { self.stirred = true; } return r; }
             _ => return Err(EINVAL),
@@ -1327,8 +1340,10 @@ impl Files {
         let f = f.borrow();
         Ok(match &f.kind {
             FKind::File(h) => self.fs.fstat(*h)?,
-            FKind::Dir => self.fs.stat(&f.path, true)?,
-            FKind::Bytes(b) => Stat { mode: S_REG | 0o444, size: b.len() as u64, mtime: 0, ino: Rc::as_ptr(b) as *const u8 as u64 >> 3, nlink: 1 },
+            FKind::Dir { generated: true } => Stat::generated(&f.path, true),
+            FKind::Bytes { generated: true, .. } => Stat::generated(&f.path, false),
+            FKind::Dir { .. } => self.fs.stat(&f.path, true)?,
+            FKind::Bytes { data: b, .. } => Stat { mode: S_REG | 0o444, size: b.len() as u64, mtime: 0, ino: Rc::as_ptr(b) as *const u8 as u64 >> 3, nlink: 1 },
             // (both ends of a pipe have the same number)
             FKind::Chan(r, w) => Stat { mode: if r.is_some() && w.is_some() { 0o140777 } else { 0o010600 }, size: 0, mtime: 0, ino: r.as_ref().or(w.as_ref()).map_or(9, |q| Rc::as_ptr(q) as *const u8 as u64 >> 3), nlink: 1 },
             FKind::Made(m) => Stat { mode: S_REG | 0o600, size: m.size.get(), mtime: 0, ino: Rc::as_ptr(m) as *const u8 as u64 >> 3, nlink: 1 },
@@ -1438,7 +1453,40 @@ mod tests {
         assert_eq!(l, ["odd.so", "x.so"]);
         assert!(f.list("/nothing").is_err());
     }
+    /// In a browser a piece of an archive is only there once somebody says that he reads it. What is written out of it is whole all the same (cargo test --features lazy)
+    #[cfg(feature = "lazy")]
+    #[test]
+    fn libraries_in_archives_of_a_browser() {
+        let mut m = super::MemFs::new();
+        m.mkdirs("/l");
+        let mut f = super::Files::new(Box::new(super::Named::new(Box::new(m))));
+        // more than what is written at once
+        let n = PIECE + 9000;
+        let data: &'static [u8] = Box::leak(vec![0u8; n].into_boxed_slice());
+        crate::mem::add(data.as_ptr() as usize, n, 0, |_, o, p, n| for i in 0..n { unsafe { *p.add(i) = ((o as usize + i) % 251) as u8; } });
+        f.lazy.insert("/l/x.so".into(), Lazy { data, deflated: false, size: n as u64, from: ("/a.apk".into(), 4096) });
+        let h = f.open("/l/x.so", 0, 0).unwrap();
+        f.close(h).unwrap();
+        assert!(f.slurp("/l/x.so").unwrap().iter().enumerate().all(|(i, b)| *b == (i % 251) as u8));
+    }
     use super::*;
+    /// Reading and seeking use the bytes made for this open, even when stat reports zero.
+    #[test]
+    fn generated_file_length() {
+        let mut f = Files::new(Box::new(Named::new(Box::new(MemFs::new()))));
+        let data = Rc::new(b"123\n".to_vec());
+        let fd = f.add(OpenFile { kind: FKind::Bytes { data: data.clone(), generated: true }, pos: 0, flags: 0, path: "/proc/uptime".into() });
+        assert_eq!(f.fstat(fd).unwrap().size, 0);
+        assert_eq!(f.seek(fd, -1, 2), Ok(3));
+        let mut b = [0];
+        assert_eq!(f.read(fd, &mut b, None, &mut |_| {}), Ok(Some(1)));
+        assert_eq!(b, [b'\n']);
+        f.close(fd).unwrap();
+        f.synth.insert("/system/etc/hosts".into(), data);
+        let fd = f.open("/system/etc/hosts", 0, 0).unwrap();
+        assert_eq!(f.fstat(fd).unwrap().size, 4);
+        f.close(fd).unwrap();
+    }
     /// How many files are open below
     fn open(f: &mut Files) -> usize { (0..64).filter(|h| f.fs.fstat(*h).is_ok()).count() }
     /// Shared memory lies in a file without a name, which goes with the last one who has it open. Rights and seals only become more strict.

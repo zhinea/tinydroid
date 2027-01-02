@@ -20,6 +20,14 @@ class Other {
     /** Runs a program: exit code, output, complaints */
     @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME) @interface Title { String value(); }
     static void berjudul(int a, @Title("name") String b, @Title("large") long c) { }
+    /** Annotations inside of others, all of the same shape: one in an array, and one by itself */
+    @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME) @interface Titles { Title[] value(); Title last(); }
+    static class Titled {
+        @Titles(value = @Title("a"), last = @Title("b")) void a() { }
+        @Titles(value = @Title("c"), last = @Title("d")) void c() { }
+        @Titles(value = @Title("e"), last = @Title("f")) void e() { }
+        @Titles(value = @Title("g"), last = @Title("h")) void g() { }
+    }
     static String[] run(String... a) throws Exception { Process p = Runtime.getRuntime().exec(a); p.getOutputStream().close(); String o = new String(Suite.all(p.getInputStream())), e = new String(Suite.all(p.getErrorStream())); return new String[] { "" + p.waitFor(), o, e }; }
     /** Two that take the same intent, and say who they are */
     public static class One extends android.app.Activity { int me() { return 11; } @Override protected void onCreate(android.os.Bundle b) { super.onCreate(b); setResult(me() + getIntent().getIntExtra("n", 0)); finish(); } }
@@ -212,6 +220,11 @@ class Other {
         s.test("what is written at a parameter", () -> {
             java.lang.reflect.Parameter[] p = Other.class.getDeclaredMethod("berjudul", int.class, String.class, long.class).getParameters();
             eq(p[0].getAnnotation(Title.class), null); eq(p[1].getAnnotation(Title.class).value(), "name"); eq(p[1].isAnnotationPresent(Title.class), true); eq(p[2].getAnnotation(Title.class).value(), "large"); eq(p[2].getAnnotation(Deprecated.class), null); eq(p[1].getAnnotations().length, 1); eq(p[1].getType(), String.class);
+        });
+        s.test("annotations inside of others", () -> {
+            StringBuilder b = new StringBuilder();
+            for (String n : new String[] { "a", "c", "e", "g" }) { Titles t = Titled.class.getDeclaredMethod(n).getAnnotation(Titles.class); b.append(t.value()[0].value()).append(t.last().value()); }
+            eq(b.toString(), "abcdefgh");
         });
         s.test("addresses", () -> {
             InetAddress a = InetAddress.getByName("2001:db8::1:0:5"); eq(a.getHostAddress(), "2001:db8::1:0:5"); eq(a.toString(), "/2001:db8::1:0:5"); eq(a.getHostName(), "2001:db8::1:0:5"); eq(new InetSocketAddress(a, 80).toString(), "2001:db8::1:0:5/2001:db8::1:0:5:80"); eq(Inet6Address.getByAddress(null, new byte[] { (byte) 0xfe, (byte) 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 }, 1).getHostAddress(), "fe80::1%lo");

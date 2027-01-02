@@ -493,6 +493,8 @@ pub fn register(n: &mut Nats) {
     n.n("stopWatching(I[I)V", |vm, a| { for i in 0..vm.heap.len(a.r(2)) { let w = vm.heap.r32(a.r(2), 8 + i * 4) as i32; let _ = vm.ext.files.unhear(a.i(1), w); } Ok(0) });
     n.class("Landroid/webkit/WebViewFactory;");
     n.hook("getProvider()Landroid/webkit/WebViewFactoryProvider;", |vm, _| { let c = vm.boot("Ltinydroid/Web;"); let t = vm.t(); vm.ensure_init(t, c)?; let m = vm.method(c, "get", "()Landroid/webkit/WebViewFactoryProvider;"); Err(Trap::call(m, &[])) });
+    // getLoadedPackageInfo reads the package that getProvider would set, and getProvider is replaced above.
+    n.hook("getLoadedPackageInfo()Landroid/content/pm/PackageInfo;", |vm, _| { let c = vm.boot("Ltinydroid/Web;"); let t = vm.t(); vm.ensure_init(t, c)?; let m = vm.method(c, "packageInfo", "()Landroid/content/pm/PackageInfo;"); Err(Trap::call(m, &[])) });
     // the providers of java.security are made when somebody asks for one (Safe.java, and natives/ssl.rs)
     n.class("Landroid/security/net/config/NetworkSecurityConfigProvider;");
     for s in ["install", "handleNewApplication"] { n.n(s, |vm, a| super::codec::ours(vm, a, "Ltinydroid/Safe;")); }

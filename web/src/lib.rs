@@ -17,6 +17,8 @@ extern "C" {
     fn js_audio(p: *const i16, n: usize);
     /// w x h pixels for the canvas at x, y; `last` of what changed together
     fn js_show(p: *const u8, x: i32, y: i32, w: i32, h: i32, last: i32);
+    /// What lies above it, in pixels of the monitor; w is 0: nothing any more
+    fn js_over(p: *const u32, r: i32, b: i32, w: i32, h: i32);
     /// Synchronous read from a source: packs from 0, apps of the user from 100, the store from 1000.
     fn js_read(src: u32, off: f64, p: *mut u8, n: usize) -> i32;
     fn js_size(src: u32) -> f64;
@@ -39,6 +41,7 @@ fn used() -> u64 { let (all, have) = tinydroid_core::mem::usage(); (core::arch::
 impl Host for H {
     // the page shows what is on the canvas when the device has had its turn, so nobody sees half a picture
     fn show(&mut self, all: &IRect, part: &IRect, px: &[u8], _stride: usize, more: bool) { unsafe { js_show(px.as_ptr(), part.l, part.t, part.w(), part.h(), (part.b == all.b && !more) as i32) } }
+    fn over(&mut self, p: Option<&tinydroid_core::fw::view::Pane>) -> bool { unsafe { match p { Some(p) => js_over(p.px.as_ptr(), p.r, p.b, p.w, p.h), None => js_over(std::ptr::null(), 0, 0, 0, 0) } } true }
     fn turned(&mut self, w: i32, h: i32) { event(&format!("turned {w} {h}")) }
     fn listening(&self) -> bool { unsafe { SOUND } }
     fn audio(&mut self, pcm: &[i16]) { unsafe { js_audio(pcm.as_ptr(), pcm.len()) } }
@@ -106,7 +109,10 @@ pub extern "C" fn key(a: i32, code: i32, meta: i32) { m().key(a, code, meta) }
 pub unsafe extern "C" fn text(p: *mut u8, n: usize) { let s = text_arg(p, n); m().text(&s) }
 /// The panel with what one changes often opens above the app in front, or closes.
 #[no_mangle]
-pub extern "C" fn quick() { m().quick() }
+pub extern "C" fn quick(inch: i32, zoom: f32) { m().quick(inch, zoom) }
+/// The picture has another size on the page.
+#[no_mangle]
+pub extern "C" fn spread(inch: i32, zoom: f32) { m().spread(inch, zoom) }
 /// What an input method is working on
 #[no_mangle]
 pub unsafe extern "C" fn compose(p: *mut u8, n: usize) { let s = text_arg(p, n); m().compose(&s) }

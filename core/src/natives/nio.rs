@@ -1,12 +1,13 @@
 //! java.nio.file and the selectable channels.
 use super::io::*;
 use super::lang::err;
-use crate::a64::proc::{chmod, fchmod, may, open_path, stat_path};
+use crate::a64::proc::{chmod, fchmod, followed, may, open_path, stat_path, through};
 use crate::heap::*;
 use crate::vfs::*;
 use crate::vm::*;
 
 fn cstr(p: i64) -> String { if p == 0 { return String::new(); } unsafe { std::ffi::CStr::from_ptr(p as usize as *const _) }.to_string_lossy().into_owned() }
+fn path(vm: &Vm, p: i64) -> String { through(vm, cstr(p)) }
 /// UnixException(errno)
 fn fail<T>(vm: &mut Vm, e: i32) -> Result<T, Trap> {
     if e == crate::vfs::SOON { return Err(super::io::soon(vm)); }
@@ -73,29 +74,29 @@ pub fn register(n: &mut Nats) {
     n.n("init", |_, _| Ok(0)); // no *at functions: Java then uses plain paths
     n.n("getcwd", |vm, _| Ok(vm.arr_bytes(b"/") as u64));
     n.n("strerror", |vm, a| { let s = why(a.i(0)); Ok(vm.arr_bytes(s.as_bytes()) as u64) });
-    n.n("open0", |vm, a| { vm.ext.files.patient = Some(vm.t().id); let r = open_path(vm, &cstr(a.j(0)), a.i(2) & (3 | O_CREAT | O_EXCL | O_TRUNC | O_APPEND), a.u(3)); Ok(ux!(vm, r) as u32 as u64) });
+    n.n("open0", |vm, a| { vm.ext.files.patient = Some(vm.t().id); let r = open_path(vm, &path(vm, a.j(0)), a.i(2) & (3 | O_CREAT | O_EXCL | O_TRUNC | O_APPEND), a.u(3)); Ok(ux!(vm, r) as u32 as u64) });
     n.n("dup", |vm, a| { let f = ux!(vm, vm.ext.files.get(a.i(0))); Ok(vm.ext.files.add_fd(f) as u64) });
     n.n("close", |vm, a| { let _ = crate::a64::proc::close(vm, a.i(0)); Ok(0) });
     n.n("read", |vm, a| { let b = unsafe { std::slice::from_raw_parts_mut(a.j(1) as usize as *mut u8, a.i(3).max(0) as usize) }; let r = vm.ext.files.read(a.i(0), b, None, &mut |_| {}); Ok(ux!(vm, r).unwrap_or(0) as u64) });
     n.n("write", |vm, a| { if !vm.ext.files.room(a.i(0)) { return Err(Trap::Block(Wait::Io(a.i(0), true))); } let b = unsafe { std::slice::from_raw_parts(a.j(1) as usize as *const u8, a.i(3).max(0) as usize) }; let r = vm.ext.files.write(a.i(0), b, None); Ok(ux!(vm, r) as u64) });
-    fn stat(vm: &mut Vm, a: A, follow: bool) -> NRes { let r = stat_path(vm, &cstr(a.j(0)), follow); let s = ux!(vm, r); attrs(vm, a.r(2), s); Ok(0) }
+    fn stat(vm: &mut Vm, a: A, follow: bool) -> NRes { let r = stat_path(vm, &path(vm, a.j(0)), follow); let s = ux!(vm, r); attrs(vm, a.r(2), s); Ok(0) }
     n.n("stat0", |vm, a| stat(vm, a, true));
     n.n("lstat0", |vm, a| stat(vm, a, false));
     n.n("fstat", |vm, a| { let r = vm.ext.files.fstat(a.i(0)); let s = ux!(vm, r); attrs(vm, a.r(1), s); Ok(0) });
-    n.n("access0", |vm, a| { let r = may(vm, &cstr(a.j(0)), a.i(2)); ux!(vm, r); Ok(0) });
-    n.n("chmod0", |vm, a| { let r = chmod(vm, &cstr(a.j(0)), a.u(2)); ux!(vm, r); Ok(0) });
+    n.n("access0", |vm, a| { let r = may(vm, &path(vm, a.j(0)), a.i(2)); ux!(vm, r); Ok(0) });
+    n.n("chmod0", |vm, a| { let r = chmod(vm, &path(vm, a.j(0)), a.u(2)); ux!(vm, r); Ok(0) });
     n.n("fchmod", |vm, a| { let r = fchmod(vm, a.i(0), a.u(1)); ux!(vm, r); Ok(0) });
-    n.n("mkdir0", |vm, a| { let t = vm.t().id; vm.ext.files.fs.patience(t); let r = vm.ext.files.fs.mkdir(&cstr(a.j(0))); ux!(vm, r); Ok(0) });
-    n.n("rmdir0", |vm, a| { let t = vm.t().id; vm.ext.files.fs.patience(t); let r = vm.ext.files.fs.remove(&cstr(a.j(0)), Some(true)); ux!(vm, r); Ok(0) });
-    n.n("unlink0", |vm, a| { let t = vm.t().id; vm.ext.files.fs.patience(t); let r = vm.ext.files.fs.remove(&cstr(a.j(0)), Some(false)); ux!(vm, r); Ok(0) });
-    n.n("rename0", |vm, a| { let t = vm.t().id; vm.ext.files.fs.patience(t); let r = vm.ext.files.fs.rename(&cstr(a.j(0)), &cstr(a.j(2))); ux!(vm, r); Ok(0) });
-    n.n("readlink0", |vm, a| { let p = cstr(a.j(0)); let r = match crate::a64::proc::proc_link(vm, &p) { Some(s) => Ok(s), None => vm.ext.files.fs.readlink(&p) }; let s = ux!(vm, r); Ok(vm.arr_bytes(s.as_bytes()) as u64) });
-    n.n("realpath0", |vm, a| { let p = cstr(a.j(0)); let r = stat_path(vm, &p, true); ux!(vm, r); let p = vm.ext.files.real(&p); Ok(vm.arr_bytes(p.as_bytes()) as u64) });
-    n.n("utimes0", |vm, a| { let r = vm.ext.files.fs.set_mtime(&cstr(a.j(0)), a.j(4) / 1000); ux!(vm, r); Ok(0) });
-    n.n("symlink0", |vm, a| { let r = vm.ext.files.fs.symlink(&cstr(a.j(0)), &cstr(a.j(2))); ux!(vm, r); Ok(0) });
+    n.n("mkdir0", |vm, a| { let t = vm.t().id; vm.ext.files.fs.patience(t); let r = vm.ext.files.fs.mkdir(&path(vm, a.j(0))); ux!(vm, r); Ok(0) });
+    n.n("rmdir0", |vm, a| { let t = vm.t().id; vm.ext.files.fs.patience(t); let r = vm.ext.files.fs.remove(&path(vm, a.j(0)), Some(true)); ux!(vm, r); Ok(0) });
+    n.n("unlink0", |vm, a| { let t = vm.t().id; vm.ext.files.fs.patience(t); let r = vm.ext.files.fs.remove(&path(vm, a.j(0)), Some(false)); ux!(vm, r); Ok(0) });
+    n.n("rename0", |vm, a| { let t = vm.t().id; vm.ext.files.fs.patience(t); let r = vm.ext.files.fs.rename(&path(vm, a.j(0)), &path(vm, a.j(2))); ux!(vm, r); Ok(0) });
+    n.n("readlink0", |vm, a| { let p = path(vm, a.j(0)); let r = match crate::a64::proc::proc_link(vm, &p) { Some(s) => Ok(s), None => vm.ext.files.fs.readlink(&p) }; let s = ux!(vm, r); Ok(vm.arr_bytes(s.as_bytes()) as u64) });
+    n.n("realpath0", |vm, a| { let p = path(vm, a.j(0)); let r = stat_path(vm, &p, true); ux!(vm, r); let p = vm.ext.files.real(&followed(vm, &p)); Ok(vm.arr_bytes(p.as_bytes()) as u64) });
+    n.n("utimes0", |vm, a| { let r = vm.ext.files.fs.set_mtime(&path(vm, a.j(0)), a.j(4) / 1000); ux!(vm, r); Ok(0) });
+    n.n("symlink0", |vm, a| { let r = vm.ext.files.fs.symlink(&cstr(a.j(0)), &path(vm, a.j(2))); ux!(vm, r); Ok(0) });
     for k in ["link0", "mknod0"] { n.n(k, |vm, _| fail(vm, 1)); }
     for k in ["chown0", "lchown0", "fchown", "futimes", "fclose"] { n.n(k, |_, _| Ok(0)); }
-    n.n("opendir0", |vm, a| { let r = crate::a64::proc::list(vm, &cstr(a.j(0))); let mut v = ux!(vm, r); v.reverse(); Ok(crate::handle(v)) });
+    n.n("opendir0", |vm, a| { let r = crate::a64::proc::list(vm, &path(vm, a.j(0))); let mut v = ux!(vm, r); v.reverse(); Ok(crate::handle(v)) });
     n.n("readdir", |vm, a| { let v = unsafe { &mut *(a.j(0) as usize as *mut Vec<String>) }; Ok(match v.pop() { Some(s) => vm.arr_bytes(s.as_bytes()) as u64, None => 0 }) });
     n.n("closedir", |_, a| { unsafe { drop(Box::from_raw(a.j(0) as usize as *mut Vec<String>)); } Ok(0) });
     for k in ["getpwuid", "getgrgid"] { n.n(k, |vm, _| Ok(vm.arr_bytes(b"u0_a85") as u64)); }
@@ -118,7 +119,7 @@ pub fn register(n: &mut Nats) {
     n.n("eventSize", |_, _| Ok(16));
     n.n("eventOffsets", |vm, _| Ok(vm.arr_ints(&[0, 4, 8, 12, 16]) as u64));
     n.n("inotifyInit", |vm, _| Ok(vm.ext.files.ear(0) as u64));
-    n.n("inotifyAddWatch", |vm, a| { let r = vm.ext.files.hear(a.i(0), &cstr(a.j(1)), a.u(3)); Ok(ux!(vm, r) as u64) });
+    n.n("inotifyAddWatch", |vm, a| { let r = vm.ext.files.hear(a.i(0), &path(vm, a.j(1)), a.u(3)); Ok(ux!(vm, r) as u64) });
     n.n("inotifyRmWatch", |vm, a| { let r = vm.ext.files.unhear(a.i(0), a.i(1)); ux!(vm, r); Ok(0) });
     n.n("configureBlocking", |vm, a| { let f = ux!(vm, vm.ext.files.get(a.i(0))); let mut f = f.borrow_mut(); if a.z(1) { f.flags &= !O_NONBLOCK } else { f.flags |= O_NONBLOCK } Ok(0) });
     n.n("socketpair", |vm, a| {

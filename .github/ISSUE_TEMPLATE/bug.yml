@@ -4,15 +4,19 @@ labels: [bug]
 body:
   - type: textarea
     id: what
-    attributes: { label: What you did, what happened, and what should have happened }
+    attributes: { label: "What you did, what happened, and what should have happened", placeholder: "1. Start Tinydroid\n2. Press ...\n\nThe window stays black. It should show the home screen." }
     validations: { required: true }
   - type: input
-    id: system
-    attributes: { label: Tinydroid version and operating system, placeholder: "0.11.0, Ubuntu 24.04" }
+    id: version
+    attributes: { label: Tinydroid version, placeholder: "0.11.5" }
     validations: { required: true }
+  - type: dropdown
+    id: system
+    attributes: { label: Where it runs, options: [Windows, Linux, Browser, macOS, It is about the documentation or the website] }
+    validations: { required: true }
+  - type: input
+    id: computer
+    attributes: { label: "Version of the system, processor and graphics card", placeholder: "Ubuntu 24.04, AMD Ryzen 5 5600, NVIDIA RTX 3060" }
   - type: textarea
     id: log
-    attributes:
-      label: Log
-      description: "`storage/tinydroid.log`. Look through it first and take out what is private."
-      render: text
+    attributes: { label: Log, description: "Drop the file `storage/tinydroid.log` in here, if there is one. Look through it first and take out what is private." }

@@ -20,6 +20,8 @@ mod cold;
 mod console;
 mod disk;
 mod fonts;
+#[cfg(any(windows, test))]
+mod gamepad;
 mod link;
 mod net;
 mod one;
@@ -48,6 +50,7 @@ static A: prof::Prof = prof::Prof;
 #[cfg(all(unix, not(all(feature = "trace", target_os = "linux"))))]
 #[global_allocator]
 static A: big::Big<std::alloc::System> = big::Big(std::alloc::System);
+use tinydroid_core::fw::view::Pane;
 use tinydroid_core::gfx::geom::IRect;
 use tinydroid_core::machine::*;
 use tinydroid_core::vm::*;
@@ -75,6 +78,7 @@ impl Host for H {
     fn show(&mut self, all: &IRect, part: &IRect, px: &[u8], stride: usize, _more: bool) { match &self.view { View::Nowhere => {} View::Front(f) => f.borrow_mut().show(all, part, px, stride, _more), #[cfg(windows)] View::Window => os::window::show(all, part, px, stride, _more) } }
     #[cfg(windows)]
     fn kept(&mut self, w: i32, h: i32, moving: bool) -> Option<Sheets> { if let View::Window = self.view { os::window::kept(w, h, moving) } else { None } }
+    fn over(&mut self, p: Option<&Pane>) -> bool { match &self.view { View::Nowhere => false, View::Front(f) => f.borrow_mut().over(p), #[cfg(windows)] View::Window => os::window::over(p) } }
     #[cfg(windows)]
     fn there(&mut self, changed: &[IRect]) { if let View::Window = self.view { os::window::there(changed) } }
     #[cfg(windows)]
@@ -86,6 +90,8 @@ impl Host for H {
     fn gl(&mut self) -> Result<Box<dyn tinydroid_core::gl::host::Driver>, String> { card::begin(tinydroid_core::gl::host::insists())?; let d = os::gl::open(tinydroid_core::gl::host::desktop())?; cold::thaw(); Ok(d) }
     fn listening(&self) -> bool { self.sound.borrow().on }
     fn font(&mut self, script: &str) -> Option<(&'static [u8], usize)> { self.fonts.find(script) }
+    #[cfg(windows)]
+    fn usac(&mut self, config: &[u8], rate: u32, ch: u32) -> Result<Box<dyn tinydroid_core::fw::media::Foreign>, String> { os::usac::Usac::new(config, rate, ch).map(|d| Box::new(d) as _) }
     fn audio(&mut self, pcm: &[i16]) { self.sound.borrow_mut().pcm.extend_from_slice(pcm) }
     /// While a computer sleeps, the clock of Windows goes on and that of Linux stands still. Apps know the latter:
     /// hours that nobody saw pass do not count, or everything that was to happen in them would happen at once.
@@ -666,7 +672,8 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
             // held another way, for apps that do not mind
             "rotate" => { m.turn(w.get(1).copied().unwrap_or("")); run_for(&mut m, 100, false); }
             // the three dots below the picture
-            "quick" => { m.quick(); run_for(&mut m, 400, false); }
+            "quick" => { m.quick(f(1) as i32, f(2)); run_for(&mut m, 400, false); }
+            "spread" => { m.spread(f(1) as i32, f(2)); run_for(&mut m, 400, false); }
             // the keyboard of whoever sits at the window: down (0) or up (1), and what the key does in this app
             "board" => { hand!().board(f(1) as i32, f(2) as i32, f(3) as i32); run_for(&mut m, 30, false); }
             "hold" => { hand!().key(0, f(1) as i32); run_for(&mut m, f(2) as u64, false); hand!().key(1, f(1) as i32); run_for(&mut m, 30, false); }
@@ -1049,7 +1056,7 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
                 Ask::Install(p) => go(&p, &mut m, &mut adb),
                 Ask::Link(u) => link::arrived(&mut m, &o.data, &u),
                 Ask::Say(t) => { tinydroid_core::fw::sysui::toast(&mut m.vm, &t, 5000); }
-                Ask::Quick => m.quick(),
+                Ask::Quick => { let (i, z) = w::inch(); m.quick(i, z) }
                 Ask::Turn => m.turn(""),
                 Ask::Meter => m.tell("Ltinydroid/Prefs;", "meter(Ljava/lang/String;)V", ""),
                 Ask::Full(on) => {
@@ -1068,6 +1075,7 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
         if close.is_some_and(|c| { let t = c.elapsed().as_millis(); t > 2500 || t > 250 && d > 80_000_000 }) { end(&mut m); }
         if m.vm.exit_code.is_some() { if close.is_some() { end(&mut m); } go("", &mut m, &mut adb); }
         w::pump(&mut m);
+        { let (i, z) = w::inch(); m.spread(i, z); }
         { let mut s = sound.borrow_mut(); if !s.pcm.is_empty() { os::sound::play(&s.pcm); s.pcm.clear(); } }
         let now = std::time::Instant::now();
         if now >= next && w::shown() && w::playing() && tinydroid_core::gl::host::who().is_some() {

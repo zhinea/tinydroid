@@ -30,7 +30,7 @@ struct Entry { does: Does, keys: [i32; 4], at: [f32; 4], /* which of its keys ar
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Act { /* down, up or move, which finger, where on the screen */ Touch(i32, i32, f32, f32), /* down or up, and which one */ Key(i32, i32), /* for the layer in which the map is made */ Pressed(i32), Edit }
 #[derive(Default)]
-pub struct Map { all: Vec<Entry>, /* keys that are down and that the app knows nothing of */ held: Vec<i32>, /* somebody writes text */ pub typing: bool, /* the map is being made */ edit: bool, /* Ctrl or Shift, if one of them went down last while it is */ alone: Option<i32>, /* when swipes went on last */ went: u64, out: Vec<Act> }
+pub struct Map { all: Vec<Entry>, pad: bool, /* keys that are down and that the app knows nothing of */ held: Vec<i32>, /* somebody writes text */ pub typing: bool, /* the map is being made */ edit: bool, /* Ctrl or Shift, if one of them went down last while it is */ alone: Option<i32>, /* when swipes went on last */ went: u64, out: Vec<Act> }
 
 /// A line of the file; None: nobody understands it
 fn entry(l: &str) -> Option<Entry> {
@@ -62,6 +62,12 @@ impl Entry {
     }
 }
 impl Map {
+    /// Only the editor or an app with a binding needs the window to look for a controller.
+    pub fn wants_pad(&self) -> bool { self.edit || self.pad && !self.typing }
+    fn set(&mut self, all: Vec<Entry>, edit: bool) {
+        self.pad = all.iter().any(|e| e.keys.iter().any(|k| PAD.contains(k)));
+        (self.all, self.edit, self.alone) = (all, edit, None);
+    }
     /// A key goes down (0) or comes up (1). If the app is not to hear of it, what comes of it instead is in `out`.
     fn key(&mut self, action: i32, code: i32, meta: i32, now: u64, s: (f32, f32)) -> bool {
         if code == PAD.end {
@@ -185,7 +191,7 @@ pub fn begin(vm: &mut Vm, edit: bool) {
     let f = format!("/data/system/keys/{}", vm.ext.fw.pkg);
     let s = if edit { None } else { vm.ext.files.slurp(&f) };
     let m = &mut vm.ext.fw.keymap;
-    (m.all, m.edit, m.alone) = (s.map_or(vec![], |s| read(&String::from_utf8_lossy(&s))), edit, None);
+    m.set(s.map_or(vec![], |s| read(&String::from_utf8_lossy(&s))), edit);
 }
 /// Somebody begins to write text, or has done so: until then every key is what it is.
 pub fn typing(vm: &mut Vm, on: bool) { if on { lift(vm); } vm.ext.fw.keymap.typing = on; }
@@ -280,6 +286,18 @@ mod tests {
         for k in [59, 139, 113] { assert_eq!(key(&mut m, 1, k, 700), (true, vec![])); }
         // with one of them down any other key is what it always is
         assert_eq!((key(&mut m, 0, 59, 800), key(&mut m, 0, 51, 810), key(&mut m, 1, 51, 820), key(&mut m, 1, 59, 830)), ((true, vec![]), (true, vec![Pressed(51)]), (true, vec![]), (true, vec![])));
+    }
+    #[test]
+    fn gamepad_needed() {
+        let mut m = Map::default();
+        for (s, edit, want) in [("", false, false), ("key 29 30", false, false), ("stick 51 29 47 819 0.5 0.5 0.2", false, true), ("off\ntap 800 0 0", false, false), ("", true, true), ("tap 800 0 0", false, true)] {
+            m.set(read(s), edit);
+            assert_eq!(m.wants_pad(), want);
+        }
+        m.typing = true;
+        assert!(!m.wants_pad());
+        m.set(vec![], true);
+        assert!(m.wants_pad());
     }
     #[test]
     fn gamepad_switch() {

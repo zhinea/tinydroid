@@ -130,8 +130,136 @@ public final class Apps {
         }
         return l;
     }
-    /** Have other people signed this APK than the app that is there? */
-    static boolean other(String file, App a) { byte[][] s = Sys.certs(Bundles.base(file)), t = Sys.certs(Bundles.base(a.file)); return a.system || s != null && t != null && t.length > 1 && !Adb.same(s, t); }
+    /** Have other people signed this APK than the app that is there, or can its signature not be checked? An update
+     *  that is only signed the old way (v1), or whose signature does not cover what is in the file, may not take
+     *  the place of an app and its data; it can still be installed once the old one is gone. */
+    static boolean other(String file, App a) {
+        if (a.system) return true;
+        byte[][] t = Sys.certs(Bundles.base(a.file));
+        if (t == null || t.length < 2) return true;
+        for (String part : Bundles.parts(file)) {
+            byte[][] s = verified(part);
+            if (s == null || !Adb.same(s, t)) return true;
+        }
+        return false;
+    }
+    /** The certificates of the signing block (v2 or v3), once its signature has been shown to cover the file, in
+     *  the shape Sys.certs gives: the scheme first, then the first certificate of every signer. Null when the
+     *  signature cannot be checked, so that the certificates compared are the ones that were checked. The file
+     *  is read once, in pieces, and only here, when an app would replace another one. */
+    private static byte[][] verified(String file) {
+        try (RandomAccessFile f = new RandomAccessFile(file, "r")) {
+            long len = f.length();
+            byte[] tail = new byte[(int) Math.min(len, 65557)];
+            f.seek(len - tail.length); f.readFully(tail);
+            int eocd = -1;
+            for (int i = tail.length - 22; i >= 0; i--) if (u32(tail, i) == 0x06054b50 && i + 22 + u16(tail, i + 20) == tail.length) { eocd = i; break; }
+            if (eocd < 0) return null;
+            long cd = u32(tail, eocd + 16), cdSize = u32(tail, eocd + 12), eocdAt = len - tail.length + eocd;
+            if (cd == 0xffffffffL || cdSize == 0xffffffffL || cd + cdSize != eocdAt || cd < 32) return null;
+            byte[] foot = new byte[24]; f.seek(cd - 24); f.readFully(foot);
+            if (!new String(foot, 8, 16, "UTF-8").equals("APK Sig Block 42")) return null;
+            long blockSize = u64(foot, 0), blockAt = cd - blockSize - 8;
+            if (blockSize < 24 || blockSize > 64 << 20 || blockAt < 0) return null;
+            byte[] block = new byte[(int) blockSize + 8]; f.seek(blockAt); f.readFully(block);
+            if (u64(block, 0) != blockSize) return null;
+            byte[] value = null; int scheme = 0; java.util.HashSet<Integer> seen = new java.util.HashSet<>();
+            for (int o = 8; o + 12 <= block.length - 24; ) {
+                long n = u64(block, o); if (n < 4 || o + 8 + n > block.length - 24) return null;
+                int id = (int) u32(block, o + 8);
+                if (!seen.add(id)) return null;
+                if (id == 0xf05368c0 || id == 0x7109871a && scheme == 0) { value = Arrays.copyOfRange(block, o + 12, (int) (o + 8 + n)); scheme = id == 0xf05368c0 ? 3 : 2; }
+                o += 8 + n;
+            }
+            if (value == null) return null;
+            // every signer: its signed data, the digests and certificates in it, and its signatures
+            ArrayList<Object[]> signers = new ArrayList<>(); java.util.HashSet<String> digests = new java.util.HashSet<>();
+            byte[] sequence = part(value, new int[] { 0 }); if (sequence == null) return null;
+            for (byte[] signer : parts(sequence)) {
+                int[] at = { 0 }; byte[] signed = part(signer, at); if (signed == null) return null;
+                if (scheme == 3) at[0] += 8;
+                byte[] signatures = part(signer, at); if (signatures == null) return null;
+                byte[] publicKey = part(signer, at); if (publicKey == null) return null;
+                int[] in = { 0 }; byte[] digestList = part(signed, in), certList = part(signed, in);
+                if (digestList == null || certList == null) return null;
+                ArrayList<byte[]> certs = parts(certList); if (certs.isEmpty()) return null;
+                ArrayList<Object[]> sigs = new ArrayList<>();
+                for (byte[] x : parts(signatures)) { int[] q = { 0 }; if (x.length < 4) return null; int alg = (int) u32(x, 0); byte[] sig = part(x, q = new int[] { 4 }); if (sig == null || name(alg) == null) continue; sigs.add(new Object[] { alg, sig }); digests.add(alg == 0x0102 || alg == 0x0104 || alg == 0x0202 ? "SHA-512" : "SHA-256"); }
+                ArrayList<Object[]> want = new ArrayList<>();
+                for (byte[] x : parts(digestList)) { if (x.length < 4) return null; byte[] d = part(x, new int[] { 4 }); if (d != null) want.add(new Object[] { (int) u32(x, 0), d }); }
+                if (sigs.isEmpty()) return null;
+                signers.add(new Object[] { signed, certs.get(0), sigs, want, publicKey });
+            }
+            if (signers.isEmpty()) return null;
+            java.util.Map<String, byte[]> content = new java.util.HashMap<>();
+            for (String d : digests) content.put(d, content(f, d, blockAt, cd, eocdAt, tail, eocd));
+            ArrayList<byte[]> checked = new ArrayList<>(); checked.add(new byte[] { (byte) scheme });
+            for (Object[] signer : signers) {
+                java.security.PublicKey key = ((java.security.cert.X509Certificate) java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(new ByteArrayInputStream((byte[]) signer[1]))).getPublicKey();
+                if (!Arrays.equals((byte[]) signer[4], key.getEncoded())) return null;
+                boolean ok = false;
+                for (Object[] sig : (ArrayList<Object[]>) signer[2]) {
+                    int alg = (Integer) sig[0]; String digest = alg == 0x0102 || alg == 0x0104 || alg == 0x0202 ? "SHA-512" : "SHA-256";
+                    boolean covers = false;
+                    for (Object[] want : (ArrayList<Object[]>) signer[3]) covers |= (Integer) want[0] == alg && Arrays.equals((byte[]) want[1], content.get(digest));
+                    if (!covers) continue;
+                    java.security.Signature v = java.security.Signature.getInstance(name(alg));
+                    if (alg == 0x0101 || alg == 0x0102) v.setParameter(new java.security.spec.PSSParameterSpec(digest, "MGF1", new java.security.spec.MGF1ParameterSpec(digest), digest.equals("SHA-512") ? 64 : 32, 1));
+                    v.initVerify(key); v.update((byte[]) signer[0]);
+                    try { ok |= v.verify((byte[]) sig[1]); } catch (java.security.SignatureException x) { }
+                }
+                if (!ok) return null;
+                checked.add((byte[]) signer[1]);
+            }
+            return checked.toArray(new byte[0][]);
+        } catch (Exception e) { android.util.Log.w("tinydroid", "signature of " + file + ": " + e); return null; }
+    }
+    private static String name(int alg) {
+        switch (alg) {
+            case 0x0101: case 0x0102: return "RSASSA-PSS";
+            case 0x0103: return "SHA256withRSA"; case 0x0104: return "SHA512withRSA";
+            case 0x0201: return "SHA256withECDSA"; case 0x0202: return "SHA512withECDSA";
+            case 0x0301: return "SHA256withDSA";
+            default: return null;
+        }
+    }
+    /** The digest of an APK as the signing schemes define it: the parts before the signing block, the list of
+     *  entries and its end, in chunks of 1 MiB. */
+    private static byte[] content(RandomAccessFile f, String digest, long blockAt, long cd, long eocdAt, byte[] tail, int eocd) throws Exception {
+        ArrayList<byte[]> chunks = new ArrayList<>(); byte[] buf = new byte[256 << 10];
+        long[][] sections = { { 0, blockAt }, { cd, eocdAt } };
+        for (long[] section : sections) for (long at = section[0]; at < section[1]; ) {
+            long n = Math.min(1 << 20, section[1] - at);
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance(digest);
+            md.update((byte) 0xa5); md.update(le32((int) n));
+            f.seek(at);
+            for (long left = n; left > 0; ) { int k = f.read(buf, 0, (int) Math.min(left, buf.length)); if (k < 0) throw new IOException("short file"); md.update(buf, 0, k); left -= k; }
+            chunks.add(md.digest()); at += n;
+        }
+        byte[] end = Arrays.copyOfRange(tail, eocd, tail.length);
+        System.arraycopy(le32((int) blockAt), 0, end, 16, 4);
+        java.security.MessageDigest md = java.security.MessageDigest.getInstance(digest);
+        md.update((byte) 0xa5); md.update(le32(end.length)); md.update(end); chunks.add(md.digest());
+        md = java.security.MessageDigest.getInstance(digest);
+        md.update((byte) 0x5a); md.update(le32(chunks.size()));
+        for (byte[] c : chunks) md.update(c);
+        return md.digest();
+    }
+    private static byte[] le32(int n) { return new byte[] { (byte) n, (byte) (n >> 8), (byte) (n >> 16), (byte) (n >> 24) }; }
+    private static int u16(byte[] b, int o) { return b[o] & 255 | (b[o + 1] & 255) << 8; }
+    private static long u32(byte[] b, int o) { return u16(b, o) | (long) u16(b, o + 2) << 16; }
+    private static long u64(byte[] b, int o) { return u32(b, o) | u32(b, o + 4) << 32; }
+    /** One length-prefixed piece, and where the next one begins */
+    private static byte[] part(byte[] b, int[] at) {
+        if (at[0] < 0 || at[0] + 4 > b.length) return null;
+        long n = u32(b, at[0]); if (n > b.length - at[0] - 4) return null;
+        byte[] r = Arrays.copyOfRange(b, at[0] + 4, (int) (at[0] + 4 + n)); at[0] += 4 + n; return r;
+    }
+    private static ArrayList<byte[]> parts(byte[] b) {
+        ArrayList<byte[]> l = new ArrayList<>(); int[] at = { 0 };
+        while (at[0] < b.length) { byte[] x = part(b, at); if (x == null) break; l.add(x); }
+        return l;
+    }
     /** An APK or a folder of them (`Bundles.order`) that was checked gets its place among the apps, that of an older version if there is one. `from`: the app that brought it */
     static App place(File apk, String pkg, String from) {
         App old = find(pkg);

@@ -189,7 +189,7 @@ pub fn sum(p: &[u8]) -> u64 { p.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ *
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gl::{api, tex::F, Context, Surface};
+    use crate::gl::{api, astc, tex::F, Context, Surface};
     struct Mine(Box<Context>);
     impl Calls for Mine { fn call(&mut self, n: &str, i: &[i64], f: &[f32]) -> u64 { let mut a = api::A::default(); for (k, v) in i.iter().enumerate() { a.i[k] = *v as u64; } a.f[..f.len()].copy_from_slice(f); api::call(&mut self.0, api::find(n).unwrap_or_else(|| panic!("no {n}")), &a) } }
     #[test]
@@ -207,6 +207,95 @@ mod tests {
             if sum(&p) != *want { bad.push(format!("{n}: {:#x}", sum(&p))); }
         }
         assert!(bad.is_empty(), "other pictures than before (if that is meant, compare them with Mesa and change the sums): {bad:?}");
+    }
+    /// What is packed looks like the same picture sent unpacked, whichever way a shader reads it.
+    #[test]
+    fn astc_looks_like_its_pixels() {
+        const VS: &str = "#version 300 es\nin vec4 a; in vec4 b; out vec4 v; void main() { gl_Position = a; v = b; }";
+        const D2: &str = "#version 300 es\nprecision highp float; in vec4 v; uniform sampler2D s; out vec4 o; void main() { o = texture(s, v.xy); }";
+        const LAYER: &str = "#version 300 es\nprecision highp float; precision highp sampler2DArray; in vec4 v; uniform sampler2DArray s; out vec4 o; void main() { o = texture(s, vec3(v.xy, 1.)); }";
+        const TEXEL: &str = "#version 300 es\nprecision highp float; in vec4 v; uniform sampler2D s; out vec4 o; void main() { o = texelFetch(s, ivec2(v.xy * vec2(textureSize(s, 1))), 1); }";
+        let mut g = mine(3);
+        let mut x = 0x9e37_79b9_7f4a_7c15u64;
+        let (w, h) = (61i64, 47i64);
+        let progs = [D2, LAYER, TEXEL].map(|f| program(&mut g, VS, f));
+        for f in (0x93b0..=0x93bd).chain(0x93d0..=0x93dd) {
+            let (bw, bh, srgb) = astc::shape(f).unwrap();
+            let plain = if srgb { 0x8c43 } else { 0x8058 };
+            // most random bytes are no block and give the colour for mistakes: only others are of use here
+            let mut some = |n: usize| -> Vec<u8> { let mut v = vec![]; while v.len() < n {
+                let b: [u8; 16] = std::array::from_fn(|_| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; x as u8 });
+                let mut px = [[0; 4]; 144];
+                astc::block(&b, bw, bh, srgb, &mut px);
+                if !px[..bw * bh].contains(&[255, 0, 255, 255]) { v.extend(b); }
+            } v };
+            // two levels of two layers each; a part of the first one is sent once more
+            let small = (w / 2, h / 2);
+            let size = |w: i64, h: i64| astc::size(f, w as usize, h as usize);
+            let (big, less, part) = (some(size(w, h) * 2), some(size(small.0, small.1) * 2), some(size(bw as i64 * 2, bh as i64)));
+            for (prog, target) in progs.into_iter().zip([0x0de1i64, 0x8c1a, 0x0de1]) { for linear in [0i64, 1] {
+                let mut look = |packed: bool| {
+                    let mut t = 0u32;
+                    g.call("glGenTextures", &[1, &mut t as *mut u32 as usize as i64], &[]);
+                    g.call("glBindTexture", &[target, t as i64], &[]);
+                    let at = |p: &[u8]| p.as_ptr() as usize as i64;
+                    for (l, w, h, d) in [(0, w, h, &big), (1, small.0, small.1, &less)] {
+                        let px: Vec<u8> = d.chunks(size(w, h)).flat_map(|d| astc::picture(f, w as usize, h as usize, d).unwrap()).collect();
+                        match (packed, target) {
+                            (true, 0x0de1) => g.call("glCompressedTexImage2D", &[target, l, f as i64, w, h, 0, size(w, h) as i64, at(d)], &[]),
+                            (true, _) => g.call("glCompressedTexImage3D", &[target, l, f as i64, w, h, 2, 0, d.len() as i64, at(d)], &[]),
+                            (_, 0x0de1) => g.call("glTexImage2D", &[target, l, plain, w, h, 0, 0x1908, 0x1401, at(&px)], &[]),
+                            _ => g.call("glTexImage3D", &[target, l, plain, w, h, 2, 0, 0x1908, 0x1401, at(&px)], &[]),
+                        };
+                    }
+                    let (pw, ph) = (bw as i64 * 2, bh as i64);
+                    let px = astc::picture(f, pw as usize, ph as usize, &part).unwrap();
+                    match (packed, target) {
+                        (true, 0x0de1) => g.call("glCompressedTexSubImage2D", &[target, 0, bw as i64, ph, pw, ph, f as i64, part.len() as i64, at(&part)], &[]),
+                        (true, _) => g.call("glCompressedTexSubImage3D", &[target, 0, bw as i64, ph, 1, pw, ph, 1, f as i64, part.len() as i64, at(&part)], &[]),
+                        (_, 0x0de1) => g.call("glTexSubImage2D", &[target, 0, bw as i64, ph, pw, ph, 0x1908, 0x1401, at(&px)], &[]),
+                        _ => g.call("glTexSubImage3D", &[target, 0, bw as i64, ph, 1, pw, ph, 1, 0x1908, 0x1401, at(&px)], &[]),
+                    };
+                    for (k, v) in [(0x2801, 0x2700 + linear), (0x2800, 0x2600 + linear), (0x813d, 1)] { g.call("glTexParameteri", &[target, k, v], &[]); }
+                    assert_eq!(g.call("glGetError", &[], &[]) as u32, 0, "format {f:#x}, packed: {packed}");
+                    clear(&mut g, [0.; 4]);
+                    g.call("glUseProgram", &[prog], &[]);
+                    let v = [-1., -1., 0., 1., 0., 0., 0., 0., 1., -1., 0., 1., 1., 0., 0., 0., -1., 1., 0., 1., 0., 1., 0., 0., 1., 1., 0., 1., 1., 1., 0., 0.];
+                    super::draw(&mut g, 5, &v, &[4, 4]);
+                    let p = read(&mut g);
+                    g.call("glDeleteTextures", &[1, &t as *const u32 as usize as i64], &[]);
+                    p
+                };
+                let (a, b) = (look(true), look(false));
+                assert!(a.chunks(4).all(|p| p != [255, 0, 255, 255]) && a.chunks(4).filter(|p| *p != [0; 4]).count() > a.len() / 8, "format {f:#x}, target {target:#x}: nothing is there");
+                // between two pixels, the shorter way for plain ones may round otherwise
+                let off = a.iter().zip(&b).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+                assert!(off as i64 <= linear * 4, "format {f:#x}, target {target:#x}, linear {linear}: colours differ by up to {off}");
+            } }
+        }
+    }
+    /// Apps ask for the name or for the list, and send blocks only at the borders of blocks.
+    #[test]
+    fn astc_is_known_and_checked() {
+        let mut g = mine(2);
+        let names = unsafe { std::ffi::CStr::from_ptr(g.call("glGetString", &[0x1f03], &[]) as usize as *const _) }.to_str().unwrap().to_string();
+        assert!(names.split(' ').any(|n| n == "GL_KHR_texture_compression_astc_ldr"), "{names}");
+        let mut n = 0i32;
+        g.call("glGetIntegerv", &[0x86a2, &mut n as *mut i32 as usize as i64], &[]);
+        let mut all = vec![0i32; n as usize];
+        g.call("glGetIntegerv", &[0x86a3, all.as_mut_ptr() as usize as i64], &[]);
+        assert!((0x93b0..=0x93bd).chain(0x93d0..=0x93dd).all(|f| all.contains(&f)), "{all:x?}");
+        let mut t = 0u32;
+        g.call("glGenTextures", &[1, &mut t as *mut u32 as usize as i64], &[]);
+        g.call("glBindTexture", &[0x0de1, t as i64], &[]);
+        let d = [0u8; 64];
+        let p = d.as_ptr() as usize as i64;
+        // 12 x 12 pixels in blocks of 6 x 6: too few bytes, right, a part that begins inside a block, one that does not
+        for (n, i, want) in [("glCompressedTexImage2D", [0x0de1, 0, 0x93b4, 12, 12, 0, 48, p, 0], 0x501), ("glCompressedTexImage2D", [0x0de1, 0, 0x93b4, 12, 12, 0, 64, p, 0], 0),
+            ("glCompressedTexSubImage2D", [0x0de1, 0, 4, 0, 6, 6, 0x93b4, 16, p], 0x501), ("glCompressedTexSubImage2D", [0x0de1, 0, 6, 6, 6, 6, 0x93b4, 16, p], 0)] {
+            g.call(n, &i, &[]);
+            assert_eq!(g.call("glGetError", &[], &[]) as u32, want, "{n} {i:x?}");
+        }
     }
     /// Engines that draw with several pictures at once send the number of the picture with each corner. Where all corners say the same, the triangle goes the
     /// quick way; with numbers that are only nearly the same it goes the long one, and what comes out has to be the same but for rounding.
@@ -386,6 +475,55 @@ mod tests {
             assert_eq!(g.call("glGetError", &[], &[]) as u32, 0x501);
             assert!(g.0.s().tex[&t].level(0, 0).unwrap().px[..N * N * bpp] == want.borrow()[..]);
         }
+    }
+    /// The blocks of a packed texture are replaced where they lie, and the next draw call has the new colours, also those that its vertex shader reads.
+    #[test]
+    fn vertices_see_new_blocks() {
+        const VS: &str = "attribute vec4 a; uniform sampler2D s; varying vec4 v; void main() { gl_Position = a; v = texture2D(s, vec2(0.5)); }";
+        let mut g = mine(2);
+        program(&mut g, VS, COLOUR);
+        let mut bad = vec![];
+        for f in [0x8d64i64, 0x9274, 0x9276, 0x9278] {
+            // four by four pixels of one colour; where alpha has a block of its own, that comes first and is solid
+            let block = |r: u8, g: u8| -> Vec<u8> { let c = [r, g, 0, 2, 0, 0, 0, 0]; if f == 0x9278 { [[255, 16, 255, 255, 255, 255, 255, 255], c].concat() } else { c.to_vec() } };
+            let (red, green) = (block(0xf8, 0), block(0, 0xf8));
+            let mut t = 0u32;
+            g.call("glGenTextures", &[1, &mut t as *mut u32 as usize as i64], &[]);
+            g.call("glBindTexture", &[0x0de1, t as i64], &[]);
+            for k in [0x2801, 0x2800] { g.call("glTexParameteri", &[0x0de1, k, 0x2600], &[]); }
+            // reading carries the draw call out, so that nobody holds the old blocks any more when the new ones come
+            let see = |g: &mut Mine| { draw(g, 5, &[-1., -1., 0., 1., 1., -1., 0., 1., -1., 1., 0., 1., 1., 1., 0., 1.], &[4]); (read(g)[..4].to_vec(), g.0.s().tex[&t].level(0, 0).unwrap().px.as_ptr()) };
+            g.call("glCompressedTexImage2D", &[0x0de1, 0, f, 4, 4, 0, red.len() as i64, red.as_ptr() as usize as i64], &[]);
+            let (a, was) = see(&mut g);
+            g.call("glCompressedTexSubImage2D", &[0x0de1, 0, 0, 0, 4, 4, f, green.len() as i64, green.as_ptr() as usize as i64], &[]);
+            let (b, is) = see(&mut g);
+            assert_eq!(g.call("glGetError", &[], &[]) as u32, 0, "format {f:#x}");
+            assert!(was == is, "format {f:#x}: the new blocks lie somewhere else, so this says nothing");
+            if a != [255, 2, 2, 255] || b != [2, 255, 2, 255] { bad.push(format!("{f:#x}: {a:?}, then {b:?}")); }
+        }
+        assert!(bad.is_empty(), "red was sent, then green, and the vertex shader read: {bad:?}");
+    }
+    /// A texture whose filter nobody has set is mixed from the two nearest levels, as OpenGL ES says: half way between a black and a white one it is grey.
+    #[test]
+    fn whoever_sets_no_filter() {
+        let mut g = mine(3);
+        for (target, want) in [(0x0de1i64, 0x2702), (0x8513, 0x2702), (0x806f, 0x2702), (0x8c1a, 0x2702), (0x8d65, 0x2601)] {
+            let (mut t, mut f) = (0u32, 0i32);
+            g.call("glGenTextures", &[1, &mut t as *mut u32 as usize as i64], &[]);
+            g.call("glBindTexture", &[target, t as i64], &[]);
+            g.call("glGetTexParameteriv", &[target, 0x2801, &mut f as *mut i32 as usize as i64], &[]);
+            assert_eq!(f, want, "target {target:#x}: {f:#x}, not {want:#x}");
+        }
+        for l in 0..5 { let px = vec![if l == 0 { 0u8 } else { 255 }; 4 << (8 - 2 * l)]; g.call("glTexImage2D", &[0x0de1, l, 0x1908, 16 >> l, 16 >> l, 0, 0x1908, 0x1401, px.as_ptr() as usize as i64], &[]); }
+        let p = program(&mut g, V, "precision highp float; varying vec4 v; uniform sampler2D s; void main() { gl_FragColor = texture2D(s, v.xy); }");
+        let l = at(&mut g, p, c"s");
+        g.call("glUniform1i", &[l, 0], &[]);
+        // each pixel is as wide as the root of two texels
+        let e = SIZE as f32 * 2f32.sqrt() / 16.;
+        draw(&mut g, 5, &[-1., -1., 0., 1., 0., 0., 0., 0., 1., -1., 0., 1., e, 0., 0., 0., -1., 1., 0., 1., 0., e, 0., 0., 1., 1., 0., 1., e, e, 0., 0.], &[4, 4]);
+        assert_eq!(g.call("glGetError", &[], &[]) as u32, 0);
+        let px = read(&mut g);
+        assert!(px.chunks(4).all(|p| (120..=136).contains(&p[0])), "not grey: {:?}", &px[..4]);
     }
     /// Lines of a frame that somebody asks for in any order are those of the whole picture, also where its last tiles are not complete, and nothing shines through a solid one.
     #[test]

@@ -36,11 +36,12 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 | `P=quick tests/suite.sh` | the runtime from the inside, by an app that calls it (`tests/suite`), then web pages, and an image that knows only English and Indonesian; `WEB=0` leaves those two out |
 | `P=quick tests/one.sh` | one device per computer: a second start, changes of the app while others try, a killed device, starts from other namespaces, two tabs of a browser, and on GitHub the Windows program under Wine; none starts in Docker or in a virtual machine |
 | `tests/adb.sh target/quick/tinydroid image` | the real `adb` against the device |
-| `tests/queries.sh target/quick/tinydroid image` | which other apps an app sees by the `<queries>` of its manifest: by name, by what they open and by their providers, whoever is asked, and also when one comes, changes or goes meanwhile |
+| `tests/queries.sh target/quick/tinydroid image` | which other apps an app sees by the `<queries>` of its manifest: by name, by what they open and by their providers, whoever is asked, and also when one comes, changes or goes meanwhile; and which of their activities it finds and opens by an intent |
 | `P=quick tests/split.sh` | apps that consist of several APKs, in all kinds of archives |
 | `tests/link.sh target/quick/tinydroid image` | an app that signs in through the browser of the computer |
 | `tests/stats.sh target/quick/tinydroid image` | statistics: the home screen says once that they are sent, nothing is written down or goes out before that or when they are off, then once a day, and only what [privacy.md](privacy.md) says; what is told about crashes of all kinds, and that apps cannot read it; on GitHub also with the Windows program under Wine |
-| `tests/away.sh target/quick/tinydroid image` | apps that go away, come back, or crash |
+| `tests/away.sh target/quick/tinydroid image` | apps that go away, come back, or crash, and files that one gives to a certain other app before it goes |
+| `cargo test --profile quick -p tinydroid gamepad` | the Windows controller with simulated XInput states, including focus loss, the first press after reconnecting, idle scans and the wait for the controls to return to rest; runs on Linux too |
 | `node tests/gamepad.js` | a standard gamepad in the browser, with simulated frames and no hardware (Node 18 or later) |
 | `tests/keys.sh target/quick/tinydroid image` | keys and gamepad buttons that stand for fingers and for other keys, also those of the pages in a browser, and on GitHub of the Windows program under Wine |
 | `tests/window.sh target/quick/tinydroid image` | the window on Linux, on a display that nobody sees: mouse, keyboard, full screen, another app, closing it, and how much memory it takes (needs `xvfb openbox xdotool x11-utils x11-apps`) |
@@ -57,6 +58,7 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 | `tests/fuzz.sh [first] [count]` | random Java programs: translated, interpreted, and on the JVM of the computer |
 | `tests/avc.sh`, `tests/hevc.sh` | H.264 and H.265 streams with many settings, bit for bit against ffmpeg |
 | `python3 tests/lang.py` | the texts that people see: each has its translation, none is left over, and both have the same places for names and numbers; `-v` lists what is missing |
+| `python3 tests/sqlite.py` | `core/sqlite/sqlite3.c` is the file that SQLite has published, by its checksum |
 | `cargo test --profile quick -p tinydroid-core jit` | the ARM64 translator against the interpreter |
 | `python3 tests/patterns.py > /tmp/p.txt; TINYDROID_PATTERNS=/tmp/p.txt TINYDROID_SYS=$PWD/image cargo test --profile quick -p tinydroid-core patterns` | regular expressions against those of the ICU of this computer, which Android has them from |
 | `python3 tests/order.py > /tmp/o.txt; TINYDROID_ORDER=/tmp/o.txt TINYDROID_SYS=$PWD/image cargo test --profile quick -p tinydroid-core collate` | the same for the order of words in 98 languages |
@@ -121,7 +123,8 @@ A development build takes a script, and shows no window then:
 | `gc`, `hist 30` | collect garbage; the classes with the most objects |
 | `trim`, `short 15` | what Android tells an app when memory gets short |
 | `fps 120`, `game on`, `rotate` | frame rate, game mode, the device held another way |
-| `quick` | the three dots below the picture: the quick settings open or close |
+| `quick`, `quick 160 1.5` | the three dots below the picture: the quick settings open or close (on a monitor with 160 pixels to an inch, 1.5 of them as wide as one of the device) |
+| `spread 160 2` | the picture has another size there now, and the quick settings that are open follow |
 
 The coordinates are pixels of the device, 720x1280 unless `--size` says something else. `--log 2` shows everything that the app logs. `--trace class,call,exc,native,svc` shows what the runtime does: classes, calls, exceptions, native methods, system calls.
 

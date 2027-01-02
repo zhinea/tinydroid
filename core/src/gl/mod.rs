@@ -58,7 +58,7 @@ pub struct Buffer { pub d: Rc<Vec<u8>>, pub usage: u32, /* from, how many, how *
 pub struct Common(UnsafeCell<Rc<Level>>);
 pub struct Texture { pub dim: Dim, /* levels, faces of each */ pub lv: Vec<Option<Rc<Level>>>, /* this one counts in place of the first */ pub img: Option<Rc<Common>>, pub smp: Samp, pub base: usize, pub max: usize, pub swz: [u8; 4], /* number of levels if it cannot be changed any more */ pub fixed: usize, pub snap: Option<Rc<Snap>>, pub yuv: Option<(Planes, i32, i32, Rc<dyn std::any::Any>)>, pub bias: f32, pub auto: bool, pub used: bool }
 impl Texture {
-    pub fn new(dim: Dim) -> Texture { let ext = dim == Dim::Ext; Texture { dim, lv: vec![], img: None, smp: Samp { mip: if ext { 0 } else { 1 }, wrap: if ext { [Wrap::Clamp; 3] } else { [Wrap::Repeat; 3] }, min: ext, ..Default::default() }, base: 0, max: 1000, swz: [0, 1, 2, 3], fixed: 0, snap: None, yuv: None, bias: 0., auto: false, used: false } }
+    pub fn new(dim: Dim) -> Texture { let ext = dim == Dim::Ext; Texture { dim, lv: vec![], img: None, smp: Samp { mip: if ext { 0 } else { 2 }, wrap: if ext { [Wrap::Clamp; 3] } else { [Wrap::Repeat; 3] }, min: ext, ..Default::default() }, base: 0, max: 1000, swz: [0, 1, 2, 3], fixed: 0, snap: None, yuv: None, bias: 0., auto: false, used: false } }
     pub fn faces(&self) -> usize { if self.dim == Dim::Cube { 6 } else { 1 } }
     pub fn level(&self, l: usize, face: usize) -> Option<&Rc<Level>> { let i = l * self.faces() + face; match &self.img { Some(c) if i == 0 => Some(unsafe { &*c.0.get() }), _ => self.lv.get(i)?.as_ref() } }
     /// A new level. A texture that had the old one in common with others goes its own way from here on.

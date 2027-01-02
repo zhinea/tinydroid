@@ -90,7 +90,7 @@ public class Home extends Activity {
     final Runnable tick = new Runnable() { public void run() {
         Date d = new Date();
         // without the part of the day, which is plain to see
-        clock.setText(android.text.format.DateFormat.getTimeFormat(Home.this).format(d).replaceAll("[^\\p{Nd}:.]+", ""));
+        clock.setText(android.text.format.DateFormat.getTimeFormat(Home.this).format(d).replaceAll("[^\\p{Nd}:.]+", "").replaceAll("^[.:]+|[.:]+$", ""));
         Locale l = getResources().getConfiguration().getLocales().get(0);
         date.setText(new java.text.SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(l, "EEEEdMMMMy"), l).format(d));
         h.postDelayed(this, 60_000 - System.currentTimeMillis() % 60_000 + 20);

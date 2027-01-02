@@ -105,6 +105,7 @@ const env = {
   },
   js_audio: (p, n) => { const d = new Int16Array(mem.buffer, p, n).slice(); post({ pcm: d }, [d.buffer]); },
   js_show: (p, x, y, w, h, last) => { if (turned) shape(...turned); ctx.putImageData(new ImageData(new Uint8ClampedArray(mem.buffer, p, w * h * 4), w, h), x, y); frames += last; },
+  js_over: (p, r, b, w, h) => { const px = w && new Uint8ClampedArray(mem.buffer, p, w * h * 4).slice(); post({ over: w ? { r, b, w, h, px } : 0 }); },
   js_read: read,
   js_size: id => src[id] ? src[id].size : 0,
   js_store_new: () => { src[ids] = { size: 0, ext: [] }; return ids++; },
@@ -204,7 +205,8 @@ const on = {
   key(m) { if (running) { ex.key(m.a, m.code, m.meta || 0); loop(); } },
   text(m) { if (running) { ex.text(...put(m.s)); loop(); } },
   compose(m) { if (running) { ex.compose(...put(m.s)); loop(); } },
-  quick() { if (running) { ex.quick(); loop(); } },
+  quick(m) { if (running) { ex.quick(m.inch || 0, m.zoom || 1); loop(); } },
+  spread(m) { if (running) { ex.spread(m.inch, m.zoom); loop(); } },
   save() { if (running) save(); },
   sound() { heard = true; if (running) ex.sound(); },
 };

@@ -89,7 +89,7 @@ An app that does not work is the most useful report there is: its name, where to
 
 ## Support
 
-If you want to support the development of Tinydroid, you can do that through [GitHub Sponsors](https://github.com/sponsors/zhinea).
+I'm zhinea, the creator of Tinydroid. [Sponsorship](https://github.com/sponsors/zhinea) helps me test on real hardware, sign the Windows version so it isn't mistaken for a virus, and keep Tinydroid free for personal use.
 
 A report about an app that fails, or a repair, helps just as much.
 

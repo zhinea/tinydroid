@@ -106,6 +106,16 @@ final class Bitmaps {
             ByteArrayOutputStream o = new ByteArrayOutputStream(); eq(new YuvImage(v, ImageFormat.NV21, 32, 16, null).compressToJpeg(new Rect(4, 2, 28, 14), 95, o), true);
             Bitmap c = BitmapFactory.decodeByteArray(o.toByteArray(), 0, o.size()); eq(c.getWidth() + "x" + c.getHeight(), "24x12"); near(c.getPixel(10, 6), 0xfffe0000, 6);
         });
+        s.test("the size of a picture for another screen", () -> {
+            // the density makes the bitmap larger, but not outWidth, whatever its documentation says: apps choose inSampleSize by it
+            byte[] d = pack(soft(101, 60), Bitmap.CompressFormat.PNG, 100); File f = new File(s.getCacheDir(), "density.png"); try (OutputStream o = new FileOutputStream(f)) { o.write(d); }
+            for (int way = 0; way < 4; way++) for (int k = 0; k < 5; k++) {
+                // only the size, all of it, half of it, without the density, into a bitmap that there is
+                BitmapFactory.Options o = new BitmapFactory.Options(); o.inDensity = way == 3 ? 0 : 160; o.inTargetDensity = 320; o.inJustDecodeBounds = k == 0; o.inSampleSize = k == 2 ? 2 : 1; o.inScaled = k != 3; if (k == 4) o.inBitmap = Bitmap.createBitmap(202, 120, Bitmap.Config.ARGB_8888);
+                Bitmap b; try (FileInputStream i = new FileInputStream(f)) { b = way == 0 ? BitmapFactory.decodeByteArray(d, 0, d.length, o) : way == 1 ? BitmapFactory.decodeStream(new ByteArrayInputStream(d), null, o) : way == 2 ? BitmapFactory.decodeFileDescriptor(i.getFD(), null, o) : BitmapFactory.decodeResource(s.getResources(), id.tinydroid.suite.R.drawable.uneven, o); }
+                eq(way + " " + k + " " + o.outWidth + "x" + o.outHeight + " " + (b == null ? "" : b.getWidth() + "x" + b.getHeight()), way + " " + k + " " + new String[] { "101x60 ", "101x60 202x120", "50x30 100x60", "101x60 101x60", "101x60 202x120" }[k]);
+            }
+        });
         s.test("pictures of Windows", () -> {
             // 2x2 with 24 bits, from below: blue, white; red, green
             byte[] d = le(new byte[70], 0, 0x4d42, 10, 54, 14, 40, 18, 2, 22, 2, 26, 1, 28, 24); byte[] px = { 0, 0, -1, 0, -1, 0, 0, 0, -1, 0, 0, -1, -1, -1, 0, 0 }; System.arraycopy(px, 0, d, 54, 16);

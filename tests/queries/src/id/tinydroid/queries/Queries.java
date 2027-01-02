@@ -10,6 +10,7 @@ import android.os.storage.StorageManager;
 import android.util.Log;
 import java.security.MessageDigest;
 import java.util.*;
+import java.util.stream.Collectors;
 
 /** Says which of the other apps of queries.sh this one sees. Everybody who is asked has to say the same. */
 public class Queries extends Activity {
@@ -71,9 +72,15 @@ public class Queries extends Activity {
         registerReceiver(new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { say("hears " + i.getAction().replaceAll(".*PACKAGE_", "")); } }, f);
         look();
     }
-    /** queries.sh wants to know once more, or that another one opens, or goes */
+    private static String name(ResolveInfo r) { return r == null ? "nobody" : r.activityInfo.packageName.replace(OTHERS, "") + "/" + r.activityInfo.name.replaceAll(".*\\.", ""); }
+    private void find(Intent i) { say("finds " + getPackageManager().queryIntentActivities(i, 0).stream().map(Queries::name).sorted().collect(Collectors.joining(" ")) + ", best " + name(getPackageManager().resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY))); }
+    /** queries.sh wants to know once more, or who takes something, or that another one opens, or goes */
     @Override protected void onNewIntent(Intent i) {
-        String open = i.getStringExtra("open"), away = i.getStringExtra("away");
+        String open = i.getStringExtra("open"), away = i.getStringExtra("away"), find = i.getStringExtra("find"), start = i.getStringExtra("start");
+        try {
+            if (find != null) { find(Intent.parseUri(find, 0)); return; }
+            if (start != null) { startActivity(Intent.parseUri(start, 0)); return; }
+        } catch (ActivityNotFoundException e) { say("finds nobody to open it"); return; } catch (java.net.URISyntaxException e) { throw new RuntimeException(e); }
         if (open != null) startActivity(new Intent().setClassName(open, Queries.class.getName()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         else if (away != null) {
             registerReceiver(new BroadcastReceiver() { @Override public void onReceive(Context c, Intent r) { say("uninstalls " + away + ": " + r.getIntExtra(PackageInstaller.EXTRA_STATUS, 99)); } }, new IntentFilter(away));

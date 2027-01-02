@@ -975,6 +975,9 @@ Keyboard
 Connecting
 正在连接
 
+Another page shows the screen now. Click here to have it back.
+屏幕现在显示在另一个页面中。点击此处可将其取回。
+
 Disconnected, trying again
 连接已断开，正在重试
 

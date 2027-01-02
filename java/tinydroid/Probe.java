@@ -112,6 +112,9 @@ final class Probe extends IInstrumentationWatcher.Stub {
     /** Tests, and the shell, are programs: they use an app only if it is under development. */
     static void robot() { String no = Sys.robot(); if (no != null) throw new SecurityException(no); }
 
+    /** Why no other app opens while tests run: they would end with their process. */
+    static String alone() { return "Tinydroid runs one app at a time, and tests are running in " + Pm.get().app.packageName + ". A tool that drives an app from an app of its own does not work here. Use uiautomator dump and input through adb, with a debuggable app."; }
+
     /** What a test can do that an app cannot: the hands of UiAutomation. */
     public abstract static class Hand extends IUiAutomationConnection.Stub {
         private android.accessibilityservice.IAccessibilityServiceClient who;

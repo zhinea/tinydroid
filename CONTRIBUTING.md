@@ -58,7 +58,14 @@ If the change can cost memory or time, measure it before and after with the scri
 
 ## Pull requests
 
-- One subject each. Small commits, each of which builds and passes the suite.
+| Branch | What it is for |
+|---|---|
+| `next` | Where pull requests go. What comes in the next release is tried here, together |
+| `main` | What is released, or is about to be. It gets `next` when a release is made, and an urgent repair may go there at once |
+| `macos` | The version for macOS until it is finished. Only what is just for macOS goes there |
+
+- Begin your branch at `next`, and choose `next` as the base of the pull request. GitHub suggests `main`.
+- One feature or one repair each. Every line is read before it goes in, and a large change with several subjects cannot be read well, so we ask you to split such a pull request first. Small commits, each of which builds and passes the suite.
 - The first line of a commit is one plain sentence that says what changes for somebody who uses Tinydroid: "Apps that ask for the camera hear that there is none". No prefixes, no ticket numbers.
 - In the description: what was wrong or missing, what you did, how you tested it, and numbers if there are any. Write only what you have measured or tried. "Not tried on Windows" is a good sentence.
 - Everything is in English.

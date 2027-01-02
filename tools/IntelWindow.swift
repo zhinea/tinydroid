@@ -106,7 +106,8 @@ final class Screen: NSView, NSWindowDelegate {
             case .success(.string(let t)):
                 if t == "pick" { self.pick() } else if t == "more" { self.more() } else if t == "window full" { self.window?.toggleFullScreen(nil) }
             case .success(.data(let d)):
-                if d.count >= 4 && d[0] == 0 && d[1] == 0 { self.sound(d) }
+                // (0 and 1 is what lies above the picture of a page: nobody asks for that here)
+                if d.count >= 4 && d[0] == 0 && d[1] == 0 { if d[2] == 0 { self.sound(d) } }
                 else if self.frameData(d) { if self.reshaped { self.reshaped = false; self.shape() }; self.send("ok") }
                 else { NSLog("Invalid frame"); s.cancel(); return }
             default: break
@@ -285,7 +286,8 @@ final class Screen: NSView, NSWindowDelegate {
     @objc func key(_ sender: NSMenuItem) { tap(sender.tag) }
     func tap(_ k: Int) { send("k 0 \(k) 0"); send("k 1 \(k) 0") }
     @objc func turnScreen() { send("turn") }
-    @objc func quick() { send("quick") }
+    // (0: as big as the device wants them, and part of its picture)
+    @objc func quick() { send("quick 0 1") }
     @objc func reconnect() { files = []; file = nil; window?.subtitle = ""; socket?.cancel(); sheets = []; front = -1; connect() }
     override func keyDown(with e: NSEvent) {
         if let k = [53:4,36:66,51:67,48:61,123:21,124:22,125:20,126:19][Int(e.keyCode)] { tap(k) }

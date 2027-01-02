@@ -66,7 +66,7 @@ Native libraries of an app have to be there for arm64-v8a. Apps without native c
 
 An app comes in through the window, through `adb install`, or from a store inside the device. [F-Droid](https://f-droid.org) works: download its APK and install it like any other. Apps that install or remove others always ask you first.
 
-Of an app that consists of several APKs, only the parts for the processor, the density and the languages of the device are installed. OBB files go to `Android/obb`. An update keeps the data of an app if both versions are signed with the same key.
+Of an app that consists of several APKs, only the parts for the processor, the density and the languages of the device are installed. OBB files go to `Android/obb`. An update keeps the data of an app if both versions are signed with the same key. An app that is signed only in the old way, from before Android 7, cannot be updated in place: it has to be uninstalled first, and its data goes with it.
 
 An app sees the other installed apps that the `<queries>` of its manifest ask for, and the one that installed it, as on a phone. It sees all of them if it declares `QUERY_ALL_PACKAGES` or was made for an older version than Android 11. What other apps can do for it, opening a link or taking a shared text, works in any case.
 
@@ -165,7 +165,7 @@ The device turns when an app asks for it. Rotation and full screen are remembere
 
 The keyboard types into the text field that has the focus. If there is none, apps get the keys themselves, which games use (arrows, WASD, Space, Enter).
 
-**Gamepad in the browser.** Click the screen, press and release a button on a standard controller, then press Ctrl+Shift+F9. Press a button instead of a key. A○ is the bottom face button. For a stick, move the left stick or press the directional pad, let go, click "Stick" and choose its center. The stick acts as four directions, including pairs for diagonals. One controller works at a time. After leaving the window, release all buttons and center the stick before playing again.
+**Gamepad.** On Windows, use an XInput controller in the native window, for example an Xbox controller. In a browser, click the screen and press and release a button on a standard controller. Open the game, let go of the controls and press Ctrl+Shift+F9. Press a button instead of a key. A○ is the bottom face button. For a stick, move the left stick or press the directional pad, let go, click "Stick" and choose its center. The stick acts as four directions, including pairs for diagonals. One controller works at a time. The app gets the touches or keys you chose. After leaving the window or connecting a controller, release all buttons and triggers and center the stick before playing again. On Windows it can take a few seconds to find a new controller.
 
 **Keys for games that are made for fingers.** Open the game and press Ctrl+Shift+F9. A layer opens above it. Press a key, then click the place that it is to touch, or drag for a swipe. "Stick" makes a stick out of W, A, S and D or four other keys, and "Another key" makes one key into another, for example J into Enter. A click on a circle deletes it. "Done" or Ctrl+Shift+F9 closes the layer, and from then on the keys work whenever this app is open. A finger stays down as long as its key does, and several keys are several fingers. While a text field has the focus every key is what it is, and Esc is always the back button. Settings → "Keys for games" lists the apps that have such keys. There you can switch them off, copy them to another app and delete them. A place is a part of the width and height of the screen, so copied keys fit an app that has its buttons at the same places and is held the same way. In a browser the keys for this are letters, digits, the arrows, Space, Enter, Tab, Backspace, Delete, Home, End, Shift and the left Ctrl. Ctrl together with another key belongs to the browser there: Ctrl+W closes the tab. One press is one touch: there is no turbo, no repeating and no recording, because that would be an auto clicker, and Tinydroid does not help bots.
 
@@ -259,9 +259,9 @@ To measure yourself, build Tinydroid and run `python3 tests/perf/memory.py`, or 
 - Programs in a terminal app: Ctrl-Z does nothing, and what is left running in the background ends with the app.
 - Native code only for arm64-v8a.
 - No camera, microphone, location, sensors, Bluetooth, NFC, USB or telephone, and no app can record the screen.
-- Video: H.264 and H.265 with 8 bits. VP9, AV1 and others only if the app brings a decoder. The built-in player does not open MKV and WebM.
-- Sound: AAC, MP3, Ogg Vorbis, Opus, FLAC and WAV. HE-AAC plays without its high frequencies.
-- Without a graphics card OpenGL ES 1.1 to 3.0 is drawn by the processor. That is fine for 2D games and too slow for heavy 3D games. ASTC textures need a card.
+- Video: H.264 and H.265 with 8 bits. VP9, AV1 and others only if the app brings a decoder. Of a WebM or MKV file with such a video, the built-in player plays only the sound.
+- Sound: AAC, MP3, Ogg Vorbis, Opus, FLAC and WAV. HE-AAC plays without its high frequencies. xHE-AAC needs Windows 11 22H2 or later; elsewhere it is silent, and a video with it plays.
+- Without a graphics card OpenGL ES 1.1 to 3.0 is drawn by the processor. That is fine for 2D games and too slow for heavy 3D games.
 - Chinese, Japanese, Arabic, Hindi and other scripts are drawn with the fonts of the computer. Where it has none for a script, boxes stand in for the letters.
 - No debugger.
 - What an app prints becomes a PDF file in the folder with the downloads.

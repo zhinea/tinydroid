@@ -26,6 +26,8 @@ public final class Sys {
     static native void turn(int quarters);
     /** Mode for games: smooth, and no limit for memory. */
     static native void game(boolean on);
+    /** This view lies above everything in the window "Quick" and was made smaller to fit there, around its lower right corner. Whoever shows the screen can have it as it was before that. null: what there was is over. */
+    static native void sharp(android.view.View v);
     /** A number for something that is always the same on this device and on no other: 64 hex digits */
     static native String id(String of);
     /** Until this is said again with 0, this thread calls in the name of another user of the system: 1000 is the system itself. */

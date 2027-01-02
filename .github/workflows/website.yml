@@ -2,7 +2,7 @@
 name: website
 on:
   push:
-    branches: [main]
+    branches: [main, next]
     paths: [ "website/**", assets/mascot.svg, assets/social.png, "docs/**", CONTRIBUTING.md, SECURITY.md, host/src/main.rs, .github/workflows/website.yml ]
   pull_request:
     paths: [ "website/**", assets/mascot.svg, assets/social.png, "docs/**", CONTRIBUTING.md, SECURITY.md, host/src/main.rs, .github/workflows/website.yml ]

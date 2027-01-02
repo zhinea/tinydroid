@@ -274,7 +274,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         return r;
     }
     private static Intent intent(Parcel p) { Intent i = Intent.CREATOR.createFromParcel(p); i.replaceExtras(bundle(p)); return i; }
-    private static final int FORMAT = 0x4d33;
+    private static final int FORMAT = 0x4d34;
     /** A television has other pages than a phone: what was left open on one of them is not brought back on the other. */
     private static int format() { return Boot.tv() ? -FORMAT : FORMAT; }
     // how often the app has started itself again within a minute; its process was ended by an activity in another one; it has crashed
@@ -309,6 +309,8 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         ArrayList<Act> l = new ArrayList<>();
         for (Act a : stack) if (!a.finishing && !Setup.own(a.info.name)) l.add(a);
         again = 0;
+        // leaving the app ends these
+        for (Act a : new ArrayList<>(l)) if (passing(a)) { lapse(a); l.remove(a); }
         save(f, l);
     }
     private void save(java.io.File f, ArrayList<Act> l) {
@@ -320,6 +322,8 @@ public abstract class Atm extends IActivityTaskManager.Stub {
                 p.writeString(a.info.name); put(p, a.intent); p.writeInt(a.to == null ? -1 : l.indexOf(a.to)); p.writeInt(a.req); p.writeString(a.who);
                 // state that holds live objects cannot be written; the activity starts afresh then
                 put(p, a.icicle);
+                p.writeInt(a.results == null ? 0 : a.results.size());
+                if (a.results != null) for (ResultInfo r : a.results) { p.writeString(r.mResultWho); p.writeInt(r.mRequestCode); p.writeInt(r.mResultCode); p.writeBoolean(r.mData != null); if (r.mData != null) put(p, r.mData); }
             }
             Apps.write(f, p.marshall());
         } catch (RuntimeException e) { Log.w("tinydroid", "state not saved: " + e); f.delete(); } finally { p.recycle(); }
@@ -344,6 +348,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
                 a.req = p.readInt(); a.who = p.readString();
                 if (to >= 0) a.to = l.get(to);
                 a.icicle = bundle(p);
+                for (int k = p.readInt(); k > 0; k--) queue(a, new ResultInfo(p.readString(), p.readInt(), p.readInt(), p.readBoolean() ? intent(p) : null));
                 a.back = true;
                 if (a.info == null) return false;
                 a.orient = a.info.screenOrientation;
@@ -371,7 +376,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         // an answer from the browser is for somebody who waits for it: he is there again first
         boolean answer = i != null && i.hasCategory(Intent.CATEGORY_BROWSABLE);
         if ((plain || answer) && restore(Apps.state(Pm.get().app.packageName))) { if (answer) start(i, null, null, -1); return; }
-        if (i != null && start(i, null, null, -1) >= 0) return;
+        if (i != null && start(i, i.getType(), null, -1) >= 0) return;
         home();
     }
     /** Start the main activity of the installed app. */
@@ -419,7 +424,10 @@ public abstract class Atm extends IActivityTaskManager.Stub {
             // somebody else's: that app takes over, this one is put away
             String n = i.getComponent() != null ? i.getComponent().getPackageName() : i.getPackage();
             Apps.App a = r != null ? Apps.find(r.activityInfo.packageName) : n == null || n.equals(Pm.get().app.packageName) ? null : Apps.find(n);
-            if (a != null && !(r != null && Store.ours(r.activityInfo.name))) { i = new Intent(i); if (r != null) i.setComponent(new ComponentName(a.pkg, r.activityInfo.name)); leave("open " + a.file + " " + i.toUri(Intent.URI_INTENT_SCHEME)); return 0; }
+            if (a != null && !(r != null && Store.ours(r.activityInfo.name))) {
+                if (Probe.now != null) { Log.w("tinydroid", a.pkg + " does not open. " + Probe.alone()); if (req >= 0) { Act b = of(to); if (b != null) result(b, req, 0, null, who); } return ActivityManager.START_ABORTED; }
+                i = new Intent(i); if (r != null) i.setComponent(new ComponentName(a.pkg, r.activityInfo.name)); if (Share.carries(i)) return start(Share.give(i, a.pkg), null, to, req, who, wish); leave("open " + a.file + " " + i.toUri(Intent.URI_INTENT_SCHEME)); return 0;
+            }
         }
         if (r == null && i.getComponent() == null && i.getPackage() == null && Share.takes(i)) return start(Share.sheet(i), null, to, req, who, wish);
         android.net.Uri g = r == null || r.activityInfo.name.equals("tinydroid.Install") ? Install.play(i) : null;
@@ -454,8 +462,11 @@ public abstract class Atm extends IActivityTaskManager.Stub {
             for (Act a : cleared) { settle(a); if (a != resumed) destroy(a); }
             if (!replace) {
                 ClientTransaction x = tx(old);
+                // (first what it has been waiting for)
+                if (old.results != null && old.state != NEW) { x.addCallback(ActivityResultItem.obtain(old.results)); old.results = null; }
                 x.addCallback(NewIntentItem.obtain(Collections.singletonList(new ReferrerIntent(i, info.packageName)), old == resumed));
-                old.intent = i;
+                // (whether it is passing was settled when it began)
+                old.intent = i.setFlags(f & ~Intent.FLAG_ACTIVITY_NO_HISTORY | old.intent.getFlags() & Intent.FLAG_ACTIVITY_NO_HISTORY);
                 send(x);
                 if (old != resumed) next();
                 return 3; /* START_DELIVERED_TO_TOP */
@@ -503,8 +514,9 @@ public abstract class Atm extends IActivityTaskManager.Stub {
     private synchronized void result(Act a, int req, int code, Intent data, String who) {
         ResultInfo r = new ResultInfo(who, req, code, data);
         if (a.state == RESUMED || a.state == PAUSED || a.state == STOPPED) { ClientTransaction t = tx(a); t.addCallback(ActivityResultItem.obtain(new ArrayList<>(Arrays.asList(r)))); send(t); }
-        else { if (a.results == null) a.results = new ArrayList<>(); a.results.add(r); }
+        else queue(a, r);
     }
+    private static void queue(Act a, ResultInfo r) { if (a.results == null) a.results = new ArrayList<>(); a.results.add(r); }
 
     /** Move towards the state where the top of the stack is the only resumed activity. */
     private synchronized void next() {
@@ -545,6 +557,8 @@ public abstract class Atm extends IActivityTaskManager.Stub {
             t.cfg = Boot.config();
             Boot.beside(t.info.applicationInfo);
             x.addCallback(LaunchActivityItem.obtain(new Intent(t.intent), System.identityHashCode(t), t.info, new Configuration(Boot.config()), new Configuration(Boot.config()), Am.compat(), t.info.packageName, null, Am.PROC_TOP, t.icicle, null, t.results, null, true, null, t.token, null));
+            // (one that hears something may end because of that, and not because it cannot live: anew)
+            if (t.results != null) t.back = false;
             t.results = null;
         } else {
             stay = t.cfg != Boot.config() && !adapt(t, x);
@@ -610,8 +624,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
             b.cfg = Boot.config();
             Boot.beside(b.info.applicationInfo);
             ClientTransaction x = tx(b);
-            x.addCallback(LaunchActivityItem.obtain(new Intent(b.intent), System.identityHashCode(b), b.info, new Configuration(Boot.config()), new Configuration(Boot.config()), Am.compat(), b.info.packageName, null, Am.PROC_TOP, b.icicle, null, b.results, null, true, null, b.token, null));
-            b.results = null;
+            x.addCallback(LaunchActivityItem.obtain(new Intent(b.intent), System.identityHashCode(b), b.info, new Configuration(Boot.config()), new Configuration(Boot.config()), Am.compat(), b.info.packageName, null, Am.PROC_TOP, b.icicle, null, null, null, true, null, b.token, null));
             x.setLifecycleStateRequest(PauseActivityItem.obtain());
             b.visible = true; b.back = false; b.state = PAUSED;
             send(x);
@@ -619,13 +632,19 @@ public abstract class Atm extends IActivityTaskManager.Stub {
     }
     private synchronized void cover(Act a) {
         for (Act b : new ArrayList<>(stack)) if (b != a && b.state == PAUSED && !b.finishing && b != resumed) {
-            if (a != null && clear(a)) continue;
+            // one that is going hides nobody, and what lies above this one may have begun before it came to rest
+            if (a != null && (a.finishing || clear(a) || level(b.token) > level(a.token))) continue;
+            if (passing(b)) { b.finishing = true; lapse(b); destroy(b); continue; }
             b.state = STOPPED; b.visible = false;
             ClientTransaction x = tx(b);
             x.setLifecycleStateRequest(StopActivityItem.obtain(0));
             send(x);
         }
     }
+    /** It keeps no place in the history, and ends when nobody sees it any more. */
+    private static boolean passing(Act a) { return ((a.info.flags & ActivityInfo.FLAG_NO_HISTORY) | (a.intent.getFlags() & Intent.FLAG_ACTIVITY_NO_HISTORY)) != 0; }
+    /** Whoever waits for it hears that when he is in front again: he might open something above whoever is there now. */
+    private static void lapse(Act a) { if (a.to != null) queue(a.to, new ResultInfo(a.who, a.req, 0, null)); }
     static boolean translucent(Act a) {
         android.content.res.TypedArray ta = null;
         try {
@@ -675,7 +694,12 @@ public abstract class Atm extends IActivityTaskManager.Stub {
     public void dismissKeyguard(IBinder t, com.android.internal.policy.IKeyguardDismissCallback cb, CharSequence text) { if (cb != null) try { cb.onDismissError(); } catch (RemoteException e) { } }
     public void onBackPressedOnTaskRoot(IBinder t, IRequestFinishCallback cb) { try { cb.requestFinish(); } catch (RemoteException e) { } }
 
-    public int startActivity(IApplicationThread c, String pkg, String feat, Intent i, String type, IBinder to, String who, int req, int flags, ProfilerInfo pi, Bundle o) { return start(i, type, to, req, who, o); }
+    public int startActivity(IApplicationThread c, String pkg, String feat, Intent i, String type, IBinder to, String who, int req, int flags, ProfilerInfo pi, Bundle o) {
+        int r = start(i, type, to, req, who, o);
+        // Without a screen, a test would wait forever for the other app. With one, it may only check what its app asks for, and the app itself (its main thread) must not fall over this.
+        if (r == ActivityManager.START_ABORTED && to == null && (away || top() == null) && Looper.myLooper() != Boot.looper) throw new IllegalStateException(Probe.alone());
+        return r;
+    }
     public int startActivityAsUser(IApplicationThread c, String pkg, String feat, Intent i, String type, IBinder to, String who, int req, int flags, ProfilerInfo pi, Bundle o, int u) { return start(i, type, to, req, who, o); }
     public int startActivityAsCaller(IApplicationThread c, String pkg, Intent i, String type, IBinder to, String who, int req, int flags, ProfilerInfo pi, Bundle o, IBinder pt, boolean ig, int u) { return start(i, type, to, req, who, o); }
     public int startActivityIntentSender(IApplicationThread c, android.content.IIntentSender s, IBinder wl, Intent fill, String type, IBinder to, String who, int req, int mask, int vals, Bundle o) { return ((Am.Pending) s).fire(0, fill, to, req, who, mask, vals, o); }

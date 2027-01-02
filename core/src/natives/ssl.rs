@@ -50,25 +50,22 @@ impl Cipher {
             let mut v = vec![0u8; used];
             v.extend_from_slice(d);
             let a = self.aes.as_ref().unwrap();
-            let full = v.len() / 16 * 16;
-            let start = self.iv;
-            let mut iv = start;
-            a.ctr(&mut iv, &mut v, false);
-            let mut nx = start;
-            let mut skip = vec![0u8; full];
-            a.ctr(&mut nx, &mut skip, false);
-            self.iv = nx;
-            let rest = v.len() - full;
+            let (full, rest) = (v.len() / 16 * 16, v.len() % 16);
+            a.ctr(&mut self.iv, &mut v[..full], false);
+            // the next call goes on inside this block, so its number stays
+            a.ctr(&mut self.iv.clone(), &mut v[full..], false);
             let o = v[used..].to_vec();
             self.buf = vec![0; rest];
             return o;
         }
         self.buf.extend_from_slice(d);
+        let d = std::mem::take(&mut self.buf);
+        let blocks = d.chunks_exact(16);
+        self.buf.extend_from_slice(blocks.remainder());
         let mut o = Vec::new();
-        while self.buf.len() >= 16 {
+        for b in blocks {
             if let Some(l) = self.last.take() { o.extend(l); }
-            let mut b: [u8; 16] = self.buf[..16].try_into().unwrap();
-            self.buf.drain(..16);
+            let mut b: [u8; 16] = b.try_into().unwrap();
             self.block(&mut b);
             // hold the last plaintext block back until we know about padding
             if !self.enc && self.pad { self.last = Some(b); } else { o.extend(b); }
@@ -229,4 +226,48 @@ pub fn register(n: &mut Nats) {
     }
     n.n("EVP_AEAD_CTX_seal", |vm, a| aead(vm, a, true));
     n.n("EVP_AEAD_CTX_open", |vm, a| aead(vm, a, false));
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    // the key and the text of the examples in NIST SP 800-38A
+    const KEY: &str = "2b7e151628aed2a6abf7158809cf4f3c";
+    const TEXT: &str = "6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710";
+    fn b(s: &str) -> Vec<u8> { (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect() }
+    fn start(mode: Mode, iv: &[u8]) -> Cipher { Cipher { aes: Some(Aes::new(&b(KEY))), iv: iv.try_into().unwrap(), mode, enc: true, pad: false, buf: vec![], last: None, cid: 0 } }
+    /// F.5.1, in one and in pieces that end inside a block, and a counter that begins again at 0
+    #[test]
+    fn ctr_in_pieces() {
+        let (text, want) = (b(TEXT), b("874d6191b620e3261bef6864990db6ce9806f66b7970fdff8617187bb9fffdff5ae4df3edbd5d35e5b4f09020db03eab1e031dda2fbe03d1792170a0f3009cee"));
+        for n in 1..=text.len() {
+            let mut c = start(Mode::Ctr, &b("f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"));
+            assert_eq!(text.chunks(n).flat_map(|p| c.update(p)).collect::<Vec<u8>>(), want, "pieces of {n}");
+        }
+        let (mut c, mut zero) = (start(Mode::Ctr, &[255; 16]), start(Mode::Ctr, &[0; 16]));
+        c.update(&text[..16]);
+        assert_eq!(c.update(&text), zero.update(&text));
+    }
+    /// F.2.1 and back, in one and in pieces that end inside a block
+    #[test]
+    fn cbc_in_pieces() {
+        let (iv, text, want) = (b("000102030405060708090a0b0c0d0e0f"), b(TEXT), b("7649abac8119b246cee98e9b12e9197d5086cb9b507219ee95db113a917678b273bed6b8e3c1743b7116e69e222295163ff1caa1681fac09120eca307586e1a7"));
+        for n in 1..=text.len() {
+            let mut c = start(Mode::Cbc, &iv);
+            assert_eq!(text.chunks(n).flat_map(|p| c.update(p)).collect::<Vec<u8>>(), want, "pieces of {n}");
+            // with padding, which may only go at the end
+            let (mut c, mut d) = (Cipher { pad: true, ..start(Mode::Cbc, &iv) }, Cipher { pad: true, enc: false, ..start(Mode::Cbc, &iv) });
+            let mut e = c.update(&text[..n]);
+            e.extend(c.finish().unwrap());
+            let mut o: Vec<u8> = e.chunks(n).flat_map(|p| d.update(p)).collect();
+            o.extend(d.finish().unwrap());
+            assert_eq!(o, text[..n], "{n} with padding");
+        }
+    }
+    /// A byte costs the same in a large piece as in a small one.
+    #[test]
+    fn cbc_in_one_large_piece() {
+        let time = |n: usize| { let (d, mut c) = (vec![5; 1 << 20], start(Mode::Cbc, &[0; 16])); let t = std::time::Instant::now(); for p in d.chunks(n) { c.update(p); } t.elapsed() };
+        let (small, large) = (time(1 << 10), time(1 << 20));
+        assert!(large < small * 8, "1 MB in one piece took {large:?}, in pieces of 1 KB {small:?}");
+    }
 }

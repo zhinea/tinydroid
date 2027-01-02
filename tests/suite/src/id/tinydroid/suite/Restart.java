@@ -17,6 +17,13 @@ public class Restart extends Activity {
         String how = getIntent().getStringExtra("way");
         Log.i("Restart", (how == null ? "back" : how) + " " + seen++ + (b == null ? "" : " with state"));
         if (how == null) return;
+        // the page above this one waits for one that wants no place in the history, and that one may have opened something: tests/away.sh
+        if (how.startsWith("asks")) {
+            Intent i = new Intent(this, Bottom.class).putExtra("flags", Intent.FLAG_ACTIVITY_NO_HISTORY);
+            if (!how.equals("asks")) i.putExtra("then", new Intent(this, how.equals("asks, page") ? Answers.Stays.class : Top.class));
+            if (b == null) startActivity(i);
+            return;
+        }
         Intent again = new Intent(this, Restart.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         if (how.equals("own")) { startActivity(again); System.exit(0); }
         startActivity(new Intent(this, Phoenix.class).putExtra("way", how).putExtra("pid", Process.myPid()).putExtra("again", again));
@@ -60,11 +67,12 @@ public class Restart extends Activity {
 
     /** One can see through the page above this one: both come back. */
     public static class Bottom extends Activity {
-        @Override protected void onCreate(Bundle b) { super.onCreate(b); Log.i("Restart", "below: " + (b == null ? "new" : "again")); if (b == null) startActivity(new Intent(this, Top.class)); }
+        @Override protected void onCreate(Bundle b) { super.onCreate(b); Log.i("Restart", "below: " + (b == null ? "new" : "again")); if (b == null) startActivityForResult(new Intent(this, Top.class).addFlags(getIntent().getIntExtra("flags", 0)).putExtra("then", getIntent().<Intent>getParcelableExtra("then")), 1); }
+        @Override protected void onActivityResult(int req, int code, Intent data) { Log.i("Restart", "below: hears " + code); finish(); }
         @Override protected void onStop() { super.onStop(); Log.i("Restart", "below: stopped"); }
     }
     public static class Top extends Activity {
-        @Override protected void onCreate(Bundle b) { super.onCreate(b); Log.i("Restart", "above: " + (b == null ? "new" : "again")); }
+        @Override protected void onCreate(Bundle b) { super.onCreate(b); Log.i("Restart", "above: " + (b == null ? "new" : "again")); Intent i = getIntent().getParcelableExtra("then"); if (b == null && i != null) startActivity(i); }
     }
 
     /** Opens a page in the browser of the computer, or is where that page sends us back to: tests/link.sh. */

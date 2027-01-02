@@ -170,6 +170,25 @@ int Java_id_tinydroid_suite_Robust_visit(void **env, void *cls) {
     OK(JNI(int, 219, void ***)(env, &jvm) == 0); me = NEW(cls); note = JNI(void *, 113, void *, const char *, const char *)(env, cls, "record", "()V"); OK(note);
     long t; OK(pthread_create(&t, 0, guest, 0) == 0); pthread_join(t, 0); DEL(me); return 0;
 }
+// one that says goodbye to Java and comes again is a new one there each time, and between that it is none
+#define VM(n, ...) ((int (**)(void *, ...))*jvm)[n](jvm, ##__VA_ARGS__)
+static void *over;
+static int comes(void) {
+    void **env = (void **)1; OK(VM(6, &env, 0x10006) == -2 && !env); OK(VM(5) == -1);
+    for (int k = 0; k < 50; k++) {
+        OK(VM(4, &env, (void *)0) == 0 && env); if (k) OK(JNI(int, 129, void *, void *, ...)(env, me, over) == 0);
+        JNI(void, 141, void *, void *, ...)(env, me, note); OK(VM(5) == 0); OK(VM(6, &env, 0x10006) == -2 && !env);
+    }
+    return VM(5) == -1 ? 0 : __LINE__;
+}
+static void *caller(void *x) { return (void *)(long)comes(); }
+int Java_id_tinydroid_suite_Robust_leave(void **env, void *cls) {
+    OK(JNI(int, 219, void ***)(env, &jvm) == 0); me = NEW(cls); note = JNI(void *, 113, void *, const char *, const char *)(env, cls, "record", "()V"); OK(note);
+    over = JNI(void *, 113, void *, const char *, const char *)(env, cls, "over", "()I"); OK(over);
+    long t; void *r; OK(pthread_create(&t, 0, caller, 0) == 0); pthread_join(t, &r); if (r) return (int)(long)r;
+    // this one cannot go: Java waits for its answer
+    void **e = 0; OK(VM(5) != 0); OK(VM(6, &e, 0x10006) == 0 && e == env); DEL(me); return 0;
+}
 void Java_id_tinydroid_suite_Robust_cycle(void **env, void *cls, void *e) { JNI(int, 13, void *)(env, e); JNI(void, 16)(env); JNI(void, 17)(env); }
 void Java_id_tinydroid_suite_Robust_crash(void **env, void *cls) {
     // the frame pointer leads into memory that nobody may read

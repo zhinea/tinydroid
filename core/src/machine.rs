@@ -46,7 +46,7 @@ impl Config {
         if let Some(v) = own("zone=") { self.tz = v; }
     }
 }
-pub struct Machine { pub vm: Box<Vm>, /* when the finger moved last, or 0 */ went: i64, /* a finger that began on the status bar */ pull: bool, keep: Keeper, _only: Only }
+pub struct Machine { pub vm: Box<Vm>, /* when the finger moved last, or 0 */ went: i64, /* a finger that began on the status bar */ pull: bool, /* what the quick settings heard last of how big the picture is; 0: nobody has opened them */ look: (i32, f32), keep: Keeper, _only: Only }
 /// A process has one device, never a second one beside it. That a computer has one such process is up to whoever runs it (host/src/one.rs, web/www/device.js).
 struct Only;
 static THERE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -344,7 +344,7 @@ impl Machine {
         for (k, v) in &c.props { if k == "tinydroid.zone" { let z = crate::zone::name(&mut vm, v, &region); crate::fw::os::set_prop(&mut vm, k, &z); } else { crate::fw::os::set_prop(&mut vm, k, v); } }
         vm.start()?;
         vm.start_daemons()?;
-        Ok(Machine { vm, went: 0, pull: false, keep: Keeper { budget: c.budget_mb as u64 * 1024, ..Default::default() }, _only: only })
+        Ok(Machine { vm, went: 0, pull: false, look: (0, 0.), keep: Keeper { budget: c.budget_mb as u64 * 1024, ..Default::default() }, _only: only })
     }
     /// Boot into an app (guest path of its APK) or the home screen ("").
     pub fn open(&mut self, apk: &str) -> Result<(), String> {
@@ -408,7 +408,8 @@ impl Machine {
     }
     /// How long it may sleep now, if `step` has said `d` and somebody may have come since then: a finger, a key, a command, a window that wants a picture. Whoever got something to do by
     /// that has his turn when it is time for it, and not when something else would have moved.
-    pub fn rest(&self, d: u64) -> u64 {
+    pub fn rest(&mut self, d: u64) -> u64 {
+        if self.vm.ext.fw.screen.held && self.vm.host.ready() { return 0; }
         let (f, now) = (&self.vm.ext.files, self.vm.host.now());
         if f.stirred || f.watch.rang.get() { return 0; }
         self.vm.threads.iter().flatten().filter(|t| !t.dead && !t.held && !t.out && t.on == 0).fold(d, |d, t| d.min(if t.wait == Wait::None { 0 } else { t.wake_at.saturating_sub(now) }))
@@ -472,8 +473,11 @@ impl Machine {
     /// Hold the device another way: 0 to 3 quarters of a turn; "" for the other one of upright and lying. It counts for apps that do not ask for
     /// one of them.
     pub fn turn(&mut self, how: &str) { self.tell("Ltinydroid/Wm;", "user(Ljava/lang/String;)V", how) }
-    /// The panel with what one changes often opens above the app in front, or closes.
-    pub fn quick(&mut self) { self.tell("Ltinydroid/Quick;", "toggle(Ljava/lang/String;)V", "") }
+    /// The panel with what one changes often opens above the app in front, or closes. It is as big as other things on that monitor: `inch`, so many of its pixels are an inch there (0: nobody
+    /// knows), and `zoom`, so many are as wide as a pixel of the device.
+    pub fn quick(&mut self, inch: i32, zoom: f32) { self.look = (inch, zoom); self.tell("Ltinydroid/Quick;", "toggle(Ljava/lang/String;)V", &format!("{inch} {zoom}")) }
+    /// The picture may have another size than before. This costs nothing as long as it has not.
+    pub fn spread(&mut self, inch: i32, zoom: f32) { if self.look.0 != 0 && self.look != (inch, zoom) { self.look = (inch, zoom); self.tell("Ltinydroid/Quick;", "spread(Ljava/lang/String;)V", &format!("{inch} {zoom}")) } }
     /// Who draws OpenGL from the next app on: "gpu", "cpu", or "auto" as it fits
     pub fn gl(&mut self, how: &str) { self.tell("Ltinydroid/Prefs;", "gl(Ljava/lang/String;)V", how) }
     /// May native code use several processors, from the next app on: "auto", or "1" for one only
@@ -511,5 +515,24 @@ mod tests {
         let mut c = Config::default();
         c.here("de-AT,de-AT".into(), "+60".into(), None, "fps=30\nzone=Asia/Tokyo\n");
         assert_eq!((c.locale.as_str(), c.tz.as_str()), ("de-AT", "Asia/Tokyo"));
+    }
+    struct Window(std::rc::Rc<std::cell::Cell<bool>>);
+    impl Host for Window {
+        fn now(&self) -> u64 { 0 }
+        fn wall_ms(&self) -> i64 { 0 }
+        fn log(&mut self, _: i32, _: &str, _: &str) {}
+        fn random(&mut self, _: &mut [u8]) {}
+        fn ready(&mut self) -> bool { self.0.get() }
+    }
+    #[test]
+    fn a_window_that_wants_a_picture_wakes_the_device() {
+        let wants = std::rc::Rc::new(std::cell::Cell::new(false));
+        let mut m = Machine { vm: Vm::new(Box::new(Window(wants.clone()))), went: 0, pull: false, look: (0, 0.), keep: Keeper::default(), _only: Only };
+        m.vm.ext.fw.screen.held = true;
+        assert_eq!(m.rest(1000 * MS), 1000 * MS, "the window takes no picture yet");
+        wants.set(true);
+        assert_eq!(m.rest(1000 * MS), 0, "the window waits for the picture that was held");
+        m.vm.ext.fw.screen.held = false;
+        assert_eq!(m.rest(1000 * MS), 1000 * MS, "there is no new picture");
     }
 }

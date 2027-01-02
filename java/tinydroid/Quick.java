@@ -24,7 +24,12 @@ final class Quick {
     private final FrameLayout all = new FrameLayout(c) {
         @Override public boolean dispatchKeyEvent(KeyEvent e) { if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) { if (e.getAction() == KeyEvent.ACTION_UP) shut(); return true; } return super.dispatchKeyEvent(e); }
     };
-    private int dp(float v) { return Math.round(v * c.getResources().getDisplayMetrics().density); }
+    /**
+     * How many pixels a dp has here. The panel is as big as the bar below it and not as the picture, which can fill a monitor; and it is as sharp as the monitor, although the device may have
+     * fewer pixels. So it is laid out in pixels of the monitor and then made smaller (`small`) to fit into the picture, and whoever shows the picture draws it once more without that (Sys.sharp).
+     */
+    private final float k, small;
+    private int dp(float v) { return Math.round(v * k); }
 
     /** The button, from the host: it opens, or it is done. */
     static void toggle(String s) {
@@ -33,19 +38,35 @@ final class Quick {
         if (Wm.get().focus == null || Atm.get().going()) return;
         KeyEditor.shut();
         Shade.shut();
-        now = new Quick();
+        now = new Quick(s);
+    }
+    /** The picture has another size now: what is open is made again, as big as it was for whoever looks at it. */
+    static void spread(String s) {
+        Quick q = now;
+        if (q == null) return;
+        now = new Quick(s);
+        q.w.removeView(q.all);
     }
     static void shut() { Quick q = now; now = null; if (q != null) q.w.removeView(q.all); }
 
-    private Quick() {
+    /** `how`: so many pixels of the monitor are an inch there, and so many are as wide as one of the device (Machine.quick) */
+    private Quick(String how) {
+        String[] h = how.split(" ");
+        int inch = Integer.parseInt(h[0]);
+        float zoom = inch > 0 ? Float.parseFloat(h[1]) : 1;
         int[] d = Sys.display();
-        boolean lies = d[0] > d[1] && d[0] >= dp(560);
+        int edge = Math.round(8 * (inch > 0 ? inch / zoom : c.getResources().getDisplayMetrics().densityDpi) / 160);
+        small = 1 / zoom;
+        for (int i = 0; i < 2; i++) d[i] = Math.round((d[i] - 2 * edge) * zoom);
+        // (in a small window there is less room than it wants)
+        k = Math.min((inch > 0 ? inch : c.getResources().getDisplayMetrics().densityDpi) / 160f, d[0] / 280f);
+        boolean lies = d[0] > d[1] && d[0] >= dp(340);
         all.setBackgroundColor(0x66000000);
         all.setOnClickListener(v -> shut());
         // (the keys go from one thing to the next, and not to what lies behind all of them)
         all.setFocusable(false);
         LinearLayout l = new LinearLayout(c);
-        l.setOrientation(LinearLayout.VERTICAL); l.setPadding(dp(8), dp(12), dp(8), dp(8));
+        l.setOrientation(LinearLayout.VERTICAL); l.setPadding(dp(6), dp(8), dp(6), dp(6));
 
         LinkedHashMap<Integer, String> what = new LinkedHashMap<>();
         what.put(FILE, tr("Open APK")); what.put(FULL, tr("Full screen")); what.put(TURN, tr("Rotate screen"));
@@ -68,42 +89,48 @@ final class Quick {
         String[] game = { tr("Automatic"), tr("On"), tr("Off") };
         for (int i = 0; i < game.length; i++) { String g = Prefs.GAME[i]; part(r, game[i], 1, () -> Prefs.game().equals(g), () -> Prefs.game(g)); }
 
-        TextView t = text(tr("Settings"), 15, Browse.BLUE, "sans-serif-medium");
-        t.setGravity(Gravity.CENTER); t.setMinHeight(dp(44)); t.setBackground(press(0, dp(22)));
+        TextView t = text(tr("Settings"), 14, Browse.BLUE, "sans-serif-medium");
+        t.setGravity(Gravity.CENTER); t.setMinHeight(dp(36)); t.setBackground(press(0, dp(18)));
         t.setOnClickListener(v -> { shut(); Setup.open(""); });
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.topMargin = dp(8);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.topMargin = dp(6);
         l.addView(t, p);
 
         // what does not fit can be pulled up
-        ScrollView s = new ScrollView(c);
-        s.setBackground(Browse.round(Color.WHITE, dp(24))); s.setClipToOutline(true); s.setElevation(dp(8));
+        ScrollView s = new ScrollView(c) {
+            // (the room is that of the monitor, and it gets smaller towards the corner where the button is)
+            @Override protected void onMeasure(int x, int y) { super.onMeasure(x, MeasureSpec.makeMeasureSpec(d[1], MeasureSpec.AT_MOST)); }
+            @Override protected void onSizeChanged(int x, int y, int ox, int oy) { super.onSizeChanged(x, y, ox, oy); setPivotX(x); setPivotY(y); }
+        };
+        s.setScaleX(small); s.setScaleY(small);
+        s.setBackground(Browse.round(Color.WHITE, dp(18))); s.setClipToOutline(true);
         s.setClickable(true);
         s.addView(l);
         // the button is at the lower right, in every language
-        FrameLayout.LayoutParams a = new FrameLayout.LayoutParams(Math.min(d[0] - dp(16), dp(lies ? 520 : 340)), -2, Gravity.BOTTOM | Gravity.RIGHT);
-        a.setMargins(dp(8), dp(32), dp(8), dp(8));
+        FrameLayout.LayoutParams a = new FrameLayout.LayoutParams(Math.min(d[0], dp(lies ? 340 : 280)), -2, Gravity.BOTTOM | Gravity.RIGHT);
+        a.setMargins(edge, edge, edge, edge);
         all.addView(s, a);
+        Sys.sharp(zoom != 1 ? s : null);
         WindowManager.LayoutParams o = new WindowManager.LayoutParams(-1, -1, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED, PixelFormat.TRANSLUCENT);
         o.setTitle("Quick");
         w.addView(all, o);
     }
 
-    private TextView text(String s, float sp, int color, String font) { TextView t = new TextView(c); t.setText(s); t.setTextSize(sp); t.setTextColor(color); t.setTypeface(Typeface.create(font, 0)); return t; }
+    private TextView text(String s, float sp, int color, String font) { TextView t = new TextView(c); t.setText(s); t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, sp * k * c.getResources().getConfiguration().fontScale); t.setTextColor(color); t.setTypeface(Typeface.create(font, 0)); return t; }
     private static Drawable press(int color, float r) { return new RippleDrawable(ColorStateList.valueOf(0x331f57c3), color == 0 ? null : Browse.round(color, r), Browse.round(-1, r)); }
-    private void head(LinearLayout l, String s) { TextView t = text(s, 12, Browse.SOFT, "sans-serif-medium"); t.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START); t.setPadding(dp(12), dp(12), dp(12), dp(6)); l.addView(t); }
+    private void head(LinearLayout l, String s) { TextView t = text(s, 12, Browse.SOFT, "sans-serif-medium"); t.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START); t.setPadding(dp(10), dp(8), dp(10), dp(4)); l.addView(t); }
     private LinearLayout strip(LinearLayout l) {
         LinearLayout r = new LinearLayout(c);
-        r.setBackground(Browse.round(Browse.LIGHT, dp(18)));
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(36)); p.setMargins(dp(8), 0, dp(8), 0);
+        r.setBackground(Browse.round(Browse.LIGHT, dp(15)));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(30)); p.setMargins(dp(6), 0, dp(6), 0);
         l.addView(r, p);
         return r;
     }
     private interface Is { boolean on(); }
     /** One of several */
     private void part(LinearLayout r, String s, float wide, Is is, Runnable set) {
-        TextView t = text(s, 13, Browse.INK, "sans-serif-medium");
+        TextView t = text(s, 12, Browse.INK, "sans-serif-medium");
         t.setGravity(Gravity.CENTER); t.setSingleLine();
-        mark(() -> { boolean on = is.on(); t.setSelected(on); t.setTextColor(on ? Color.WHITE : Browse.INK); t.setBackground(press(on ? Browse.BLUE : 0, dp(18))); });
+        mark(() -> { boolean on = is.on(); t.setSelected(on); t.setTextColor(on ? Color.WHITE : Browse.INK); t.setBackground(press(on ? Browse.BLUE : 0, dp(15))); });
         t.setOnClickListener(v -> { set.run(); for (Runnable q : marks) q.run(); });
         r.addView(t, new LinearLayout.LayoutParams(0, -1, wide));
     }
@@ -122,8 +149,8 @@ final class Quick {
     }
     private View tile(int i, String name) {
         LinearLayout t = new LinearLayout(c);
-        t.setOrientation(LinearLayout.VERTICAL); t.setGravity(Gravity.CENTER_HORIZONTAL); t.setPadding(dp(2), dp(8), dp(2), dp(8));
-        t.setBackground(press(0, dp(16)));
+        t.setOrientation(LinearLayout.VERTICAL); t.setGravity(Gravity.CENTER_HORIZONTAL); t.setPadding(dp(1), dp(6), dp(1), dp(6));
+        t.setBackground(press(0, dp(12)));
         View m = new View(c) {
             final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             @Override protected void onDraw(Canvas g) {
@@ -136,9 +163,9 @@ final class Quick {
                 picture(g, p, i, on);
             }
         };
-        t.addView(m, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        t.addView(m, new LinearLayout.LayoutParams(dp(36), dp(36)));
         TextView s = text(name, 12, Browse.INK, "sans-serif");
-        s.setGravity(Gravity.CENTER_HORIZONTAL); s.setMaxLines(2); s.setPadding(0, dp(6), 0, 0);
+        s.setGravity(Gravity.CENTER_HORIZONTAL); s.setMaxLines(2); s.setPadding(0, dp(4), 0, 0);
         t.addView(s);
         t.setContentDescription(name);
         mark(() -> { t.setSelected(on(i)); m.invalidate(); });

@@ -975,6 +975,9 @@ Papan ketik
 Connecting
 Menghubungkan
 
+Another page shows the screen now. Click here to have it back.
+Layar sekarang ada di halaman lain. Klik di sini untuk mengambilnya kembali.
+
 Disconnected, trying again
 Terputus, mencoba lagi
 

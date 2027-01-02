@@ -309,6 +309,7 @@ final class Adb {
         if (to != null && (n != null || !to.main.isEmpty()) && Atm.get().rather("open " + to.file + " " + (n != null ? i : new Intent(i).setClassName(to.pkg, to.main)).toUri(Intent.URI_INTENT_SCHEME))) { return 0; }
         final long t = SystemClock.uptimeMillis();
         int r = Atm.get().start(i, i.getType(), null, -1);
+        if (r == ActivityManager.START_ABORTED) return fail("Error: Activity not started. " + Probe.alone());
         if (r == 3) e.append("Warning: Activity not started, intent has been delivered to currently running top-most instance.\n");
         if (r < 0) return fail("Error: Activity not started, unable to resolve " + i);
         // (in another process it says "Status:" there: droid.rs)
@@ -446,12 +447,12 @@ final class Adb {
         catch (PackageParser.PackageParserException x) { w = PackageManager.installStatusToString(x.error, String.valueOf(x.getMessage()).replace(tmp, "base.apk")); }
         if (p != null) {
             Apps.App old = find(p.packageName);
-            byte[][] s = Sys.certs(Bundles.base(tmp)), t = old == null || old.system ? null : Sys.certs(Bundles.base(old.file));
+            byte[][] s = Sys.certs(Bundles.base(tmp));
             if (s == null) w = "INSTALL_PARSE_FAILED_NO_CERTIFICATES: Failed to collect certificates from base.apk";
             else if (!Bundles.fits(tmp)) w = "INSTALL_FAILED_NO_MATCHING_ABIS: Failed to extract native libraries, res=-113";
             else if (old != null && old.system) w = "INSTALL_FAILED_ALREADY_EXISTS: " + p.packageName + " is part of the system";
             else if (old != null && f.contains("-R")) w = "INSTALL_FAILED_ALREADY_EXISTS: Attempt to re-install " + p.packageName + " without first uninstalling.";
-            else if (t != null && t.length > 1 && !same(s, t)) w = "INSTALL_FAILED_UPDATE_INCOMPATIBLE: Package " + p.packageName + " signatures do not match previously installed version; ignoring!";
+            else if (old != null && Apps.other(tmp, old)) w = "INSTALL_FAILED_UPDATE_INCOMPATIBLE: Package " + p.packageName + " signatures do not match previously installed version; ignoring! Uninstall the old one first if you still want to install this one.";
             else if (old != null && p.mVersionCode < old.code && !f.contains("-d")) w = "INSTALL_FAILED_VERSION_DOWNGRADE: Downgrade detected: Update version code " + p.mVersionCode + " is older than current " + old.code;
             if (w == null) {
                 boolean front = p.packageName.equals(Pm.get().app.packageName);
@@ -499,7 +500,7 @@ final class Adb {
         int n = o.length();
         int r = start(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(x.pkg, x.main));
         o.setLength(n);
-        e.setLength(0);
+        if (r == 0) e.setLength(0); else o.setLength(0);
         return r;
     }
     private int dump(String[] a) throws Exception {

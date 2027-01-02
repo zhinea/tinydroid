@@ -15,7 +15,8 @@ public class Main extends Activity {
     static void say(String s) { Log.i("Dev", s); }
     TextView count;
     EditText field;
-    int n;
+    int n, answer = 1;
+    @Override protected void onActivityResult(int q, int r, Intent i) { answer = r; }
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         LinearLayout l = new LinearLayout(this);

@@ -2,6 +2,7 @@
 use super::{sound::Speaker, window::{self, In, Window}};
 use crate::os::sock::Sock;
 use crate::serve::{self, Front};
+use tinydroid_core::fw::view::Pane;
 use tinydroid_core::gfx::geom::IRect;
 use tinydroid_core::machine::*;
 use tinydroid_core::tr;
@@ -39,13 +40,14 @@ impl Front for Screen {
     fn pump(&mut self, m: &mut Machine) {
         self.s.go_on();
         self.w.pump();
+        { let (i, z) = self.w.inch(); m.spread(i, z); }
         for i in std::mem::take(&mut self.w.inputs) {
             match i {
                 In::Touch(a, x, y) => m.touch(a, x, y),
                 In::Wheel(x, y, dx, dy) => m.wheel(x, y, dx, dy, true),
                 In::Key(a, k, s) => m.key(a, k, s),
                 In::Text(t) => m.text(&t),
-                In::Quick => m.quick(),
+                In::Quick => { let (i, z) = self.w.inch(); m.quick(i, z) }
                 In::Turn => m.turn(""),
                 In::Meter => m.tell("Ltinydroid/Prefs;", "meter(Ljava/lang/String;)V", ""),
                 In::Full(on) => m.tell("Ltinydroid/Prefs;", "full(Ljava/lang/String;)V", if on { "1" } else { "0" }),
@@ -62,6 +64,7 @@ impl Front for Screen {
     fn opened(&mut self) -> Option<String> { self.open.take() }
     fn ready(&self) -> bool { self.w.ready() }
     fn turned(&mut self, w: i32, h: i32) { self.w.turned(w, h) }
+    fn over(&mut self, p: Option<&Pane>) -> bool { self.w.lay(p) }
     fn show(&mut self, all: &IRect, part: &IRect, px: &[u8], stride: usize, more: bool) { self.w.show(all, part, px, stride, more) }
     fn title(&mut self, t: &str) { self.w.named(t) }
     fn pick(&mut self) -> bool { self.w.pick() }

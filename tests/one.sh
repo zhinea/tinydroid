@@ -153,8 +153,8 @@ t_wine() {
   ok "Wine: $c changes of the app" "[ \$(starts w) = $((r + c)) ]" $T/w/tinydroid.log; ok "Wine: and nobody got in between ($(sort $T/codes | uniq -c | tr -s ' \n' ' '))" "only3 5"
   ok "Wine: and the file is still locked" "! byte 0 | grep -qx 'got it'"
   adb kill-server; pkill -9 -f "Z:$T/w( |\$)"; wait $a 2> /dev/null; cp $T/w/tinydroid.log $O/w-device.log
-  # (the device that was just ended may need a moment until it lets go of it)
-  till 5 "byte 0 | grep -qx 'got it'"; byte 9 > $O/byte.log & till 5 "grep -qx 'got it' $O/byte.log"; w "$EXE" x5 --serve 0 > $O/x5.log 2>&1; r=$?; ok "Wine: who has that lock keeps others away" "[ $r = 3 ] && [ ! -e $T/x5 ]" $O/x5.log; wait $!
+  # (the device that was just ended may need a moment until it lets go of it. And whoever has it keeps it until the new one has given up, which takes seconds on a computer with too much to do)
+  till 5 "byte 0 | grep -qx 'got it'"; byte 200 > $O/byte.log 2> /dev/null & l=$!; till 20 "grep -qx 'got it' $O/byte.log"; w "$EXE" x5 --serve 0 > $O/x5.log 2>&1; r=$?; ok "Wine: who has that lock keeps others away" "[ $r = 3 ] && [ ! -e $T/x5 ]" $O/x5.log; pkill -P $l; wait $l
   # an app that breaks: the next process has the claim from one that could not say anything any more
   w "$EXE" v --no-adb --open /data/app/hello.apk --prop debug.crash=address,3 > $O/v.log 2>&1 & a=$!
   ok "Wine: one that was killed makes room" "till 30 '[ \"\$(starts v)\" = 1 ]'" $O/v.log

@@ -540,10 +540,13 @@ pub enum Val {
 }
 #[derive(Clone, Debug)]
 pub struct Annot {
+    /// Where it begins in the file, which tells it from every other one, including those inside it
+    pub off: u32,
     pub type_idx: u32,
     pub elems: Vec<(u32, Val)>,
 }
 pub fn enc_annotation(d: &[u8], o: &mut usize) -> Annot {
+    let off = *o as u32;
     let type_idx = uleb(d, o);
     let n = uleb(d, o);
     let mut elems = Vec::with_capacity(n as usize);
@@ -551,7 +554,7 @@ pub fn enc_annotation(d: &[u8], o: &mut usize) -> Annot {
         let name = uleb(d, o);
         elems.push((name, enc_value(d, o)));
     }
-    Annot { type_idx, elems }
+    Annot { off, type_idx, elems }
 }
 pub fn enc_value(d: &[u8], o: &mut usize) -> Val {
     crate::mem::at(d, *o, 9);
@@ -636,6 +639,16 @@ mod tests {
         assert_eq!(v, want);
         for i in [0, 330, 899, 64001, 70000] { let (i, mut v) = (i / 64, vec![]); c.part(c.place(i * 64).unwrap(), 1, &mut |r| v.push(*r)); assert_eq!(v, m.range(i * 64..i * 64 + 64).map(|x| *x.1).collect::<Vec<_>>()); }
         assert_eq!((Cache32::new(500).get(499), Cache32::new(500).place(3)), (0, None));
+    }
+    #[test]
+    fn annotations_know_their_place() {
+        // type 1 with element 2, an array of two times the same: type 3 with element 4, which is the text 5
+        let b = [0, 1, 1, 2, 0x1c, 2, 0x1d, 3, 1, 4, 0x17, 5, 0x1d, 3, 1, 4, 0x17, 5];
+        let mut o = 1;
+        let a = enc_annotation(&b, &mut o);
+        let Val::Array(v) = &a.elems[0].1 else { panic!("{a:?}") };
+        let inside: Vec<_> = v.iter().map(|v| match v { Val::Annotation(a) => (a.off, a.type_idx), v => panic!("{v:?}") }).collect();
+        assert_eq!((a.off, a.type_idx, inside, o), (1, 1, vec![(7, 3), (13, 3)], b.len()));
     }
     #[test]
     fn numbers_of_any_length() {

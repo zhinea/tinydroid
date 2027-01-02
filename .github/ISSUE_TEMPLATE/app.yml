@@ -1,7 +1,9 @@
 name: An app does not work
 description: It does not open, crashes, looks wrong or is slow
-labels: [app]
+labels: [bug, app]
 body:
+  - type: markdown
+    attributes: { value: "One app for each issue, please. Look first whether [somebody has reported it](https://github.com/zhinea/tinydroid/issues?q=is%3Aissue+label%3Aapp) already." }
   - type: input
     id: app
     attributes: { label: App and version, placeholder: "Markor 2.14.1 (net.gsantner.markor)" }
@@ -10,17 +12,27 @@ body:
     id: source
     attributes: { label: Where to get it, description: "A link to the APK, to F-Droid or to the source. Please do not attach APKs that you may not pass on." }
     validations: { required: true }
+  - type: dropdown
+    id: what
+    attributes: { label: What goes wrong, options: [It does not install, It does not open, It crashes or closes, It looks wrong or stays black, Sound or video, It is slow, Something else] }
+    validations: { required: true }
   - type: textarea
     id: steps
-    attributes: { label: What you did, what happened, and what should have happened }
+    attributes: { label: "What you did, what happened, and what should have happened", placeholder: "1. Open the app\n2. Tap ...\n\nIt closes. It should show the list." }
     validations: { required: true }
   - type: input
+    id: version
+    attributes: { label: Tinydroid version, placeholder: "0.11.5" }
+    validations: { required: true }
+  - type: dropdown
     id: system
-    attributes: { label: Tinydroid version and operating system, placeholder: "0.11.0, Windows 11 24H2" }
+    attributes: { label: Where it runs, options: [Windows, Linux, Browser, macOS] }
+    validations: { required: true }
+  - type: input
+    id: computer
+    attributes: { label: "Version of the system, processor and graphics card", placeholder: "Windows 11 24H2, Intel Core i3-1115G4, Intel UHD Graphics" }
     validations: { required: true }
   - type: textarea
     id: log
-    attributes:
-      label: Log
-      description: "`storage/tinydroid.log`, or what `adb logcat` prints. It can contain what the app wrote about you: look through it first and take out what is private."
-      render: text
+    attributes: { label: Log, description: "Drop the file `storage/tinydroid.log` in here. It can contain what the app wrote about you: look through it first and take out what is private. Write \"none\" if there is none." }
+    validations: { required: true }

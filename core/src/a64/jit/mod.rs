@@ -29,7 +29,7 @@ use gen::*;
 use std::collections::HashMap;
 use std::mem::offset_of;
 use std::ptr::null_mut;
-use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU8, AtomicU32, AtomicU64, Ordering::*};
 use std::sync::{Mutex, MutexGuard, TryLockError};
 #[cfg(target_arch = "x86_64")]
 use x86::*;
@@ -218,9 +218,9 @@ struct Own {
     inside: AtomicPtr<Cpu>,
     /// How often it has come to blocks without a translation (`count_at`)
     counts: AtomicPtr<AtomicU32>,
-    trips: AtomicU64, looks: AtomicU64, ends: AtomicU64, stops: AtomicU64, walked: AtomicU64,
+    trips: AtomicU64, looks: AtomicU64, ends: AtomicU64, stops: AtomicU64, walked: AtomicU64, traps: AtomicU64, faults: AtomicU64,
 }
-static OWN: [Own; HANDS] = [const { Own { inside: AtomicPtr::new(null_mut()), counts: AtomicPtr::new(null_mut()), trips: AtomicU64::new(0), looks: AtomicU64::new(0), ends: AtomicU64::new(0), stops: AtomicU64::new(0), walked: AtomicU64::new(0) } }; HANDS];
+static OWN: [Own; HANDS] = [const { Own { inside: AtomicPtr::new(null_mut()), counts: AtomicPtr::new(null_mut()), trips: AtomicU64::new(0), looks: AtomicU64::new(0), ends: AtomicU64::new(0), stops: AtomicU64::new(0), walked: AtomicU64::new(0), traps: AtomicU64::new(0), faults: AtomicU64::new(0) } }; HANDS];
 /// Only its owner writes there.
 #[inline(always)]
 fn more(x: &AtomicU64, n: u64) { x.store(x.load(Relaxed) + n, Relaxed); }
@@ -268,13 +268,13 @@ pub fn crowd(on: bool) {
 pub fn never() { EVER.store(false, SeqCst); }
 static mut J: Option<Box<Jit>> = None;
 /// 0: not decided, 1: off, 2: on
-static mut ON: u8 = 0;
+static ON: AtomicU8 = AtomicU8::new(0);
 static mut OFFER: Option<fn() -> Result<(), &'static str>> = None;
 static mut WHY: Option<&'static str> = None;
 /// The host knows how to get memory for code. It is asked when native code runs for the first time.
 pub fn offer(f: fn() -> Result<(), &'static str>) { unsafe { OFFER = Some(f); } }
 #[cold]
-fn first() -> bool { unsafe { match OFFER { Some(f) => if let Err(e) = f() { WHY = Some(e); }, None => {} } if ON == 0 { ON = 1; } ON == 2 } }
+fn first() -> bool { unsafe { match OFFER { Some(f) => if let Err(e) = f() { WHY = Some(e); }, None => {} } let _ = ON.compare_exchange(0, 1, Relaxed, Relaxed); ON.load(Acquire) == 2 } }
 /// Why there is no translation, once
 pub fn why() -> Option<&'static str> { unsafe { let w = WHY; WHY = None; w } }
 /// Bytes of memory that hold code
@@ -283,7 +283,7 @@ pub fn report() -> String { jit().map_or("jit: off".into(), |j| j.report()) }
 #[allow(static_mut_refs)]
 pub fn jit() -> Option<&'static mut Jit> { unsafe { J.as_deref_mut() } }
 #[inline(always)]
-pub fn on() -> bool { match unsafe { ON } { 2 => true, 1 => false, _ => first() } }
+pub fn on() -> bool { match ON.load(Acquire) { 2 => true, 1 => false, _ => first() } }
 #[cfg(target_arch = "x86_64")]
 pub fn has_aes() -> bool { std::arch::is_x86_feature_detected!("aes") && std::arch::is_x86_feature_detected!("pclmulqdq") }
 
@@ -300,7 +300,9 @@ pub fn provide(s: Space, less: bool) {
     let mut j = Box::new(Jit { s, all_of: s.len, top: 0, free: s.len, high: 0, st: Stubs::default(), tabs: [Tab::new(), Tab::new()], near: (0..HANDS).map(|_| [vec![], vec![]]).collect(), old: vec![], slots: COUNTS, regions: vec![], split: 0, turned: None, press: 0, notes: vec![], has: (v3, v3, v3 && f!("fma")), traps: s.traps, touched: 0, often: OFTEN, step: STEP, all: false, greedy: false, stats: Stats::default(), slow: Default::default(), odd: HashMap::new(), calm: None, more: false });
     j.stubs();
     if j.all_of > USUAL { j.room(unsafe { GAME }); }
-    unsafe { J = Some(j); ON = 2; }
+    unsafe { J = Some(j); }
+    // tests of the translator call `run` themselves; the others in the same process must not get into it
+    ON.store(if cfg!(test) { 1 } else { 2 }, Release);
 }
 /// Bytes of code that ordinary apps get; a game gets all of the space. What is not used does not take memory.
 pub const USUAL: usize = 3 << 20;
@@ -308,8 +310,8 @@ static mut GAME: bool = false;
 /// A game runs: its code is worth translating sooner, and there is room for more of it. Or no longer.
 pub fn game(on: bool) { unsafe { GAME = on; } if let Some(j) = jit() { j.room(on); } }
 /// Interpret from now on.
-pub fn off() { unsafe { ON = 1; } }
-pub fn again() { unsafe { if J.is_some() { ON = 2; } } }
+pub fn off() { ON.store(1, Relaxed); }
+pub fn again() { unsafe { if J.is_some() { ON.store(2, Release); } } }
 
 #[cfg(target_arch = "x86_64")]
 fn field(o: usize) -> Mem { at(RBP, o as i32 - BIAS) }
@@ -728,7 +730,7 @@ impl Jit {
     }
     pub fn report(&self) -> String {
         let mut s = self.stats;
-        for o in &OWN { for (n, x) in [(&mut s.trips, &o.trips), (&mut s.looks, &o.looks), (&mut s.ends, &o.ends), (&mut s.stops, &o.stops), (&mut s.walked, &o.walked)] { *n += x.load(Relaxed); } }
+        for o in &OWN { for (n, x) in [(&mut s.trips, &o.trips), (&mut s.looks, &o.looks), (&mut s.ends, &o.ends), (&mut s.stops, &o.stops), (&mut s.walked, &o.walked), (&mut s.traps, &o.traps), (&mut s.faults, &o.faults)] { *n += x.load(Relaxed); } }
         let mut v: Vec<(String, u32)> = vec![];
         for (i, n) in &self.slow { let k = class(*i); match v.iter_mut().find(|x| x.0 == k) { Some(x) => x.1 += n, None => v.push((k, *n)) } }
         v.sort_by_key(|x| std::cmp::Reverse(x.1));
@@ -939,7 +941,8 @@ fn mxcsr(f: u32) -> u32 { PLAIN | [0, 2, 1, 3][(f >> 22 & 3) as usize] << 13 | i
 /// Nobody could help with a fault: if it happened in translated code, bring the registers of the guest to where they
 /// belong and leave.
 pub fn fault(r: &mut Regs) -> bool {
-    let c = OWN[me()].inside.load(Relaxed);
+    let own = &OWN[me()];
+    let c = own.inside.load(Relaxed);
     if c.is_null() { return false; }
     let c = unsafe { &mut *c };
     let Some(j) = jit() else { return false };
@@ -947,7 +950,7 @@ pub fn fault(r: &mut Regs) -> bool {
     if at >= j.s.len {
         // in a function of the interpreter that translated code called
         if c.busy == 0 || c.land.wrapping_sub(r.sp()) > 64 << 20 { return false; }
-        j.stats.faults += 1;
+        more(&own.faults, 1);
         // the count is where the call put it
         r.gp[LEFT as usize] = c.left as u64;
         // (on ARM64 the way out takes the flags along)
@@ -1006,7 +1009,7 @@ pub fn fault(r: &mut Regs) -> bool {
         _ => {}
     }
     c.pc = u.lo.wrapping_add((q as u64).wrapping_mul(4));
-    j.stats.traps += 1;
+    more(&own.traps, 1);
     out(r, c, j.st.leave, REDO);
     true
 }

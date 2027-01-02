@@ -56,6 +56,10 @@ impl Vm {
         let peer = self.thread(main).peer;
         self.heap.w64(peer, self.k.th_peer, main as u64);
         for c in ["Ljava/lang/System;", "Ljava/lang/ref/FinalizerReference;", "Llibcore/util/EmptyArray;"] { let c = self.boot(c); self.init_class(c)?; }
+        // Boot skips RuntimeInit.commonInit. Use Android's own default and keep it writable.
+        let agent = self.call_static("Lcom/android/internal/os/RuntimeInit;", "getDefaultUserAgent", "()Ljava/lang/String;", &[])? as Ref;
+        let key = self.str_new("http.agent");
+        self.call_static("Ljava/lang/System;", "setProperty", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", &[key, agent])?;
         Ok(())
     }
     /// The two daemons that matter: clearing references and finalizers.

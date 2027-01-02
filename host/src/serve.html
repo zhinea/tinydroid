@@ -4,11 +4,11 @@
 *{box-sizing:border-box}body{margin:0;min-height:100vh;min-height:100dvh;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);display:grid;place-content:center;justify-items:center;gap:12px;background:#0b2a6f;color:#fff;font:16px/1.5 system-ui,sans-serif}
 #p{background:#0a0f1c;border-radius:42px;padding:14px 14px 8px;box-shadow:0 0 0 2px #27375f,0 30px 60px -20px #040d26}
 canvas:focus-visible{outline:3px solid #7fb0ff;outline-offset:3px}button:focus-visible{outline:3px solid #7fb0ff;outline-offset:2px}canvas{display:block;height:min(calc(100dvh - 150px),calc((100vw - 56px) / var(--a,.5625)),960px);margin:0 auto;max-width:calc(100vw - 56px);object-fit:contain;border-radius:28px;touch-action:none;outline:0;background:#0b2a6f}
-canvas.lie{height:auto;width:min(calc(100vw - 48px),calc((100dvh - 150px) * var(--a)),1280px)}canvas:fullscreen{width:100vw;height:100vh;border-radius:0;background:#000}
+canvas.lie{height:auto;width:min(calc(100vw - 48px),calc((100dvh - 150px) * var(--a)),1280px)}#w:fullscreen #c{width:100vw;height:100vh;max-width:none;border-radius:0;background:#000}#o{position:fixed;height:auto;max-width:none;margin:0;border-radius:0;background:none;pointer-events:none}#o[hidden]{display:none}
 #k{display:flex;padding-top:6px}#k button{width:64px;height:40px;padding:0;border:0;border-radius:20px;background:none;cursor:pointer}#g{margin-left:auto}#k svg{display:block;width:24px;height:24px;margin:auto;fill:none;stroke:#dbe7ff;stroke-width:1.9;stroke-linejoin:round}#k .dots{stroke-width:4;stroke-linecap:round}#k button:hover,#k button:active{background:#182443}#s{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px 12px;max-width:96vw;text-align:center}@media (max-width:560px){body{gap:8px}#p{padding:8px 8px 4px;border-radius:28px}canvas{height:min(calc(100dvh - 138px),calc((100vw - 32px) / var(--a,.5625)),960px);max-width:calc(100vw - 32px);border-radius:20px}canvas.lie{width:min(calc(100vw - 32px),calc((100dvh - 138px) * var(--a)))}#s{font-size:14px}}@media (max-height:500px){body{gap:6px}#p{padding:6px}canvas{height:calc(100dvh - 118px)}}
 /* whoever has a keyboard does not need the button that brings one */
 #kb{display:none;padding:8px 14px;border:1px solid #3a5aa8;border-radius:8px;background:#12337d;color:#fff;font:inherit}@media (pointer:coarse){#kb{display:block}}#t{position:fixed;width:240px;padding:0;border:0;font-size:16px;opacity:0;pointer-events:none}#s{color:#cfe0fb}</style></head><body>
-<div id="p"><canvas id="c" tabindex="0"></canvas><input id="t" tabindex="-1" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="[[Keyboard]]"><div id="k"><button type="button" data-k="4" aria-label="[[Back]]" title="[[Back]]"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 4 6 12l11 8z"/></svg></button><button type="button" data-k="3" aria-label="[[Home]]" title="[[Home]]"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/></svg></button><button type="button" id="g" aria-label="[[Quick settings]]" title="[[Quick settings]]"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="dots" d="M12 5.5v.01M12 12v.01M12 18.5v.01"/></svg></button></div></div>
+<div id="p"><div id="w"><canvas id="c" tabindex="0"></canvas><canvas id="o" aria-hidden="true" hidden></canvas></div><input id="t" tabindex="-1" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="[[Keyboard]]"><div id="k"><button type="button" data-k="4" aria-label="[[Back]]" title="[[Back]]"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 4 6 12l11 8z"/></svg></button><button type="button" data-k="3" aria-label="[[Home]]" title="[[Home]]"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/></svg></button><button type="button" id="g" aria-label="[[Quick settings]]" title="[[Quick settings]]"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="dots" d="M12 5.5v.01M12 12v.01M12 18.5v.01"/></svg></button></div></div>
 <div id="s"><span id="m">[[Connecting]]</span><button type="button" id="kb">[[Keyboard]]</button></div>
 <script>
 const $ = i => document.getElementById(i), c = $('c'), g = c.getContext('2d', { alpha: false });
@@ -23,14 +23,17 @@ const hear = d => {   // 48 kHz, left and right in turn; pieces follow each othe
   if (heard < t + .01) heard = t + .06; else if (heard > t + .4) return;
   const s = ac.createBufferSource(); s.buffer = b; s.connect(ac.destination); s.start(heard); heard += n / 48000;
 };
+// another page has the screen: this one waits until somebody wants it here
+let taken = false;
+addEventListener('pointerdown', () => { if (taken) { taken = false; open(); } }, true);
 function open() {
   ws = new WebSocket('ws://' + location.host + '/ws'); ws.binaryType = 'arraybuffer'; ws.onopen = () => { if (ac) say('sound'); resetPad(); resumePad(); };
-  ws.onclose = () => { resetPad(); $('m').textContent = `[[Disconnected, trying again]]`; setTimeout(open, 400); };
+  ws.onclose = () => { resetPad(); if (taken) { $('m').textContent = `[[Another page shows the screen now. Click here to have it back.]]`; return; } $('m').textContent = `[[Disconnected, trying again]]`; setTimeout(open, 400); };
   ws.addEventListener('message', e => { if (typeof e.data === 'string' && e.data.startsWith('url http') && confirm(`[[An app wants to open this page in the browser:]]\n\n` + e.data.slice(4, 304))) window.open(e.data.slice(4), '_blank', 'noopener'); });
   ws.onmessage = e => {
-    if (typeof e.data === 'string') { const [k, ...r] = e.data.split(' '), v = r.join(' '); if (k === 'mem') $('m').textContent = v; else if (k === 'window' && v === 'full') full(); else if (k === 'language') location.reload(); else if (k === 'more') more && more(); else if (k === 'typing') { typing = v === '1'; half = false; $('t').value = last = ''; $('t').blur(); (typing ? $('t') : c).focus(); } else if (k === 'caret') place(v.split(' ').map(Number)); else if (k === 'keyboard' && v === '1') { $('t').value = last = ''; $('t').focus(); } else if (k === 'keyboard' && !typing) c.focus(); return; }
+    if (typeof e.data === 'string') { const [k, ...r] = e.data.split(' '), v = r.join(' '); if (k === 'mem') $('m').textContent = v; else if (k === 'taken') taken = true; else if (k === 'window' && v === 'full') full(); else if (k === 'language') location.reload(); else if (k === 'more') more && more(); else if (k === 'typing') { typing = v === '1'; half = false; $('t').value = last = ''; $('t').blur(); (typing ? $('t') : c).focus(); } else if (k === 'caret') place(v.split(' ').map(Number)); else if (k === 'keyboard' && v === '1') { $('t').value = last = ''; $('t').focus(); } else if (k === 'keyboard' && !typing) c.focus(); return; }
     // u16 screen w, h, then x, y, w, h of the changed part; rows of runs (count, colour)
-    if (!new Uint16Array(e.data, 0, 1)[0]) return hear(new Int16Array(e.data, 4));
+    if (!new Uint16Array(e.data, 0, 1)[0]) return new Uint16Array(e.data, 2, 1)[0] ? over(e.data) : hear(new Int16Array(e.data, 4));
     const h = new Uint16Array(e.data, 0, 6), d = new Uint32Array(e.data, 12), [W, H, x, y, w, n] = h;
     if (c.width !== W || c.height !== H || !img) { c.width = W; c.height = H; c.style.aspectRatio = W + '/' + H; c.style.setProperty('--a', W / H); c.classList.toggle('lie', W > H); img = g.createImageData(W, H); px = new Uint32Array(img.data.buffer); }
     let i = 0;
@@ -39,6 +42,29 @@ function open() {
     say('ok');
   };
 }
+// what lies above the picture, in pixels of the monitor: where its lower right corner is on the device, and how big it is
+let pane = 0;
+const lie = () => {
+  const q = $('o');
+  q.hidden = !pane;
+  if (!pane) return;
+  const [x, y, w, h] = pane, r = c.getBoundingClientRect(), k = Math.min(r.width / c.width, r.height / c.height), p = pr();
+  Object.assign(q.style, { width: w / p + 'px', height: h / p + 'px', left: (r.left + r.right) / 2 + (x - c.width / 2) * k - w / p + 'px', top: (r.top + r.bottom) / 2 + (y - c.height / 2) * k - h / p + 'px' });
+};
+const over = b => {
+  const q = $('o');
+  if (b.byteLength < 12) { pane = 0; q.width = q.height = 1; return lie(); }
+  pane = [...new Uint16Array(b, 4, 4)];
+  const [, , w, h] = pane, d = new Uint32Array(b, 12), a = new Uint32Array(w * h);
+  for (let i = 0, n = 0; n < a.length;) { const k = d[i++]; if (k & 0x80000000) { const m = k & 0xffff; a.set(d.subarray(i, i + m), n); i += m; n += m; } else { a.fill(d[i++], n, n + k); n += k; } }
+  // (a canvas does not want colours that are multiplied with alpha)
+  const s = new Uint8ClampedArray(a.buffer);
+  for (let i = 3; i < s.length; i += 4) if (s[i] && s[i] < 255) for (let k = 1; k < 4; k++) s[i - k] = Math.min(255, s[i - k] * 255 / s[i]);
+  q.width = w; q.height = h;
+  q.getContext('2d').putImageData(new ImageData(s, w, h), 0, 0);
+  lie();
+};
+addEventListener('scroll', lie);
 // files that are dropped here go to the device in pieces, each one when the last one is written
 let more;
 const put = async f => {
@@ -56,7 +82,7 @@ const at = e => { const r = c.getBoundingClientRect(), k = Math.min(r.width / c.
 let tapped = [0, 0];
 const place = ([l, t, r, b]) => { if (b - t > c.height / 7) [l, t, b] = [tapped[0], tapped[1] - 20, tapped[1] + 20]; const q = c.getBoundingClientRect(), k = Math.min(q.width / c.width, q.height / c.height), s = $('t').style; s.left = q.left + (q.width - k * c.width) / 2 + l * k + 'px'; s.top = q.top + (q.height - k * c.height) / 2 + t * k + 'px'; s.height = Math.max(8, (b - t) * k) + 'px'; };
 c.onmousedown = e => { if (typing) e.preventDefault(); };
-c.onpointerdown = e => { if (e.button) return; if (half) { $('t').blur(); $('t').focus(); } listen(); down = true; tapped = at(e).split(' ').map(Number); c.setPointerCapture(e.pointerId); say('t 0 ' + at(e)); };
+c.onpointerdown = e => { if (e.button) return; if (half) { $('t').blur(); $('t').focus(); } down = true; tapped = at(e).split(' ').map(Number); c.setPointerCapture(e.pointerId); say('t 0 ' + at(e)); listen(); };
 c.onpointermove = e => down && say('t 2 ' + at(e));
 c.onpointerup = e => { if (down) { down = false; say('t 1 ' + at(e)); } };
 c.onpointercancel = e => { if (down) { down = false; say('t 3 ' + at(e)); } };
@@ -82,9 +108,14 @@ const rest = () => { for (const k of held.values()) say(`k 1 ${k} 0`); held.clea
 const ku = e => { const k = held.get(which(e)); if (k) { e.preventDefault(); held.delete(which(e)); say(`k 1 ${k} ${+e.shiftKey}`); } if (e.key === 'Meta') rest(); };
 const kd = e => { if (e.key === 'F10') { e.preventDefault(); say('meter'); return; } if (e.key === 'F9' && e.ctrlKey && e.shiftKey) { e.preventDefault(); if (!e.repeat) key(139, 0x3001); return; } if (e.metaKey || e.altKey || e.isComposing || e.ctrlKey && e.code !== 'ControlLeft') return; const k = held.get(which(e)) || code(e); if (k) { e.preventDefault(); held.set(which(e), k); say(`k 0 ${k} ${+e.shiftKey}`); $('t').value = last = ''; } else if (e.key.length === 1 && e.target !== $('t')) { e.preventDefault(); say('x ' + e.key); } };
 for (const x of [c, $('t')]) { x.addEventListener('keydown', kd); x.addEventListener('keyup', ku); x.addEventListener('blur', rest); }
-$('g').onclick = () => { say('quick'); c.focus(); };
+// so many pixels of the monitor are an inch here, and so many are as wide as one of the device: the quick settings are as sharp as the monitor and do not grow with the picture
+const pr = () => window.devicePixelRatio || 1, look = () => { const r = c.getBoundingClientRect(); return Math.round(160 * pr()) + ' ' + Math.max(.1, Math.min(r.width / c.width, r.height / c.height) * pr()).toFixed(4); };
+// (nobody needs to hear of another size before they have been opened)
+let opened = false;
+$('g').onclick = () => { opened = true; say('quick ' + look()); c.focus(); };
+addEventListener('resize', () => { lie(); if (opened || pane) say('spread ' + look()); });
 // (chosen in the settings, a moment after the click that the browser wants to see)
-const full = () => { (document.fullscreenElement ? document.exitFullscreen() : c.requestFullscreen()).catch(() => { }); c.focus(); };
+const full = () => { (document.fullscreenElement ? document.exitFullscreen() : $('w').requestFullscreen()).catch(() => { }); c.focus(); };
 $('t').addEventListener('compositionstart', () => { half = true; last = $('t').value; say('c '); });
 $('t').addEventListener('compositionupdate', e => { if (half) say('c ' + e.data); });
 $('t').addEventListener('compositionend', e => { if (!half) return; half = false; say((e.data ? 'x ' : 'c ') + e.data); $('t').value = last = ''; });

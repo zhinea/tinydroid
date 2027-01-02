@@ -90,7 +90,7 @@ own! {
     glReadPixels(x: i32, y: i32, w: i32, h: i32, f: u32, t: u32, p: *mut u8); glPixelStorei(e: u32, v: i32); glViewport(x: i32, y: i32, w: i32, h: i32); glScissor(x: i32, y: i32, w: i32, h: i32);
     glActiveTexture(e: u32); glBindTexture(t: u32, n: u32); glTexParameteri(t: u32, e: u32, v: i32); glTexImage2D(t: u32, l: i32, i: i32, w: i32, h: i32, b: i32, f: u32, y: u32, p: *const u8); glTexSubImage2D(t: u32, l: i32, x: i32, y: i32, w: i32, h: i32, f: u32, k: u32, p: *const u8); glTexImage3D(t: u32, l: i32, i: i32, w: i32, h: i32, d: i32, b: i32, f: u32, y: u32, p: *const u8); glTexSubImage3D(t: u32, l: i32, x: i32, y: i32, z: i32, w: i32, h: i32, d: i32, f: u32, k: u32, p: *const u8);
     glShaderSource(s: u32, n: i32, p: *const *const c_char, l: *const i32); glGetShaderiv(s: u32, e: u32, p: *mut i32); glGetShaderInfoLog(s: u32, n: i32, l: *mut i32, p: *mut u8); glLinkProgram(p: u32); glGetProgramiv(p: u32, e: u32, v: *mut i32); glGetProgramInfoLog(s: u32, n: i32, l: *mut i32, p: *mut u8); glGetAttachedShaders(p: u32, n: i32, c: *mut i32, s: *mut u32); glGetUniformLocation(p: u32, n: *const c_char) -> i32; glGetUniformiv(p: u32, l: i32, v: *mut i32);
-    glCreateShader(k: u32) -> u32; glCompileShader(s: u32); glDeleteShader(s: u32); glCreateProgram() -> u32; glAttachShader(p: u32, s: u32); glUseProgram(p: u32); glUniform4f(l: i32, x: f32, y: f32, z: f32, w: f32); glDrawArrays(k: u32, a: i32, n: i32); glBlendFunc(s: u32, d: u32); glGenTextures(n: i32, p: *mut u32);
+    glCreateShader(k: u32) -> u32; glCompileShader(s: u32); glDeleteShader(s: u32); glCreateProgram() -> u32; glAttachShader(p: u32, s: u32); glUseProgram(p: u32); glUniform4f(l: i32, x: f32, y: f32, z: f32, w: f32); glDrawArrays(k: u32, a: i32, n: i32); glBlendFunc(s: u32, d: u32); glGenTextures(n: i32, p: *mut u32); glIsTexture(n: u32) -> u8;
 }
 /// One function of the application's: where the driver has it, which of its arguments are floats, how many numbers of 32 bits share the stack, and what we do instead
 #[derive(Clone, Copy)]
@@ -182,6 +182,8 @@ impl Card {
         // the big one does not list what every OpenGL ES 3 has
         for f in [0x9274, 0x9275, 0x9276, 0x9277, 0x9278, 0x9279, 0x9270, 0x9271, 0x9272, 0x9273, 0x8d64] { if !packed.contains(&f) { packed.push(f); } }
         let has = |n: &str| have.iter().any(|h| h == n);
+        // before 3.2 a driver of OpenGL ES refuses these without the ending of their extension, although it has an address for them
+        if es && ver < (3, 2) { for e in ["EXT", "OES", "KHR"] { for (x, l) in LATER { if has(&format!("GL_{e}_{x}")) { for n in *l { let p = c.drv.address(&CString::new(format!("{n}{e}")).unwrap()); if p != 0 { c.f[api::find(n).unwrap()].at = p; } } } } } }
         let mut exts: Vec<&str> = if es { PLAIN.split(' ').filter(|n| has(n)).collect() } else { api::EXT2.split(' ').chain(api::EXT3.trim().split(' ')).collect() };
         for (n, ask) in ALSO { if !exts.contains(n) && (ask.is_empty() || ask.split(' ').any(&has)) { exts.push(n); } }
         c.exts = exts.join(" ");
@@ -202,6 +204,39 @@ impl Card {
         let l: [(u32, usize, usize); 6] = if pack { [(0x0d05, s.align, d.align), (0x0d02, s.row, 0), (0x0d04, s.skip[0], 0), (0x0d03, s.skip[1], 0), (0, 0, 0), (0, 0, 0)] } else { [(0x0cf5, s.align, d.align), (0x0cf2, s.row, 0), (0x806e, s.rows, 0), (0x0cf4, s.skip[0], 0), (0x0cf3, s.skip[1], 0), (0x806d, s.skip[2], 0)] };
         for (e, own, want) in l { if own != want { self.glPixelStorei(e, if back { own } else { want } as i32); } }
         if buf != 0 { self.glBindBuffer(t, if back { buf } else { 0 }); }
+    }
+}
+/// Extensions whose functions are part of OpenGL ES only since 3.2
+const LATER: &[(&str, &[&str])] = &[("draw_elements_base_vertex", &["glDrawElementsBaseVertex", "glDrawRangeElementsBaseVertex", "glDrawElementsInstancedBaseVertex"]), ("draw_buffers_indexed", &["glEnablei", "glDisablei", "glIsEnabledi", "glBlendEquationi", "glBlendEquationSeparatei", "glBlendFunci", "glBlendFuncSeparatei", "glColorMaski"]), ("robustness", &["glGetGraphicsResetStatus", "glReadnPixels", "glGetnUniformfv", "glGetnUniformiv", "glGetnUniformuiv"])];
+#[cfg(test)]
+mod later_tests {
+    use super::*;
+    /// A driver of OpenGL ES 3.x with these extensions. Like Mesa's, it has an address for every name: 2 if the name ends like an extension, otherwise 1, and real ones for what is asked at the start.
+    struct Es(i32, &'static [&'static CStr]);
+    thread_local! { static ES: Cell<(i32, &'static [&'static CStr])> = const { Cell::new((0, &[])) }; }
+    impl Driver for Es {
+        fn create(&mut self, _: u64) -> u64 { 1 }
+        fn destroy(&mut self, _: u64) {}
+        fn current(&mut self, _: u64) -> bool { true }
+        fn es(&self) -> bool { true }
+        fn address(&mut self, n: &CStr) -> usize {
+            extern "system" fn error() -> u32 { 0 }
+            extern "system" fn string(_: u32) -> *const c_char { c"".as_ptr() }
+            extern "system" fn stringi(_: u32, i: u32) -> *const c_char { ES.get().1[i as usize].as_ptr() }
+            extern "system" fn integer(e: u32, p: *mut i32) { unsafe { *p = match e { 0x821b => 3, 0x821c => ES.get().0, 0x821d => ES.get().1.len() as i32, _ => 0 } } }
+            ES.set((self.0, self.1));
+            match n.to_str().unwrap() { "glGetError" => error as *const () as usize, "glGetString" => string as *const () as usize, "glGetStringi" => stringi as *const () as usize, "glGetIntegerv" => integer as *const () as usize, n => 1 + ["EXT", "OES", "KHR"].iter().any(|e| n.ends_with(e)) as usize }
+        }
+    }
+    #[test]
+    fn functions_of_extensions_in_an_older_context() {
+        let at = |minor, exts, n: &str| Card::look(Box::new(Es(minor, exts)), 1).unwrap().f[api::find(n).unwrap()].at;
+        for (exts, n) in [(&[c"GL_EXT_draw_elements_base_vertex"], "glDrawElementsBaseVertexEXT"), (&[c"GL_OES_draw_buffers_indexed"], "glBlendFunciOES"), (&[c"GL_KHR_robustness"], "glReadnPixelsKHR")] {
+            assert_eq!(at(0, exts, n), 2, "OpenGL ES 3.0 knows {n} only by this name");
+            assert_eq!(at(2, exts, n), 1, "OpenGL ES 3.2 has {n} without the ending");
+            assert_eq!(at(0, &[], n), 1, "nobody promised {n}");
+            assert_eq!(at(0, exts, "glDrawElements"), 1);
+        }
     }
 }
 /// Extensions that need no functions, or only such as we pass on
@@ -510,7 +545,8 @@ pub fn upload(c: &mut Context, f: impl FnOnce(&mut Context)) {
 /// A texture that an image of EGL is made of
 #[derive(Clone)]
 pub struct Of(Rc<Group>, u32);
-pub fn image(c: &Context, n: u32) -> Of { Of(c.gpu.as_ref().unwrap().g.clone(), n) }
+/// None: there is no such texture. We keep no list of them, so the driver has to say it.
+pub fn image(c: &Context, n: u32) -> Option<Of> { let (g, d) = (c.gpu.as_ref().unwrap(), card()); d.now(g.h); (d.glIsTexture(n) != 0).then(|| Of(g.g.clone(), n)) }
 /// The texture that is bound becomes the same as the one of the image. False: that one belongs to contexts which have nothing in common with this one, and there is no way to it.
 pub fn same(c: &mut Context, target: u32, Of(of, n): &Of) -> bool {
     if !c.gpu.as_ref().is_some_and(|g| Rc::ptr_eq(&g.g, of)) { return false; }
@@ -810,5 +846,16 @@ mod tests {
             glBlitFramebuffer(a: u32, b: u32, c: u32, d: u32, e: u32, f: u32, g: u32, h: u32, m: u32, l: u32);
             glCopyImageSubData(s: u32, t: u32, l: u32, x: u32, y: u32, z: u32, d: u32, u: u32, m: u32, p: u32, q: u32, r: u32, w: u32, h: u32, k: u32);
         }
+    }
+    thread_local! { static CUR: Cell<u64> = const { Cell::new(0) }; }
+    struct Fake;
+    impl Driver for Fake { fn create(&mut self, _: u64) -> u64 { 0 } fn destroy(&mut self, _: u64) {} fn current(&mut self, c: u64) -> bool { CUR.set(c); true } fn address(&mut self, _: &CStr) -> usize { 0 } fn es(&self) -> bool { true } }
+    /// Only the driver knows which textures there are, and each context may have others.
+    #[test]
+    fn images_of_textures_that_are_there() {
+        extern "system" fn is(n: u32) -> u8 { (CUR.get() == n as u64) as u8 }
+        unsafe { CARD = Some(Box::new(Card { drv: Box::new(Fake), cur: 0, k: 0, f: vec![], o: Own { glIsTexture: is as *const () as usize, ..Default::default() }, es: true, ver: (3, 0), name: String::new(), short: 0, exts: String::new(), packed: vec![], bgra: true, astc: true, lag: Lag::default() })); }
+        let [a, b] = [1, 2].map(|h| { let mut c = Context::new(2, None); c.gpu = Some(Box::new(Gpu { h, g: Default::default(), fbs: vec![], zero: [0; 2], packb: Default::default(), tex: vec![], video: false, sized: false })); c });
+        assert_eq!([(&a, 1), (&a, 2), (&b, 1), (&b, 2)].map(|(c, n)| image(c, n).is_some()), [true, false, false, true]);
     }
 }

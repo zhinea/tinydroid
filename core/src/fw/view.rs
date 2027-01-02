@@ -52,12 +52,17 @@ fn came(vm: &mut Vm, parcel: Ref) -> Option<SurfRc> { let p = native_of(vm, parc
 /// `held`: the host could not take the last change. `band`: the lines that are drawn. `grab`: somebody wants all of it.
 /// `turn`: how the device is held, in quarters from the way it was made; `w` and `h` are what one sees then. `wait`: it was
 /// just turned, and until then nothing is shown, so that nobody sees windows that have the old size.
-pub struct Screen { pub w: i32, pub h: i32, pub dpi: i32, pub fmt: Fmt, pub seq: u32, pub damage: IRect, pub on: bool, pub held: bool, /* until when a device without a window shows nothing */ pub empty: u64, pub turn: i32, pub wait: u64, band: Vec<u8>, grab: Grab, /* the graphics card has put the last picture into the window */ straight: bool, /* what lies above the picture of the graphics card; None: not drawn since it changed */ above: Option<Rc<crate::gl::host::Above>>, /* whose picture that was */ front: Option<Weak<RefCell<Surf>>>, /* how often it was looked for what changed */ pub round: u32, /* for tests: what a host has seen so far */ proof: Option<Box<proof::Proof>> }
+pub struct Screen { pub w: i32, pub h: i32, pub dpi: i32, pub fmt: Fmt, pub seq: u32, pub damage: IRect, pub on: bool, pub held: bool, /* until when a device without a window shows nothing */ pub empty: u64, pub turn: i32, pub wait: u64, band: Vec<u8>, grab: Grab, /* the graphics card has put the last picture into the window */ straight: bool, /* what lies above the picture of the graphics card; None: not drawn since it changed */ above: Option<Rc<crate::gl::host::Above>>, /* whose picture that was */ front: Option<Weak<RefCell<Surf>>>, /* how often it was looked for what changed */ pub round: u32, /* what lies above everything in the pixels of the monitor */ lens: Option<Box<Lens>>, /* for tests: what a host has seen so far */ proof: Option<Box<proof::Proof>> }
+/// A view that is as sharp as the monitor although the device has fewer pixels (the quick settings). It was laid out in pixels of the monitor and made smaller to fit; here it is drawn
+/// once more as it was laid out, for a host that can show it above the picture. `of`: the window, and how many pictures it had when that was done. `on`: the host has it now.
+struct Lens { node: Weak<RefCell<Node>>, of: (u64, u64), on: bool }
+/// That picture: RGBA, multiplied with alpha. Its lower right corner is there on the device.
+pub struct Pane<'a> { pub r: i32, pub b: i32, pub w: i32, pub h: i32, pub px: &'a [u32] }
 #[derive(Default)]
 enum Grab { #[default] No, Wanted, Done(Vec<u32>) }
 /// Lines that are drawn at a time
 const BAND: i32 = 128;
-impl Default for Screen { fn default() -> Screen { Screen { w: 540, h: 960, dpi: 240, fmt: Fmt::Rgba, seq: 0, damage: IRect::default(), on: true, held: false, empty: 0, turn: 0, wait: 0, band: vec![], grab: Grab::No, straight: false, above: None, front: None, round: 0, proof: None } } }
+impl Default for Screen { fn default() -> Screen { Screen { w: 540, h: 960, dpi: 240, fmt: Fmt::Rgba, seq: 0, damage: IRect::default(), on: true, held: false, empty: 0, turn: 0, wait: 0, band: vec![], grab: Grab::No, straight: false, above: None, front: None, round: 0, lens: None, proof: None } } }
 impl Screen {
     pub fn set(&mut self, w: i32, h: i32, dpi: i32, fmt: Fmt) { *self = Screen { w, h, dpi, fmt, ..Default::default() }; self.damage = IRect::new(0, 0, w, h); }
     /// Width and height the way it was made
@@ -114,6 +119,9 @@ pub fn rt_frame(vm: &mut Vm) {
 }
 /// The app has just drawn everything that there is: nothing is left of what the compositor was to do until now.
 fn rt_over(vm: &mut Vm) {
+    // During rotation the draw can precede finishDrawing. The compositor still
+    // needs its timer to show the new size if the app draws nothing else.
+    if vm.ext.fw.screen.wait != 0 { return; }
     if vm.ext.fw.rt_at == 0 || vm.ext.fw.rt_at > vm.host.now() { return; }
     vm.ext.fw.rt_at = 0;
     let l = vm.ext.fw.main_looper as usize;
@@ -273,6 +281,7 @@ pub fn compose(vm: &mut Vm) -> bool {
     let (items, more, drawn) = look(vm, &vis, &full);
     let new = plan(&items, &full, &more, true);
     vm.ext.fw.ledger.add(LOOK, began);
+    lens(vm, &vis);
     if new.paint.is_empty() && new.copy.is_empty() { return false; }
     crate::gfx::again::turn();
     // all nodes say now that they are on this picture: whoever does not show it has to remember what is missing
@@ -280,7 +289,9 @@ pub fn compose(vm: &mut Vm) -> bool {
     if let Grab::Wanted = vm.ext.fw.screen.grab {
         let mut p = vec![0u32; (full.w() * full.h()) as usize];
         let open = if vis.iter().any(|v| v.secret()) { Some(vis.iter().map(|v| v.black()).collect::<Vec<_>>()) } else { None };
+        let apart = vm.ext.fw.screen.lens.as_ref().and_then(|l| l.node.upgrade()).filter(|n| std::mem::take(&mut n.borrow_mut().apart));
         paint(vm, open.as_deref().unwrap_or(&vis), &full, p.as_mut_ptr() as *mut u8, full.w() as usize * 4, Fmt::Rgba);
+        if let Some(n) = apart { n.borrow_mut().apart = true; }
         for x in &mut p { *x |= 0xff00_0000; }
         vm.ext.fw.screen.grab = Grab::Done(p);
     }
@@ -343,6 +354,34 @@ pub fn compose(vm: &mut Vm) -> bool {
     // photos that have just gone from the screen, while it moves: whoever keeps the memory looks too seldom for that
     if !vm.ext.fw.photos.is_empty() && !vm.ext.fw.game && crate::hands::near() { let now = vm.host.now(); super::graphics::leave(vm, now); }
     true
+}
+/// Draw what the host shows above the picture, if it is not as it was.
+fn lens(vm: &mut Vm, vis: &[Vis]) {
+    let Some(mut l) = vm.ext.fw.screen.lens.take() else { return };
+    // (the newest one: while it takes the place of another both are there)
+    let of = vis.iter().rev().find_map(|v| { let s = v.s.borrow(); (s.name == "Quick").then_some((s.id, s.frames)) });
+    let (Some(n), Some(of)) = (l.node.upgrade(), of) else {
+        // gone, or not there yet
+        if l.on { vm.host.over(None); } else { vm.ext.fw.screen.lens = Some(l); }
+        return;
+    };
+    let (w, h, r, b) = { let n = n.borrow(); (n.w() as i32, n.h() as i32, n.r, n.b) };
+    if n.borrow().valid && w > 0 && h > 0 && (l.of != of || vm.ext.fw.anims.moving()) {
+        let mut px = vec![0u32; (w * h) as usize];
+        let (was, k) = { let mut n = n.borrow_mut(); (std::mem::take(&mut n.apart), (std::mem::replace(&mut n.sx, 1.), std::mem::replace(&mut n.sy, 1.))) };
+        let mut c = Ren::new(Target { p: px.as_mut_ptr() as *mut u8, w, h, stride: w as usize * 4, fmt: Fmt::Rgba }, IRect::new(0, 0, w, h));
+        c.op(&Op::Concat(Box::new(Matrix::translate((w - r) as f32, (h - b) as f32))));
+        c.node(&n);
+        while c.restore() {}
+        c.settle();
+        drop(c);
+        let on = vm.host.over(Some(&Pane { r, b, w, h, px: &px }));
+        { let mut n = n.borrow_mut(); n.apart = on; (n.sx, n.sy) = k; }
+        (l.of, l.on) = (of, on);
+        // the picture was painted with it, or without
+        if on != was { let s = &mut vm.ext.fw.screen; s.damage = IRect::new(0, 0, s.w, s.h); rt_schedule(vm); }
+    }
+    vm.ext.fw.screen.lens = Some(l);
 }
 /// Paint these parts and give them to the host, some lines at a time. `seen`: the picture for tests gets them, too. Returns the ns
 /// that painting took.
@@ -776,6 +815,15 @@ pub fn register(n: &mut Nats) {
         if h != 0 && node(h).borrow().z() != 0. && vm.get_field(p, "format") as i32 == -1 { vm.set_field(p, "format", -3i32 as u32 as u64); }
         Ok(0)
     });
+    n.class("Ltinydroid/Sys;");
+    n.n("sharp", |vm, a| {
+        let h = if a.r(0) == 0 { 0 } else { let r = vm.get_field(a.r(0), "mRenderNode") as Ref; native_of(vm, r, "mNativeRenderNode") };
+        let s = &mut vm.ext.fw.screen;
+        // (the host keeps what it has until the new one is there, or until it is clear that none comes)
+        let on = s.lens.as_ref().is_some_and(|l| l.on);
+        s.lens = if h != 0 || on { Some(Box::new(Lens { node: if h != 0 { Rc::downgrade(node(h)) } else { Weak::new() }, of: (0, 0), on })) } else { None };
+        Ok(0)
+    });
     n.class("Landroid/view/SurfaceSession;");
     n.n("nativeCreate", |_, _| Ok(1));
     n.n("nativeDestroy", |_, _| Ok(0));
@@ -1107,4 +1155,32 @@ pub fn register(n: &mut Nats) {
     }
     n.n("nativeGetMatrix", |vm, a| { let m = cm(cam(vm, a.r(0))); let w = m.0[8]; let mut m = m; if w != 0. { for v in m.0.iter_mut() { *v /= w; } } *mx(a.j(1)) = m; Ok(0) });
     n.n("nativeApplyToCanvas", |vm, a| { let m = cm(cam(vm, a.r(0))); cv(a.j(1)).emit(Op::Concat(Box::new(m))); Ok(0) });
+}
+
+#[test]
+fn a_deferred_rotation_keeps_its_timer() {
+    struct Clock;
+    impl Host for Clock {
+        fn now(&self) -> u64 { 100 }
+        fn wall_ms(&self) -> i64 { 0 }
+        fn log(&mut self, _: i32, _: &str, _: &str) {}
+        fn random(&mut self, _: &mut [u8]) {}
+    }
+    let mut vm = Vm::new(Box::new(Clock));
+    vm.ext.fw.main_looper = 1;
+    vm.ext.fw.loopers = vec![Looper::default(), Looper::default()];
+    // The app and compositor are due together. The app draws first, before finishDrawing.
+    vm.ext.fw.rt_at = 100;
+    vm.ext.fw.loopers[1].timers = vec![(100, 0), (200, 7)];
+    vm.ext.fw.screen.seq = 1;
+    turn(&mut vm, 1);
+    assert!(!compose(&mut vm));
+    rt_over(&mut vm);
+    assert_eq!(vm.ext.fw.rt_at, 100);
+    assert_eq!(vm.ext.fw.loopers[1].timers, [(100, 0), (200, 7)]);
+    // Once the screen has turned an ordinary draw consumes only the compositor timer.
+    vm.ext.fw.screen.wait = 0;
+    rt_over(&mut vm);
+    assert_eq!(vm.ext.fw.rt_at, 0);
+    assert_eq!(vm.ext.fw.loopers[1].timers, [(200, 7)]);
 }

@@ -30,21 +30,22 @@ public abstract class Web implements WebViewFactoryProvider {
     public TracingController getTracingController() { if (tr == null) tr = Sys.implement(TracingController.class); return tr; }
     public ClassLoader getWebViewClassLoader() { return Web.class.getClassLoader(); }
 
+    static final String NAME = "com.android.webview";
     /** What draws web pages, as a package: apps want to know its version before they make a page. */
+    static android.content.pm.PackageInfo packageInfo() {
+        android.content.pm.PackageInfo p = new android.content.pm.PackageInfo();
+        android.content.pm.ApplicationInfo a = p.applicationInfo = new android.content.pm.ApplicationInfo();
+        a.packageName = p.packageName = NAME; a.processName = NAME; a.nonLocalizedLabel = "Android System WebView"; a.enabled = true; a.uid = android.os.Process.SYSTEM_UID;
+        a.flags = android.content.pm.ApplicationInfo.FLAG_SYSTEM | android.content.pm.ApplicationInfo.FLAG_INSTALLED | android.content.pm.ApplicationInfo.FLAG_HAS_CODE;
+        a.minSdkVersion = 21; a.targetSdkVersion = Build.VERSION.SDK_INT;
+        p.versionName = WebEngine.version();
+        // the way Chromium counts: 138.0.7204.63 is 720406300
+        String[] v = p.versionName.split("\\.");
+        try { p.setLongVersionCode(Long.parseLong(v[2]) * 100000 + Long.parseLong(v[3]) * 100); } catch (RuntimeException e) { }
+        return p;
+    }
     abstract static class Update extends IWebViewUpdateService.Stub {
-        static final String NAME = "com.android.webview";
-        public android.content.pm.PackageInfo getCurrentWebViewPackage() {
-            android.content.pm.PackageInfo p = new android.content.pm.PackageInfo();
-            android.content.pm.ApplicationInfo a = p.applicationInfo = new android.content.pm.ApplicationInfo();
-            a.packageName = p.packageName = NAME; a.processName = NAME; a.nonLocalizedLabel = "Android System WebView"; a.enabled = true; a.uid = android.os.Process.SYSTEM_UID;
-            a.flags = android.content.pm.ApplicationInfo.FLAG_SYSTEM | android.content.pm.ApplicationInfo.FLAG_INSTALLED | android.content.pm.ApplicationInfo.FLAG_HAS_CODE;
-            a.minSdkVersion = 21; a.targetSdkVersion = Build.VERSION.SDK_INT;
-            p.versionName = WebEngine.version();
-            // the way Chromium counts: 138.0.7204.63 is 720406300
-            String[] v = p.versionName.split("\\.");
-            try { p.setLongVersionCode(Long.parseLong(v[2]) * 100000 + Long.parseLong(v[3]) * 100); } catch (RuntimeException e) { }
-            return p;
-        }
+        public android.content.pm.PackageInfo getCurrentWebViewPackage() { return packageInfo(); }
         public String getCurrentWebViewPackageName() { return NAME; }
         public WebViewProviderInfo[] getAllWebViewPackages() { return new WebViewProviderInfo[] { new WebViewProviderInfo(NAME, "Android System WebView", true, true, null) }; }
         public WebViewProviderInfo[] getValidWebViewPackages() { return getAllWebViewPackages(); }

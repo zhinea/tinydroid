@@ -1,0 +1,27 @@
+name: An idea
+description: Something that Tinydroid cannot do yet
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes: { value: "One idea for each issue, please. The [roadmap](https://github.com/zhinea/tinydroid/blob/main/docs/roadmap.md) says what is planned." }
+  - type: textarea
+    id: need
+    attributes: { label: What you want to do, description: "What is missing for that today? An example helps more than the name of a feature." }
+    validations: { required: true }
+  - type: textarea
+    id: how
+    attributes: { label: How it could work, description: "If you have an idea for it. A picture is fine." }
+  - type: dropdown
+    id: system
+    attributes: { label: Where, multiple: true, options: [Everywhere, Windows, Linux, Browser, macOS] }
+    validations: { required: true }
+  - type: dropdown
+    id: help
+    attributes: { label: Would you like to build it, options: ["No", "Yes", "Yes, with some help"] }
+    validations: { required: true }
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: What Tinydroid does not do
+      options:
+        - { label: "It is not about Google services, several devices on one computer, containers, root or automation of released apps. [Why not](https://github.com/zhinea/tinydroid/blob/main/docs/usage.md#what-tinydroid-does-not-do-and-why)", required: true }

@@ -29,12 +29,26 @@ public final class Share extends Activity {
     static boolean asked(Intent i) { if (i.getComponent() != null || i.getPackage() != null) return false; if (Intent.ACTION_CHOOSER.equals(i.getAction())) { Intent x = i.getParcelableExtra(Intent.EXTRA_INTENT); return x != null; } return takes(i); }
     static Intent sheet(Intent i) { return new Intent().setComponent(new ComponentName("android", "tinydroid.Share")).putExtra(Intent.EXTRA_INTENT, i); }
 
+    /** Would files get lost if the app that takes this opened at once? An address in an extra does not travel, and nobody answers for those of this app any more. */
+    static boolean carries(Intent i) {
+        for (Uri u : streams(i)) {
+            if (u != i.getData()) return true;
+            ProviderInfo p = "content".equals(u.getScheme()) ? Pm.get().resolveContentProvider(u.getAuthority(), 0, 0) : null;
+            if (p != null && p.packageName.equals(Pm.get().app.packageName) && (p.exported || (i.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0)) return true;
+        }
+        return false;
+    }
+    /** It is clear which app gets this: nobody is asked, only the files are copied. */
+    static Intent give(Intent i, String pkg) { return sheet(i).putExtra(GIVE, pkg); }
+    private static final String GIVE = "tinydroid.give";
+    private Apps.App to;
+
     /** Several activities take this: somebody has to say which. */
     static Intent which(Intent i, String type) { return sheet(i).putExtra(WHICH, true).putExtra("type", type); }
     private static final String WHICH = "tinydroid.which";
     private void those(String type) {
         PackageManager pm = getPackageManager();
-        List<ResolveInfo> l = Pm.get().activities(what, type, 0x10000);
+        List<ResolveInfo> l = Pm.get().activities(what, type, 0x10000, true);
         for (ResolveInfo r : l) {
             if (r.priority != l.get(0).priority) break;
             CharSequence n = r.loadLabel(pm), app = r.activityInfo.applicationInfo.loadLabel(pm);
@@ -76,6 +90,9 @@ public final class Share extends Activity {
         super.onCreate(b);
         what = getIntent().getParcelableExtra(Intent.EXTRA_INTENT);
         if (what == null) { finish(); return; }
+        to = Apps.find(getIntent().getStringExtra(GIVE));
+        // (a page that is brought back has given it already, or was left before that)
+        if (to != null) { if (b == null) hand(to, null); else finish(); return; }
         FrameLayout f = new FrameLayout(this);
         f.setBackgroundColor(0x66000000);
         f.setOnClickListener(v -> finish());
@@ -95,7 +112,7 @@ public final class Share extends Activity {
         a.setSingleLine(); a.setEllipsize(android.text.TextUtils.TruncateAt.END); a.setPadding(dp(24), 0, dp(24), dp(10));
         sheet.addView(a);
         if (which) those(getIntent().getStringExtra("type"));
-        else for (Apps.Door d : Apps.doors(what, type(), about)) row(d.label, d.label.equals(d.app.label) ? null : d.app.label, d.app.icon(), null, () -> hand(d));
+        else for (Apps.Door d : Apps.doors(what, type(), about)) row(d.label, d.label.equals(d.app.label) ? null : d.app.label, d.app.icon(), null, () -> hand(d.app, d.name));
         if (l.size() == 1 && type().equals("application/vnd.android.package-archive")) row(tr("Install the app"), tr("It opens right after that"), null, "apk", this::install);
         if (!l.isEmpty() || t != null) row(tr("Save to Files"), tr("In the Downloads folder"), null, null, this::keep);
         if (t != null) row(tr("Copy text"), null, null, "txt", () -> { getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("", t)); Store.toast(tr("Text copied")); finish(); });
@@ -147,30 +164,33 @@ public final class Share extends Activity {
                 }
             } catch (IOException | RuntimeException e) { android.util.Log.w("tinydroid", "share: " + e); bad = tr("The file can't be read."); }
             String b = bad;
-            runOnUiThread(() -> { busy = false; if (b != null) { Store.toast(b); finish(); } else then.done(r); });
+            runOnUiThread(() -> { busy = false; if (b == null) then.done(r); else if (to != null) go(to, null, streams(what)); else { Store.toast(b); finish(); } });
         }, "copy").start();
     }
     interface Fin { void done(List<File> f); }
     private void keep() { copy(Store.DOWN, r -> { Store.toast(r.size() == 1 ? tr("Saved to Downloads: {0}", r.get(0).getName()) : tr("{0} {0|file|files} saved to Downloads", r.size())); finish(); }); }
     private void install() { copy(new File("/data/app"), r -> { finish(); Atm.get().leave("open " + r.get(0).getPath()); }); }
     /** Another app gets a copy, because this one will not be there any more to be asked. */
-    private void hand(Apps.Door d) {
+    private void hand(Apps.App a, String n) {
         List<Uri> l = streams(what);
         boolean all = true;
         for (Uri u : l) all &= Store.DOCS.equals(u.getAuthority()) || Store.MEDIA.equals(u.getAuthority());
-        if (l.isEmpty() || all) { go(d, l); return; }
+        if (l.isEmpty() || all) { go(a, n, l); return; }
         // what was handed out before has been taken by now
         Store.remove(Store.HAND);
-        copy(new File(Store.HAND, String.valueOf(System.currentTimeMillis() / 1000)), r -> { ArrayList<Uri> u = new ArrayList<>(); for (File f : r) u.add(Store.uri(f)); go(d, u); });
+        copy(new File(Store.HAND, String.valueOf(System.currentTimeMillis() / 1000)), r -> { ArrayList<Uri> u = new ArrayList<>(); for (File f : r) u.add(Store.uri(f)); go(a, n, u); });
     }
-    private void go(Apps.Door d, List<Uri> l) {
+    private void go(Apps.App a, String n, List<Uri> l) {
+        // somebody went back while the files were being copied
+        if (isFinishing()) return;
         Intent i = new Intent(what);
         i.setClipData(null); i.removeExtra(Intent.EXTRA_STREAM);
-        i.setSelector(null); i.setComponent(new ComponentName(d.app.pkg, d.name));
+        i.setSelector(null); if (n != null) i.setComponent(new ComponentName(a.pkg, n));
         String t = type();
-        if (String.valueOf(i.getAction()).startsWith(Intent.ACTION_SEND)) { i.setDataAndType(null, t); StringBuilder s = new StringBuilder(); for (Uri u : l) s.append(u).append('\n'); if (l.size() > 0) i.putExtra("tinydroid.streams", s.toString()); } else i.setDataAndType(l.isEmpty() ? null : l.get(0), t);
+        boolean send = String.valueOf(i.getAction()).startsWith(Intent.ACTION_SEND);
+        if (send || to != null && streams(what).get(0) != what.getData()) { i.setDataAndType(send ? null : i.getData(), to == null ? t : i.getType()); StringBuilder s = new StringBuilder(); for (Uri u : l) s.append(u).append('\n'); if (l.size() > 0) i.putExtra("tinydroid.streams", s.toString()); } else i.setDataAndType(l.isEmpty() ? null : l.get(0), t);
         finish();
-        Atm.get().leave("open " + d.app.file + " " + i.toUri(Intent.URI_INTENT_SCHEME));
+        Atm.get().leave("open " + a.file + " " + i.toUri(Intent.URI_INTENT_SCHEME));
     }
     /** The other side of it: streams travel as text. */
     static Intent arrived(Intent i) {
@@ -183,7 +203,7 @@ public final class Share extends Activity {
         ClipData c = null;
         for (Uri u : l) { ClipData.Item x = new ClipData.Item(u); if (c == null) c = new ClipData("", new String[] { String.valueOf(i.getType()) }, x); else c.addItem(x); }
         i.setClipData(c);
-        if (Intent.ACTION_SEND_MULTIPLE.equals(i.getAction())) i.putParcelableArrayListExtra(Intent.EXTRA_STREAM, l); else i.putExtra(Intent.EXTRA_STREAM, l.get(0));
+        if (Intent.ACTION_SEND_MULTIPLE.equals(i.getAction()) || l.size() > 1 && !Intent.ACTION_SEND.equals(i.getAction())) i.putParcelableArrayListExtra(Intent.EXTRA_STREAM, l); else i.putExtra(Intent.EXTRA_STREAM, l.get(0));
         return i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
     }
 }

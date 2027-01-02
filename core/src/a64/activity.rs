@@ -254,10 +254,11 @@ pub fn functions(r: &mut dyn Table) {
     for n in ["ASensorEventQueue_enableSensor", "ASensorEventQueue_disableSensor", "ASensorEventQueue_setEventRate", "ASensorEventQueue_registerSensor"] { r.f(n, |_, _| Ok(-22i32 as u32 as u64)); }
 
     // ---- the beat: a timer at the thread's looper, which calls one waiting function after the other ----
-    r.f("AChoreographer_getInstance", |vm, _| Ok(if looper_of(vm) == 0 { 0 } else { 4096 }));
-    fn wait(vm: &mut Vm, call: u64, data: u64, ms: u64) -> NRes {
-        let l = looper_of(vm);
-        if l == 0 { return Ok(0); }
+    // A worker may post to a choreographer owned by another thread.
+    r.f("AChoreographer_getInstance", |vm, _| Ok(looper_of(vm) as u64));
+    fn wait(vm: &mut Vm, handle: u64, call: u64, data: u64, ms: u64) -> NRes {
+        let l = handle as u32;
+        if l == 0 || l as usize >= vm.ext.fw.loopers.len() { return Ok(0); }
         let at = crate::fw::pulse::next_for(vm, l) + ms * 1_000_000;
         if !vm.proc().beats.contains_key(&l) {
             let fd = vm.ext.files.add(OpenFile { kind: FKind::Timer(0, 0), pos: 0, flags: 0, path: String::new() }) as i32;
@@ -268,12 +269,13 @@ pub fn functions(r: &mut dyn Table) {
         let b = vm.proc().beats.get_mut(&l).unwrap();
         b.1.push_back((at, call, data));
         set(vm, l);
+        if vm.ext.fw.loopers[l as usize].tid != vm.t().id { crate::fw::os::wake_looper(vm, l); }
         Ok(0)
     }
     /// The timer goes off when the next one is due
     fn set(vm: &mut Vm, l: u32) { let b = &vm.proc().beats[&l]; let next = b.1.iter().map(|x| x.0).min().unwrap_or(0); if let Ok(f) = vm.ext.files.get(b.0) { if let FKind::Timer(at, _) = &mut f.borrow_mut().kind { *at = next; } } }
-    for n in ["AChoreographer_postFrameCallback", "AChoreographer_postFrameCallback64"] { r.f(n, |vm, c| wait(vm, x!(c, 1), x!(c, 2), 0)); }
-    for n in ["AChoreographer_postFrameCallbackDelayed", "AChoreographer_postFrameCallbackDelayed64"] { r.f(n, |vm, c| wait(vm, x!(c, 1), x!(c, 2), x!(c, 3) as u32 as u64)); }
+    for n in ["AChoreographer_postFrameCallback", "AChoreographer_postFrameCallback64"] { r.f(n, |vm, c| wait(vm, x!(c, 0), x!(c, 1), x!(c, 2), 0)); }
+    for n in ["AChoreographer_postFrameCallbackDelayed", "AChoreographer_postFrameCallbackDelayed64"] { r.f(n, |vm, c| wait(vm, x!(c, 0), x!(c, 1), x!(c, 2), x!(c, 3) as u32 as u64)); }
     for n in ["AChoreographer_registerRefreshRateCallback", "AChoreographer_unregisterRefreshRateCallback"] { r.f(n, |_, _| Ok(0)); }
     // called by the looper: descriptor, events, number of the looper
     r.f("<beat>", |vm, c| {

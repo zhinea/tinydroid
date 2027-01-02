@@ -5,6 +5,7 @@
 use super::x11::{self, two, u16_at, u32_at, Board, Link};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::time::{Duration, Instant};
+use tinydroid_core::fw::view::Pane;
 use tinydroid_core::gfx::geom::IRect;
 use crate::bar::{self, DARK};
 
@@ -17,7 +18,7 @@ enum N { Protocols, Delete, Ping, Pid, Name, Utf8, State, Full, Wide, High, Area
 const NAMES: [&str; 24] = ["WM_PROTOCOLS", "WM_DELETE_WINDOW", "_NET_WM_PING", "_NET_WM_PID", "_NET_WM_NAME", "UTF8_STRING", "_NET_WM_STATE", "_NET_WM_STATE_FULLSCREEN", "_NET_WM_STATE_MAXIMIZED_HORZ", "_NET_WM_STATE_MAXIMIZED_VERT", "_NET_WORKAREA", "CLIPBOARD", "_GTK_THEME_VARIANT", "_NET_WM_ICON",
     "XdndAware", "XdndPosition", "XdndStatus", "XdndDrop", "XdndFinished", "XdndSelection", "XdndActionCopy", "text/uri-list", "TINYDROID_GOT", "XdndLeave"];
 // numbers of what is ours in the server, behind `base`
-const WND: u32 = 1; const GC: u32 = 2; const MAP: u32 = 3; const FROM: u32 = 4; const TO: u32 = 5; const SEG: u32 = 6; const COLOURS: u32 = 7;
+const WND: u32 = 1; const GC: u32 = 2; const MAP: u32 = 3; const FROM: u32 = 4; const TO: u32 = 5; const SEG: u32 = 6; const COLOURS: u32 = 7; const OVER: u32 = 8; const OVER_GC: u32 = 9; const OVER_OF: u32 = 10;
 const EVENTS: u32 = 1 | 2 | 4 | 8 | 0x20 | 0x40 | 0x8000 | 0x2_0000 | 0x20_0000;
 
 /// Memory for the picture that the server can open
@@ -47,14 +48,14 @@ pub struct Window {
     size: (i32, i32), dev: (i32, i32), at: IRect, bar: i32, dots: i32,
     mapped: bool, big: bool, up: bool, hover: i32, /* it has shown something */ shown: bool, wish: bool, zoom: f32,
     /// the server still reads the picture; since when; and when there was the last one
-    busy: Option<Instant>, last: Instant, scaled: bool,
+    busy: Option<Instant>, last: Instant, scaled: bool, /* what lies above the picture: its lower right corner on the device, and its size here. And how the server calls pixels with alpha */ pane: Option<(i32, i32, i32, i32)>, clear: Option<u32>,
     down: bool, held: Vec<(u32, i32)>, typing: bool, accent: u32, title: String,
     /// who drags something over it, and when it was dropped
     guest: u32, dropped: u32, asked: Option<(std::process::Child, Asked)>, pub inputs: Vec<In>, pub say: Option<String>, pub gone: bool,
 }
 impl Window {
     fn over(l: Link) -> Window {
-        Window { l, names: [0; 24], xkb: None, shm: None, render: None, board: None, frame: None, size: (0, 0), dev: (0, 0), at: IRect::default(), bar: 44, dots: 96, mapped: false, big: false, up: false, hover: -1, shown: false, wish: false, zoom: 1., busy: None, last: Instant::now(), scaled: false,
+        Window { l, names: [0; 24], xkb: None, shm: None, render: None, board: None, frame: None, size: (0, 0), dev: (0, 0), at: IRect::default(), bar: 44, dots: 96, mapped: false, big: false, up: false, hover: -1, shown: false, wish: false, zoom: 1., busy: None, last: Instant::now(), scaled: false, pane: None, clear: None,
             down: false, held: vec![], typing: false, accent: 0, title: String::new(), guest: 0, dropped: 0, asked: None, inputs: vec![], say: None, gone: false }
     }
     fn id(&self, n: u32) -> u32 { self.l.on.base + n }
@@ -78,7 +79,7 @@ impl Window {
             self.l.ask(op, 1, &[0x100 | 3 << 16, 3 << 16, 3 | 3 << 16]);
         }
         self.shm = self.l.extension("MIT-SHM").filter(|(op, _)| { self.l.ask(*op, 0, &[]); self.l.answer().is_some_and(|r| (u16_at(&r, 8), u16_at(&r, 10)) >= (1, 2)) });
-        self.render = self.l.extension("RENDER").and_then(|(op, _)| { self.l.ask(op, 0, &[0, 11]); self.l.answer()?; self.l.ask(op, 1, &[]); Some((op, format(&self.l.answer()?, self.l.on.visual)?)) });
+        self.render = self.l.extension("RENDER").and_then(|(op, _)| { self.l.ask(op, 0, &[0, 11]); self.l.answer()?; self.l.ask(op, 1, &[]); let r = self.l.answer()?; self.clear = clear(&r); Some((op, format(&r, self.l.on.visual)?)) });
     }
     /// Pixels and dots per inch of a device that fits on the monitor as it is, bar and frame included
     pub fn fit(&mut self) -> (i32, i32, i32) {
@@ -133,6 +134,7 @@ impl Window {
     /// For `resume`: the window stays, whoever comes next draws into it.
     pub fn keep(&mut self) -> String {
         self.free();
+        self.lay(None);
         if self.scaled { self.unscale(); }
         let l = self.l.keep();
         format!("x11,{},{},{l}", self.zoom, self.bar)
@@ -167,6 +169,38 @@ impl Window {
         let (w, h) = self.at_size();
         self.zoom = z;
         self.l.ask(12, 0, &[self.id(WND), 4 | 8, w.max(1) as u32, h.max(1) as u32]);
+    }
+    /// So many pixels are an inch in other windows (160: one for each of their points), and so many are as wide as one of the device. The quick settings are as big as the first says.
+    pub fn inch(&self) -> (i32, f32) { (self.bar * 160 / 44, if self.scaled { self.at.w().max(1) as f32 / self.dev.0.max(1) as f32 } else { 1. }) }
+    /// What lies above the picture, in pixels of the monitor: the server keeps it, and puts it there again with every part of the picture below it.
+    pub fn lay(&mut self, p: Option<&Pane>) -> bool {
+        let was = self.pane.take();
+        if was.is_some() { let (op, _) = self.render.unwrap(); self.l.ask(op, 7, &[self.id(OVER_OF)]); self.l.ask(60, 0, &[self.id(OVER_GC)]); self.l.ask(54, 0, &[self.id(OVER)]); }
+        let old = was.map(|o| self.over_at(o));
+        let there = if let (Some(p), true, Some((op, _)), Some(form)) = (p, self.scaled, self.render, self.clear) {
+            let (map, gc, of, wnd) = (self.id(OVER), self.id(OVER_GC), self.id(OVER_OF), self.id(WND));
+            self.l.ask(53, 32, &[map, wnd, two(p.w, p.h)]);
+            self.l.ask(55, 0, &[gc, map, 0]);
+            self.l.ask(op, 4, &[of, map, form, 0]);
+            let many = (128 << 10) / (p.w * 4).max(1);
+            for (i, l) in p.px.chunks((p.w * many.max(1)) as usize).enumerate() {
+                // red and blue change places
+                let d: Vec<u8> = l.iter().flat_map(|v| (v.swap_bytes() >> 8 | v & 0xff00_0000).to_le_bytes()).collect();
+                self.l.ask_with(72, 2, &[map, gc, two(p.w, l.len() as i32 / p.w), two(0, i as i32 * many.max(1)), 32 << 8], &d);
+                self.l.flush(true);
+            }
+            self.pane = Some((p.r, p.b, p.w, p.h));
+            true
+        } else { false };
+        for r in old.into_iter().chain(self.pane.map(|o| self.over_at(o))) { if self.scaled { self.compose(r.sect(&IRect::new(0, 0, self.at.w(), self.at.h()))); } }
+        if self.big && self.up { self.draw_bar(); }
+        self.l.flush(false);
+        there
+    }
+    /// Where that is in the picture
+    fn over_at(&self, (r, b, w, h): (i32, i32, i32, i32)) -> IRect {
+        let (r, b) = ((r as f32 * self.at.w() as f32 / self.dev.0.max(1) as f32).round() as i32, (b as f32 * self.at.h() as f32 / self.dev.1.max(1) as f32).round() as i32);
+        IRect::new(r - w, b - h, r, b)
     }
     fn bar_top(&self) -> i32 { self.size.1 - if self.big && !self.up { 0 } else { self.bar } }
     /// Where the picture is, as big as it fits
@@ -296,6 +330,9 @@ impl Window {
     fn compose(&mut self, r: IRect) {
         let Some((op, _)) = self.render else { return };
         if !r.empty() { self.l.ask(op, 8, &[1, self.id(FROM), 0, self.id(TO), two(r.l, r.t), 0, two(self.at.l + r.l, self.at.t + r.t), two(r.w(), r.h())]); }
+        let Some(o) = self.pane.map(|o| self.over_at(o)) else { return };
+        let q = o.sect(&r);
+        if !q.empty() { self.l.ask(op, 8, &[3, self.id(OVER_OF), 0, self.id(TO), two(q.l - o.l, q.t - o.t), 0, two(self.at.l + q.l, self.at.t + q.t), two(q.w(), q.h())]); }
     }
     /// A part of the window has to be drawn again
     fn exposed(&mut self, r: IRect) {
@@ -463,6 +500,8 @@ impl Window {
 }
 /// Open a page or a folder with whatever this desktop has for it
 pub fn show_outside(u: &str) { use std::process::*; if let Ok(mut c) = Command::new("xdg-open").arg(u).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() { std::thread::spawn(move || { let _ = c.wait(); }); } }
+/// How pixels with alpha are called there: eight bits for each, alpha first, then red
+fn clear(r: &[u8]) -> Option<u32> { (0..u32_at(r, 8) as usize).filter_map(|i| r.get(32 + 28 * i..60 + 28 * i)).find(|f| (f[4], f[5]) == (1, 32) && [8, 10, 12, 14, 16, 18, 20, 22].map(|k| u16_at(f, k)) == [16, 255, 8, 255, 0, 255, 24, 255]).map(|f| u32_at(f, 0)) }
 /// How the pixels of this visual are called there (RENDER)
 fn format(r: &[u8], visual: u32) -> Option<u32> {
     let (mut at, screens) = (32 + 28 * u32_at(r, 8) as usize, u32_at(r, 12));

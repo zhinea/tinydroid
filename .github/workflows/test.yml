@@ -1,7 +1,7 @@
 # What docs/testing.md describes, on GitHub's computers. Only while the repository is public: there the minutes cost nothing.
 name: test
 on:
-  push: { branches: [main] }
+  push: { branches: [main, next] }
   pull_request:
   public:
 permissions: { contents: read }
@@ -20,13 +20,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { id: a, groups: window }
-          - { id: b, groups: lang suite plain tv }
+          - { id: a, groups: queries window }
+          - { id: b, groups: lang sqlite suite plain tv }
           - { id: c, groups: one stats keys }
           - { id: d, groups: adb split link away jit suite2 suite3 }
           - { id: e, groups: kill damaged kept kept-damaged patch services fuzz gc }
-          - { arm: true, id: a, groups: lang one suite jit }
-          - { arm: true, id: b, groups: adb plain keys tv }
+          - { arm: true, id: a, groups: lang sqlite one suite jit }
+          - { arm: true, id: b, groups: adb plain keys tv queries }
           - { arm: true, id: c, groups: suite2 stats away split link services kept-damaged fuzz }
           - { arm: true, id: d, groups: suite3 kill damaged patch gc }
           - { arm: true, id: e, groups: kept }
