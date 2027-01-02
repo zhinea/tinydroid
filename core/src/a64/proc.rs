@@ -1503,7 +1503,7 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
         233 => { if a[2] == 4 { super::jit::invalidate(a[0], a[1]); } vm.ext.files.fs.madvise(a[0], a[1] as usize, a[2] as i32); 0 }
         227 => { vm.ext.files.fs.msync(a[0], a[1] as usize); 0 }
         82 | 83 => match crate::fw::proxy::sync(vm, fd, c.pend == Pend::None) { Ok(Some(_)) => 0, Ok(None) => return block_fd(vm, c, u64::MAX, &[fd]), Err(x) => -(x as i64) },
-        228 | 229 | 230 | 231 | 223 | 81 | 54 | 55 | 99 | 118 | 119 | 122 | 164 | 283 | 91 | 143..=147 | 149 | 159 | 213 | 267 => 0,
+        228 | 229 | 230 | 231 | 223 | 81 | 54 | 55 | 118 | 119 | 122 | 164 | 283 | 91 | 143..=147 | 149 | 159 | 213 | 267 => 0,
         148 | 150 => { for p in &a[..3] { w32(*p, uid); } 0 }
         88 => {
             // (no name: the file is open)
@@ -1533,6 +1533,9 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
         // the numbers of setpriority and getpriority: how nice a thread is to others
         140 => { if a[0] == 0 { if let Some(t) = vm.by_tid(a[1] as i32) { t.nice = (a[2] as i32).clamp(-20, 19); } } 0 }
         141 => 20 - if a[0] == 0 { vm.by_tid(a[1] as i32).map_or(0, |t| t.nice) as i64 } else { 0 },
+        // set_robust_list and get_robust_list: the head a thread registered, remembered per thread and read back, as on Linux; nothing is done with the list itself
+        99 => if a[1] != 24 { -22 } else { vm.t().robust = a[0]; 0 },
+        100 => match vm.by_tid(a[0] as i32) { None => -3, Some(t) => if a[1] == 0 || a[2] == 0 { -14 } else { w64(a[1], t.robust); w64(a[2], if t.robust == 0 { 0 } else { 24 }); 0 } },
         168 => { if a[0] != 0 { w32(a[0], 0); } if a[1] != 0 { w32(a[1], 0); } 0 }
         172 if vm.t().realm != 0 => vm.pid() as i64, 172 => super::child::me(vm) as i64, 157 if !vm.proc().exe.is_empty() => { let p = vm.proc(); p.who.group = p.who.pid; p.who.pid as i64 } 173 => { let p = vm.proc(); if p.who.pid == super::child::first() { p.from.max(1) as i64 } else { p.who.of as i64 } } 154 => { super::child::regroup(vm, a[0] as u32, a[1] as u32); 0 } 155 | 156 => super::child::group(vm, if nr == 155 { a[0] as u32 } else { 0 }) as i64, 174..=177 => uid as i64, 178 => if c.tid == vm.main_tid { super::child::me(vm) as i64 } else { c.tid as i64 },
         96 => { c.clear_tid = a[0]; if c.tid == vm.main_tid { super::child::me(vm) as i64 } else { c.tid as i64 } }

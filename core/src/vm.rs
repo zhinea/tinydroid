@@ -189,6 +189,8 @@ pub struct Thread {
     pub dead: bool,
     /// as on Linux: -20 much time, 19 hardly any
     pub nice: i32,
+    /// the robust futex list it registered, if any: remembered so it can be read back, never walked
+    pub robust: u64,
     /// time used, weighed by the above; who has the least runs next
     pub vrt: u64,
     /// The same on the other hands, not weighed. What somebody has had there he has taken from nobody at home, so it does not count when he is back:
@@ -1008,7 +1010,7 @@ impl Vm {
         unsafe { t.write(Thread {
             dying: false, id, peer: 0, stack: alloc_words(STACK0), cap: STACK0, fp: 0, sp: HDR, ret: 0, ret_ref: false, exc: 0,
             held: false, wait: Wait::None, wake_at: u64::MAX, wseq: 0, signaled: false, queued: false, parked: 0, nstate: 0, saved: 0, interrupted: false, permit: false,
-            dead: false, nice: 0, vrt: 0, far: 0, slept: true, name: name.to_string(), insns: 0, ns: 0, result: None, host: false, fresh: true, out: false, on: 0, realm: 0,
+            dead: false, nice: 0, robust: 0, vrt: 0, far: 0, slept: true, name: name.to_string(), insns: 0, ns: 0, result: None, host: false, fresh: true, out: false, on: 0, realm: 0,
         }) }
         let t = Slot(t);
         *t.w(F_FLAGS) = FK_BASE;

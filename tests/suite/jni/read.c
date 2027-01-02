@@ -36,6 +36,13 @@ int Java_id_tinydroid_suite_Read_calls(void **env, void *cls, void *dir) {
         OK(chmod(b, 0400) == 0 && access(b, 4) == 0 && access(b, 2) == -1 && *__errno() == 13); OK(open(b, 1) == -1 && *__errno() == 13);
         f = open(b, 0); OK(fchmod(f, 0700) == 0 && access(b, 6) == 0); close(f);
     }
+    // the robust futex list a thread registered can be read back; a wrong length changes nothing
+    long head[3] = { 0 }, *orig = 0, *got = 0, olen = 0, len = 0; head[0] = (long)head;
+    OK(syscall(100, 0, &orig, &olen) == 0);
+    OK(syscall(99, head, 24) == 0); OK(syscall(100, 0, &got, &len) == 0 && got == head && len == 24);
+    OK(syscall(99, head, 8) == -1 && *__errno() == 22); OK(syscall(100, 0, &got, &len) == 0 && got == head && len == 24);
+    OK(syscall(100, 999999, &got, &len) == -1 && *__errno() == 3);
+    if (orig) OK(syscall(99, orig, olen) == 0);
     // a child may do such things before it has a program
     int w = 0, pid = fork(); if (pid == 0) _exit(mkdir(a, 0700) == 0 && rmdir(a) == 0 && chmod(b, 0600) == 0 ? 7 : 8); OK(waitpid(pid, &w, 0) == pid && w == 7 << 8);
     unlink(b); return 0;
