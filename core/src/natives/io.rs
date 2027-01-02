@@ -426,7 +426,15 @@ pub fn register(n: &mut Nats) {
         for (k, v) in [("sysname", "Linux"), ("nodename", "localhost"), ("release", "5.4.0-tinydroid"), ("version", "#1 SMP PREEMPT"), ("machine", "aarch64")] { let s = vm.str_new(v); vm.set_field(o, k, s as u64); }
         Ok(o as u64)
     });
-    n.n("sysconf", |vm, a| Ok(match a.i(1) { 6 => 100, 39 | 40 => 4096, 96 | 97 => crate::fw::os::cores(vm) as u64, 98 => 65536, 99 => 32768, _ => -1i64 as u64 }));
+    n.n("sysconf", |vm, a| {
+        const PAGE: u64 = 4096;
+        Ok(match a.i(1) {
+            6 => 100, 39 | 40 => PAGE, 96 | 97 => crate::fw::os::cores(vm) as u64,
+            98 => crate::fw::os::total_memory(vm) / PAGE,
+            99 => crate::fw::os::free_memory(vm) / PAGE,
+            _ => -1i64 as u64,
+        })
+    });
     n.n("strerror", |vm, a| { let s = why(a.i(1)); Ok(vm.str_new(&s) as u64) });
     n.n("strsignal", |vm, a| { let s = format!("Signal {}", a.i(1)); Ok(vm.str_new(&s) as u64) });
     n.n("gai_strerror", |vm, a| Ok(vm.str_new(match a.i(1) { 2 => "Temporary failure in name resolution", 5 => "ai_family not supported", 8 => "hostname nor servname provided, or not known", _ => "No address associated with hostname" }) as u64));

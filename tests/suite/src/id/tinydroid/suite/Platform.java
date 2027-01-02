@@ -271,6 +271,13 @@ class Platform {
             eq((Os.lstat("/proc/self/exe").st_mode & OsConstants.S_IFMT) == OsConstants.S_IFLNK, true); eq(Os.readlink("/proc/self/exe"), "/system/bin/app_process64"); eq(Files.isSymbolicLink(java.nio.file.Paths.get("/proc/self/exe")), true); eq(new File("/proc/self/exe").exists(), true);
             eq(Os.sysconf(OsConstants._SC_PAGESIZE), 4096L); eq(Os.sysconf(OsConstants._SC_CLK_TCK), 100L); eq(Os.sysconf(OsConstants._SC_NPROCESSORS_CONF), (long) Runtime.getRuntime().availableProcessors());
         });
+        s.test("physical memory in pages and bytes", () -> {
+            android.app.ActivityManager.MemoryInfo m = new android.app.ActivityManager.MemoryInfo();
+            s.getSystemService(android.app.ActivityManager.class).getMemoryInfo(m);
+            long pages = Os.sysconf(OsConstants._SC_PHYS_PAGES), free = Os.sysconf(OsConstants._SC_AVPHYS_PAGES);
+            eq(pages * Os.sysconf(OsConstants._SC_PAGESIZE), m.totalMem);
+            eq(free >= 0 && free <= pages, true);
+        });
         s.test("what lies in an open folder, by its number", () -> {
             File d = new File(s.getCacheDir(), "open"), c = new File(d, "child"); Suite.wipe(d); d.mkdir(); Suite.write(c, "notes"); Os.symlink("child", d + "/link");
             File[] f = { d, c, new File("/proc"), new File("/system") }; android.os.ParcelFileDescriptor[] p = new android.os.ParcelFileDescriptor[4]; String[] n = new String[4];

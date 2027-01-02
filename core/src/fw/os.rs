@@ -303,6 +303,9 @@ pub fn game(vm: &mut Vm, on: bool) {
 /// Processors that apps see. They make as many threads, each with buffers and a stack of its own, but one thread runs them
 /// all: two are enough to share work, more would only cost memory. Games compute in several threads because they expect to.
 pub fn cores(vm: &Vm) -> u32 { if vm.ext.fw.game { 4 } else { prop(vm, "tinydroid.cores").and_then(|v| v.parse().ok()).unwrap_or(2).clamp(1, 7) } }
+/// Process asks for bytes and Os.sysconf for pages of the same memory.
+pub(crate) fn total_memory(vm: &Vm) -> u64 { vm.ext.fw.ram_mb.max(256) as u64 * (1 << 20) }
+pub(crate) fn free_memory(vm: &Vm) -> u64 { total_memory(vm) / 2 }
 fn prop(vm: &Vm, k: &str) -> Option<String> { vm.props.iter().find(|p| p.0 == k).map(|p| p.1.clone()) }
 pub fn set_prop(vm: &mut Vm, k: &str, v: &str) { match vm.props.iter_mut().find(|p| p.0 == k) { Some(p) => p.1 = v.into(), None => vm.props.push((k.into(), v.into())) } }
 /// What somebody has set himself, for the processes that follow: "name=value", each with a zero after it.
@@ -571,8 +574,8 @@ pub fn register(n: &mut Nats) {
     n.n("getThreadPriority", |vm, a| Ok(vm.by_tid(a.i(0)).map_or(0, |t| t.nice) as u32 as u64));
     n.n("getElapsedCpuTime", |vm, _| Ok(vm.host.now() / 1_000_000));
     n.n("getExclusiveCores", |vm, _| Ok(vm.arr_ints(&[]) as u64));
-    n.n("getTotalMemory", |vm, _| Ok(vm.ext.fw.ram_mb.max(256) as u64 * (1 << 20)));
-    n.n("getFreeMemory", |vm, _| Ok(vm.ext.fw.ram_mb.max(256) as u64 * (1 << 19)));
+    n.n("getTotalMemory", |vm, _| Ok(total_memory(vm)));
+    n.n("getFreeMemory", |vm, _| Ok(free_memory(vm)));
     n.n("getPss", |vm, _| Ok(vm.host.rss_kb().1 * 1024));
     n.n("getRss", |vm, _| { let r = match vm.host.resident().0 { 0 => vm.host.rss_kb().0, r => r } as i64; Ok(vm.arr_longs(&[r, r / 3, r * 2 / 3, 0]) as u64) });
     for k in ["getUidForName", "getGidForName"] { n.n(k, |vm, a| { let s = if a.r(0) == 0 { String::new() } else { vm.str_get(a.r(0)) }; Ok(user(&s) as u32 as u64) }); }
