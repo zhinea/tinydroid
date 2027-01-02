@@ -930,6 +930,7 @@ Back
 Home
 主屏幕
 
+
 # (in the title of the window)
 game mode
 游戏模式

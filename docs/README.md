@@ -10,6 +10,7 @@
 
 - [Contributing](../CONTRIBUTING.md): what matters, how the code is written, and what is not accepted
 - [Building](building.md): from an empty computer to the home screen, and how packages and releases are made
+- [macOS on Apple silicon](platforms/macos-arm64.md): what a native arm64 macOS build needs, and how far it is
 - [How Tinydroid works](architecture.md): the parts, and [in which files they are](architecture.md#where-things-are)
 - [Testing](testing.md): the tests, [how to add one](testing.md#adding-a-test), and how to measure speed and memory
 

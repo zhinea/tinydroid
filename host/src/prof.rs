@@ -40,6 +40,25 @@ fn add(p: usize, n: usize) {
     BUSY.store(false, Ordering::Relaxed);
 }
 fn del(p: usize) { if BUSY.swap(true, Ordering::Relaxed) { return; } unsafe { #[allow(static_mut_refs)] if let Some(t) = TAB.as_mut() { t.live.remove(&p); } } BUSY.store(false, Ordering::Relaxed); }
+/// The place of the program in the address space, what addresses that lie in it are counted from.
+#[cfg(target_os = "linux")]
+fn base() -> usize { std::fs::read_to_string("/proc/self/maps").unwrap_or_default().split('-').next().unwrap_or("0").parse::<usize>().ok().unwrap_or(0) }
+/// On macOS the addresses that are written are of the host; what they are counted from is
+/// the text of this program that it sees itself.
+#[cfg(target_os = "macos")]
+fn base() -> usize {
+    extern "C" { fn _dyld_image_count() -> u32; fn _dyld_get_image_header(i: u32) -> *const u8; fn _dyld_get_image_name(i: u32) -> *const i8; }
+    unsafe {
+        let self_me = std::env::current_exe().ok().map(|p| p.to_string_lossy().into_owned());
+        for i in 0.._dyld_image_count() {
+            if let Some(name) = std::ffi::CStr::from_ptr(_dyld_get_image_name(i)).to_str().ok() {
+                if self_me.as_deref() == Some(name) { return _dyld_get_image_header(i) as usize; }
+            }
+        }
+        // the first one is the program itself
+        _dyld_get_image_header(0) as usize
+    }
+}
 unsafe impl GlobalAlloc for Prof {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 { let p = System.alloc(l); LIVE.fetch_add(l.size() as isize, Ordering::Relaxed); if ON.load(Ordering::Relaxed) { add(p as usize, l.size()); } p }
     unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 { let p = System.alloc_zeroed(l); LIVE.fetch_add(l.size() as isize, Ordering::Relaxed); if ON.load(Ordering::Relaxed) { add(p as usize, l.size()); } p }
@@ -49,8 +68,7 @@ unsafe impl GlobalAlloc for Prof {
 /// Write "bytes addr addr ..." per stack, relative to the program's base.
 pub fn dump(path: &str) {
     BUSY.store(true, Ordering::Relaxed);
-    let maps = std::fs::read_to_string("/proc/self/maps").unwrap_or_default();
-    let base = usize::from_str_radix(maps.split('-').next().unwrap_or("0"), 16).unwrap_or(0);
+    let base = base();
     let mut v: HashMap<usize, (usize, usize)> = HashMap::new();
     let mut o = String::new();
     unsafe {
@@ -118,30 +136,40 @@ pub fn cpu(on: bool, path: &str, java: &dyn Fn(u64) -> Option<String>) {
     unsafe {
         #[allow(static_mut_refs)]
         if on {
-            // not from the heap: its pages may be packed or locked, and a moment may come while that is being done
-            fn own<T>() -> Vec<T> { unsafe { let p = libc::mmap(std::ptr::null_mut(), MAX * size_of::<T>(), libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0); assert!(p != libc::MAP_FAILED); Vec::from_raw_parts(p as *mut T, MAX, MAX) } }
-            if S.is_empty() { S = own(); M = own(); } else { S.fill([0; DEEP]); M.fill([0; FAR]); }
-            N.store(0, Ordering::Relaxed);
-            let mut b = [std::ptr::null_mut(); 4];
-            backtrace(b.as_mut_ptr(), 4);
-            let mut a: libc::sigaction = std::mem::zeroed();
-            a.sa_sigaction = tick as *const () as usize;
-            a.sa_flags = libc::SA_SIGINFO | libc::SA_RESTART;
-            libc::sigaction(libc::SIGPROF, &a, std::ptr::null_mut());
+            #[cfg(target_os = "macos")]
+            {
+                // A timer of this thread's own clock that the kernel keeps for it; it does not ring
+                // for the whole process, and the thread looks after it itself.
+                WORK.store(0, Ordering::Relaxed);
+                let me = libc::pthread_self();
+                std::thread::spawn(move || { let (mut was, mut first) = (0u64, 0u64); while TICKS.load(Ordering::Relaxed) {
+                    libc::usleep(250);
+                    let mut t: libc::timespec = std::mem::zeroed();
+                    libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t);
+                    let t = t.tv_sec as u64 * 1_000_000_000 + t.tv_nsec as u64;
+                    if first == 0 { first = t; }
+                    WORK.store(t - first, Ordering::Relaxed);
+                    if t > was + 100_000 { was = t; libc::pthread_kill(me, libc::SIGPROF); }
+                } });
+                return;
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                let me = libc::pthread_self();
+                let c = { let mut c: libc::clockid_t = 0; libc::pthread_getcpuclockid(me, &mut c); c };
+                std::thread::spawn(move || { let (mut was, mut first) = (0, 0); while TICKS.load(Ordering::Relaxed) {
+                    libc::usleep(250);
+                    let mut t: libc::timespec = std::mem::zeroed();
+                    libc::clock_gettime(c, &mut t);
+                    let t = t.tv_sec as u64 * 1_000_000_000 + t.tv_nsec as u64;
+                    if first == 0 { first = t; }
+                    WORK.store(t - first, Ordering::Relaxed);
+                    if t > was + 100_000 { was = t; libc::pthread_kill(me, libc::SIGPROF); }
+                } });
+                return;
+            }
         }
-        // (a timer of the kernel that looks at the work done comes only every four milliseconds)
-        TICKS.store(on, Ordering::Relaxed);
-        if on { let me = libc::pthread_self(); let mut c = 0; libc::pthread_getcpuclockid(me, &mut c); WORK.store(0, Ordering::Relaxed); std::thread::spawn(move || { let (mut was, mut first) = (0, 0); while TICKS.load(Ordering::Relaxed) {
-            libc::usleep(250);
-            let mut t: libc::timespec = std::mem::zeroed();
-            libc::clock_gettime(c, &mut t);
-            let t = t.tv_sec as u64 * 1_000_000_000 + t.tv_nsec as u64;
-            if first == 0 { first = t; }
-            WORK.store(t - first, Ordering::Relaxed);
-            if t > was + 100_000 { was = t; libc::pthread_kill(me, libc::SIGPROF); }
-        } }); return; }
-        let maps = std::fs::read_to_string("/proc/self/maps").unwrap_or_default();
-        let base = usize::from_str_radix(maps.split('-').next().unwrap_or("0"), 16).unwrap_or(0);
+        let base = base();
         let mut o = format!("@ {}\n", WORK.load(Ordering::Relaxed) / N.load(Ordering::Relaxed).max(1) as u64);
         #[allow(static_mut_refs)]
         for (k, s) in S.iter().take(N.load(Ordering::Relaxed)).enumerate() { if s[2] == 0 { continue; }
@@ -221,8 +249,7 @@ pub fn who(on: bool, path: &str, java: &dyn Fn(u64) -> Option<String>, places: &
             return;
         }
         ASKS.store(false, Ordering::Relaxed);
-        let maps = std::fs::read_to_string("/proc/self/maps").unwrap_or_default();
-        let base = usize::from_str_radix(maps.split('-').next().unwrap_or("0"), 16).unwrap_or(0);
+        let base = base();
         let name = |a: usize| -> Option<String> { java(a as u64).or_else(|| tinydroid_core::a64::jit::jit().and_then(|j| j.place(a as u64))) };
         let mut o = String::new();
         for (n, a, b) in places() { o.push_str(&format!("@{} {a:x} {b}\n", n.replace(' ', "_"))); }

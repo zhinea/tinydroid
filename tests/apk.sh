@@ -2,7 +2,7 @@
 # apk.sh <project dir> <out.apk> [class path]: build a small app with the official tools. It is one under development (android:debuggable), so tests may use its
 # screen; RELEASE=1: one as people get it
 set -e
-B=${BT:-${TOOLS:-$HOME/tinydroid-tools}/android-15}; P=${PF:-${TOOLS:-$HOME/tinydroid-tools}/android-11/android.jar}; D=$(cd "$1" && pwd); O=$(realpath -m "$2"); T=$(mktemp -d)
+B=${BT:-${TOOLS:-$HOME/tinydroid-tools}/android-15}; P=${PF:-${TOOLS:-$HOME/tinydroid-tools}/android-11/android.jar}; D=$(cd "$1" && pwd); O=$(python3 -c 'import os,sys; print(os.path.abspath(sys.argv[1]))' "$2"); T=$(mktemp -d)
 unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS
 R=; [ -d $D/res ] && $B/aapt2 compile --dir $D/res -o $T/res.zip && R=$T/res.zip
 $B/aapt2 link $([ -n "$RELEASE" ] || echo --debug-mode) $([ -d $D/assets ] && echo -A $D/assets) -o $T/a.apk -I $P --manifest $D/AndroidManifest.xml --java $T/gen --auto-add-overlay -0 flac -0 opus $R

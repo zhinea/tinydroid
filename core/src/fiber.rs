@@ -42,7 +42,7 @@ mod way {
         /// Something runs on it as soon as `enter` is called.
         pub fn new() -> Option<Box<Stack>> {
             // private, of nobody, and not counted before it is used
-            let flags = 2 | if cfg!(target_os = "linux") { 0x20 | 0x4000 } else { 0x1000 };
+            let flags = 2 | if cfg!(target_os = "linux") { 0x20 | 0x4000 } else if cfg!(target_os = "macos") { 0x1000 | 0x40 } else { 0x1000 };
             let at = unsafe { mmap(std::ptr::null_mut(), ROOM, 3, flags, -1, 0) };
             if at as isize == -1 { return None; }
             unsafe { mprotect(at, GUARD, 0); }

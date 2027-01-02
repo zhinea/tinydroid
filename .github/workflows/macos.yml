@@ -1,0 +1,213 @@
+# Build macOS arm64 package (downloadable artifact). No local build.
+name: macos
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '*.md']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get update -q && sudo apt-get install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: android
+        with:
+          path: |
+            image
+            ~/tinydroid-tools
+          key: android-${{ hashFiles('tools/mkimage.py', 'tools/dev/sysroot.py', 'tools/dev/setup.sh', 'tools/dev/fdroid.sh', 'tools/start.used') }}
+      - if: steps.android.outputs.cache-hit != 'true'
+        run: bash tools/dev/setup.sh -y && bash tools/dev/fdroid.sh
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: macos-image-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: macos-image-${{ hashFiles('Cargo.lock') }}-
+      - run: bash tools/dev/java.sh
+      - run: cargo build --profile quick -p tinydroid
+      - name: Prepare image
+        run: |
+          set -euo pipefail
+          mkdir -p pkg/image pkg/storage/data/app
+          cp -a image/. pkg/image/
+          cp target/tinydroid.dex pkg/image/system/framework/
+          cp target/home.apk pkg/image/system/app/
+          mkdir -p pkg/image/apex/com.android.i18n/etc/icu
+          cp java/icu/translit66l.dat pkg/image/apex/com.android.i18n/etc/icu/
+          python3 -B tools/words.py pkg/image
+          python3 tools/arrange.py pkg/image
+          # Generate classes/facts index using linux quick binary (same as dist.sh)
+          target/quick/tinydroid --sys pkg/image --data /tmp/td-storage --no-adb --script "wait 12000" > /dev/null 2>&1 || true
+          for x in classes facts; do
+            rm -f pkg/image/system/framework/$x-*.idx
+            F=$(ls -S /tmp/td-storage/data/cache/$x-*.idx 2>/dev/null | head -1 || true)
+            [ -n "$F" ] && mv "$F" pkg/image/system/framework/
+          done
+          mkdir -p pkg/image/system/etc/apps
+          mv /tmp/td-storage/data/system/apps/system-app-home.apk.txt /tmp/td-storage/data/system/apps/system-app-home.apk.png pkg/image/system/etc/apps/ 2>/dev/null || true
+          tar -C pkg -cf image.tar image storage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-image
+          path: image.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  macos-arm64:
+    needs: image
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal --target aarch64-apple-darwin
+
+      - name: Build tinydroid (release, arm64)
+        run: cargo build --release -p tinydroid --no-default-features --target aarch64-apple-darwin
+
+      - name: Build TinyDroidWindow helper (arm64)
+        run: swiftc -target arm64-apple-macos11 tools/TinyDroidWindow.swift -o target/aarch64-apple-darwin/release/TinyDroidWindow
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-image
+          path: .
+
+      - name: Package
+        run: |
+          set -euo pipefail
+          V=$(sed -n 's/^version = "\(.*\)"/\1/p' host/Cargo.toml | head -1)
+          NAME=tinydroid-v${V}-macos-arm64
+          APP="out/Tinydroid.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+
+          # Binaries
+          cp target/aarch64-apple-darwin/release/tinydroid "$APP/Contents/MacOS/tinydroid"
+          cp target/aarch64-apple-darwin/release/TinyDroidWindow "$APP/Contents/MacOS/TinyDroidWindow"
+
+          # Launcher: start server + AppKit window. --net needed for APK API calls.
+          cat > "$APP/Contents/MacOS/launch" <<'LAUNCH'
+          #!/bin/bash
+          set -eu
+          DIR="$(cd "$(dirname "$0")" && pwd)"
+          DATA="$HOME/Library/Application Support/Tinydroid"
+          mkdir -p "$DATA"
+          # CLI/serve passthrough
+          if [ "${1:-}" = "--serve" ] || [ "${1:-}" = "--console" ] || [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
+            exec "$DIR/tinydroid" --sys "$DIR/../Resources/image" --data "$DATA/storage" "$@"
+          fi
+
+          umask 077
+          FRAME=$(mktemp "${TMPDIR:-/tmp}/tinydroid.XXXXXXXX")
+          mkfile -n 16m "$FRAME"
+          export TINYDROID_FRAME="$FRAME"
+          cleanup() { kill "$server" 2>/dev/null || true; rm -f "$FRAME"; }
+          trap cleanup EXIT
+
+          "$DIR/tinydroid" --sys "$DIR/../Resources/image" --data "$DATA/storage" --serve 8080 --net "$@" &
+          server=$!
+          for i in $(seq 1 120); do
+            kill -0 "$server" 2>/dev/null || exit 1
+            if curl -fs --max-time 1 http://127.0.0.1:8080/ 2>/dev/null | grep -qi tinydroid; then
+              "$DIR/TinyDroidWindow"
+              exit 0
+            fi
+            sleep 0.25
+          done
+          echo "TinyDroid did not start on port 8080." >&2
+          exit 1
+          LAUNCH
+          chmod +x "$APP/Contents/MacOS/launch" "$APP/Contents/MacOS/tinydroid" "$APP/Contents/MacOS/TinyDroidWindow"
+
+          # Image + storage template
+          tar -xf image.tar -C out
+          cp -a out/image "$APP/Contents/Resources/image"
+          # keep empty storage dir in Resources only as fallback reference; real data goes to Application Support
+          mkdir -p "$APP/Contents/Resources/storage/data/app"
+
+          # Icon
+          ICON_SRC="website/public/icon-512.png"
+          if [ -f "$ICON_SRC" ]; then
+            ICONSET="out/Tinydroid.iconset"
+            mkdir -p "$ICONSET"
+            sips -z 16 16     "$ICON_SRC" --out "$ICONSET/icon_16x16.png" >/dev/null
+            sips -z 32 32     "$ICON_SRC" --out "$ICONSET/icon_16x16@2x.png" >/dev/null
+            sips -z 32 32     "$ICON_SRC" --out "$ICONSET/icon_32x32.png" >/dev/null
+            sips -z 64 64     "$ICON_SRC" --out "$ICONSET/icon_32x32@2x.png" >/dev/null
+            sips -z 128 128   "$ICON_SRC" --out "$ICONSET/icon_128x128.png" >/dev/null
+            sips -z 256 256   "$ICON_SRC" --out "$ICONSET/icon_128x128@2x.png" >/dev/null
+            sips -z 256 256   "$ICON_SRC" --out "$ICONSET/icon_256x256.png" >/dev/null
+            sips -z 512 512   "$ICON_SRC" --out "$ICONSET/icon_256x256@2x.png" >/dev/null
+            sips -z 512 512   "$ICON_SRC" --out "$ICONSET/icon_512x512.png" >/dev/null
+            cp "$ICON_SRC" "$ICONSET/icon_512x512@2x.png"
+            iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Tinydroid.icns"
+          fi
+
+          # Info.plist
+          cat > "$APP/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>Tinydroid</string>
+            <key>CFBundleDisplayName</key><string>Tinydroid</string>
+            <key>CFBundleIdentifier</key><string>id.biome.tinydroid</string>
+            <key>CFBundleVersion</key><string>${V}</string>
+            <key>CFBundleShortVersionString</key><string>${V}</string>
+            <key>CFBundleExecutable</key><string>launch</string>
+            <key>CFBundleIconFile</key><string>Tinydroid</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          PLIST
+
+          cp LICENSE "$APP/Contents/Resources/LICENSE.txt"
+          cp NOTICE "$APP/Contents/Resources/NOTICE.txt"
+
+          # Ad-hoc sign (no Apple Developer ID). Users may need: right-click > Open or xattr -cr.
+          codesign --force --sign - "$APP/Contents/MacOS/tinydroid"
+          codesign --force --sign - "$APP/Contents/MacOS/TinyDroidWindow"
+          codesign --force --sign - "$APP/Contents/MacOS/launch"
+          codesign --force --sign - "$APP"
+
+          # DMG with Applications shortcut
+          DMG_DIR="out/dmg"
+          rm -rf "$DMG_DIR"
+          mkdir -p "$DMG_DIR"
+          cp -a "$APP" "$DMG_DIR/"
+          ln -s /Applications "$DMG_DIR/Applications"
+          hdiutil create -volname Tinydroid -srcfolder "$DMG_DIR" -ov -format UDZO "out/${NAME}.dmg"
+          shasum -a 256 "out/${NAME}.dmg" | tee "out/${NAME}.dmg.sha256"
+          echo "NAME=$NAME" >> "$GITHUB_ENV"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NAME }}
+          path: |
+            out/*.dmg
+            out/*.dmg.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      # Optional: attach to an existing draft/release when run on a tag (v*)
+      - name: Upload to release (tag only)
+        if: github.ref_type == 'tag'
+        run: gh release upload "${GITHUB_REF_NAME}" out/*.dmg out/*.dmg.sha256 --clobber

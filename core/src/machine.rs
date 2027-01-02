@@ -7,7 +7,7 @@ use crate::vm::*;
 /// `locale`: languages that its user understands, the best one first, with commas between them; `tz`: see zone.rs; `hours`: Some(true) with 24 of them, None: as the language has it; `sim`: country of the SIM card,
 /// empty without one
 pub struct Config { pub w: i32, pub h: i32, pub dpi: i32, pub rgb565: bool, pub locale: String, pub tz: String, pub hours: Option<bool>, pub sim: String, pub ram_mb: u32, pub cache: String, pub budget_mb: u32, pub net: bool, pub props: Vec<(String, String)> }
-impl Default for Config { fn default() -> Config { Config { w: 720, h: 1280, dpi: 320, rgb565: false, locale: "en-US".into(), tz: "UTC".into(), hours: None, sim: String::new(), ram_mb: 512, cache: String::new(), budget_mb: 50, net: false, props: vec![] } } }
+impl Default for Config { fn default() -> Config { Config { w: 720, h: 1280, dpi: 320, rgb565: false, locale: "en-US".into(), tz: "UTC".into(), hours: None, sim: String::new(), ram_mb: 512, cache: String::new(), budget_mb: 50, net: true, props: vec![] } } }
 /// The languages of a device from what a computer says. `shown`: those of its windows, the best one first; `counts`: the one whose dates and numbers it has. Who has English windows
 /// in Indonesia speaks English there, and then Indonesian.
 pub fn languages(shown: &[String], counts: &str) -> String {

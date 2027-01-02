@@ -329,6 +329,8 @@ pub trait Host {
     /// Threads of an app are about to run at the same time (hands.rs): somebody has to be able to wake the first one, and a page that comes back has to be whole
     /// before anybody sees it.
     fn crowd(&mut self, _on: bool) {}
+    fn net_on(&self) -> bool { false }
+    fn set_net(&mut self, _on: bool) {}
     /// Can a picture be taken now? Until it can, what changes gathers.
     fn ready(&mut self) -> bool { true }
     /// New pixels for `part` of the screen, `stride` bytes a line. The parts of one rectangle come from top to bottom and together make

@@ -70,6 +70,8 @@ struct Sound { on: bool, pcm: Vec<i16>, file: String }
 static SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 fn skipped() -> u64 { SKIPPED.load(std::sync::atomic::Ordering::Relaxed) }
 impl Host for H {
+    fn net_on(&self) -> bool { self.net.on }
+    fn set_net(&mut self, on: bool) { self.net.on = on; }
     fn turned(&mut self, w: i32, h: i32) { match &mut self.view { View::Nowhere => {} View::Front(f) => f.borrow_mut().turned(w, h), #[cfg(windows)] View::Window => os::window::turned(w, h) } }
     fn game(&mut self, on: bool) { os::game(on) }
     fn runs(&mut self, app: &str, version: &str, own: bool) { tally::runs(app, version, own) }

@@ -55,6 +55,87 @@ Only one viewer is connected at a time, and an open page of `--serve` takes the 
 
 What is different there, and why, is in [architecture.md](architecture.md#macos). `cargo test -p tinydroid-core -p tinydroid` works, and so do `tests/suite.sh` and most of the other scripts if GNU's `realpath`, `stat`, `sed` and `cp` come first in the path.
 
+### DMG
+
+There is no packaging script for macOS in the repository. The bundle is assembled by hand. `image/` has to be there (see [the steps above](#on-macos) / [The system image](#the-system-image)).
+
+    # from the repository root
+    cargo build --release -p tinydroid --no-default-features
+    xcrun swiftc -O tools/TinyDroidWindow.swift -o target/release/TinyDroidWindow
+    # Intel Mac: xcrun swiftc -O tools/IntelWindow.swift -o target/release/TinyDroidWindow
+
+    VER=$(sed -n 's/^version = "\(.*\)"/\1/p' host/Cargo.toml | head -1)
+    APP=build/Tinydroid.app
+    rm -rf "$APP"
+    mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+    cp target/release/tinydroid "$APP/Contents/MacOS/tinydroid"
+    cp target/release/TinyDroidWindow "$APP/Contents/MacOS/TinyDroidWindow"
+    cp -R image "$APP/Contents/Resources/image"
+    cp LICENSE "$APP/Contents/Resources/LICENSE.txt"
+    cp NOTICE  "$APP/Contents/Resources/NOTICE.txt"
+
+`Contents/MacOS/launch` is the bundle entry point. It starts `tinydroid --serve 8080` and then `TinyDroidWindow`, or runs `tinydroid` directly for `--serve`/`--console`:
+
+    cat > "$APP/Contents/MacOS/launch" <<'SH'
+    #!/bin/bash
+    set -eu
+    DIR="$(cd "$(dirname "$0")" && pwd)"
+    DATA="$HOME/Library/Application Support/Tinydroid"
+    mkdir -p "$DATA"
+    if [ ! -t 0 ] && [ "${1:-}" != "--serve" ] && [ "${1:-}" != "--console" ]; then
+      "$DIR/tinydroid" --sys "$DIR/../Resources/image" --data "$DATA/storage" --serve 8080 "$@" &
+      server=$!
+      trap 'kill "$server" 2>/dev/null || true' EXIT
+      for i in $(seq 1 120); do
+        kill -0 "$server" 2>/dev/null || exit 1
+        if curl -fs --max-time 1 http://127.0.0.1:8080/ 2>/dev/null | grep -qi tinydroid; then
+          exec "$DIR/TinyDroidWindow"
+        fi
+        sleep 0.25
+      done
+      exit 1
+    fi
+    exec "$DIR/tinydroid" --sys "$DIR/../Resources/image" --data "$DATA/storage" "$@"
+    SH
+    chmod +x "$APP/Contents/MacOS/launch" "$APP/Contents/MacOS/tinydroid" "$APP/Contents/MacOS/TinyDroidWindow"
+
+`Contents/Info.plist`:
+
+    cat > "$APP/Contents/Info.plist" <<PLIST
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+    <plist version="1.0"><dict>
+      <key>CFBundleName</key><string>Tinydroid</string>
+      <key>CFBundleDisplayName</key><string>Tinydroid</string>
+      <key>CFBundleIdentifier</key><string>id.biome.tinydroid</string>
+      <key>CFBundleVersion</key><string>${VER}</string>
+      <key>CFBundleShortVersionString</key><string>${VER}</string>
+      <key>CFBundleExecutable</key><string>launch</string>
+      <key>CFBundleIconFile</key><string>Tinydroid</string>
+      <key>CFBundlePackageType</key><string>APPL</string>
+      <key>LSMinimumSystemVersion</key><string>11.0</string>
+      <key>NSHighResolutionCapable</key><true/>
+    </dict></plist>
+    PLIST
+
+If you have `Tinydroid.icns`, copy it to `Contents/Resources/Tinydroid.icns` before signing. The icon is not in this repository.
+
+Sign and package:
+
+    codesign --force --deep --sign - "$APP"
+
+    STAGE=build/dmg-stage
+    rm -rf "$STAGE"
+    mkdir -p "$STAGE"
+    cp -R "$APP" "$STAGE/"
+    ln -s /Applications "$STAGE/Applications"
+    mkdir -p dist
+    hdiutil create -volname Tinydroid -srcfolder "$STAGE" -ov -format UDZO \
+      "dist/tinydroid-v${VER}-macos-$(uname -m).dmg"
+    rm -rf "$STAGE"
+
+The ad-hoc signature is for local use. A package for others needs Apple Developer signing and notarization. If Gatekeeper blocks a locally built app, `xattr -cr /Applications/Tinydroid.app && codesign --force --deep --sign - /Applications/Tinydroid.app` clears the quarantine and signs it again. This bundle does not include `tinydroid.dex`/`home.apk` inside the binary (`TINYDROID_OWN`); a release package does (see `tools/dist.sh`).
+
 ## After a change
 
 | What you changed | What to build |

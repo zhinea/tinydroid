@@ -930,6 +930,7 @@ Kembali
 Home
 Beranda
 
+
 # (in the title of the window)
 game mode
 mode game
